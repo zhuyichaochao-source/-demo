@@ -1,0 +1,529 @@
+const $=s=>document.getElementById(s), log=$('log'),field=$('input'),model=$('model')
+const labels=['丝带','球棍','空间填充','线框'],colors={蓝:'#559eff',紫:'#ae8cff',绿:'#4adba3',粉:'#ff8cbc',红:'#fc586f',黄:'#ffc95f',橙:'#ff9544',青:'#59e3db',白:'#eeeeff'}
+let current,mode=0,tint='',atoms=[],spin=false,idx=0
+function msg(text,cls='reply'){const el=document.createElement('div');el.className=cls;el.textContent=text;log.append(el);log.scrollTop=log.scrollHeight}
+function suggestions(){
+log.scrollTop=0;log.innerHTML='<h3>想怎么看这个结构？</h3><p>选择「原子」后点击结构，按住 Shift 可多选。点左下角色块染色，双击聚焦。</p><small>试试这些指令</small>'
+;['切换到球棍模型','把结构染成紫色','开始自动旋转','载入双链示例并测量首个 Cα 距离'].forEach((q,i)=>{const b=document.createElement('button');b.className='card';b.innerHTML='<span>'+['◈','◉','⟳','↔'][i]+'</span>'+q;b.onclick=()=>send(q);log.append(b)})
+}
+suggestions()
+const v=$3Dmol.createViewer($('view'),{backgroundAlpha:0,antialias:true,preserveDrawingBuffer:true})
+function paint(){
+const c=tint?{color:colors[tint]}:{colorscheme:'Jmol'}
+v.setStyle({},[{cartoon:{color:colors[tint]||'spectrum',thickness:.5}},{stick:{...c,radius:.15},sphere:{...c,scale:.23}},{sphere:c},{line:{...c,linewidth:2}}][mode])
+decorate();v.render();Array.from($('styles').children).forEach((b,i)=>b.classList.toggle('active',mode===i))
+}
+function rotate(on){spin=on;v.spin(on?'y':false,.6);document.querySelector('.float').lastChild.classList.toggle('active',on)}
+function reset(){rotate(false);v.setView([0,0,0,0,0,0,0,1]);v.zoomTo();v.zoom(1.17);v.render()}
+const formats={}
+function load(i){
+if(typeof frameSlot!=='undefined'&&i!==frameSlot)stop()
+if(!formats[i]&&!samples[i].match(/^(ATOM  |HETATM)/m))throw Error('未找到 PDB 原子记录。')
+const m=v.addModel(samples[i],formats[i]||'pdb'), a=m.selectedAtoms({})
+if(!a.length||a.some(p=>![p.x,p.y,p.z].every(Number.isFinite))){v.removeModel(m);throw Error('坐标无效。')}
+if(current)v.removeModel(current);current=m
+idx=i;model.selectedIndex=i;atoms=a;mode=a.filter(p=>p.atom==='CA').length>=4?0:1;tint=''
+v.removeAllLabels();v.removeAllShapes();initPicking();paint();reset()
+$('name').textContent=['Crambin','双链甘氨酸示例',model.options[i].text][i]
+$('info').innerHTML=['<a href="https://www.rcsb.org/structure/1CRN" target="_blank" rel="noopener">PDB · 1CRN ↗</a>　植物蛋白','合成测试结构 · two_chains.pdb','本地 PDB 文件'][i]||('本地文件 · '+(formats[i]||'pdb').toUpperCase())
+$('count').textContent=new Set(a.map(p=>p.chain)).size+' 条链　'+new Set(a.map(p=>p.chain+':'+p.resi+':'+p.icode)).size+' 个残基　'+a.length+' 个原子'
+}
+function measure(){
+let [a,b]=['A','B'].map(ch=>atoms.find(p=>p.chain===ch&&p.atom==='CA'))
+if(!a||!b)return '当前结构缺少 A 链或 B 链的 Cα。请切换到双链示例。'
+let d=Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z).toFixed(2)+' Å'
+v.removeAllShapes();v.removeAllLabels();v.addLine({start:a,end:b,dashed:true,color:'yellow',linewidth:3});v.addLabel(d,{position:{x:(a.x+b.x)/2,y:(a.y+b.y)/2,z:(a.z+b.z)/2},backgroundColor:'#453879',fontSize:15});v.render();return 'A、B 两条链的首个 Cα 之间相距 '+d
+}
+function run(q,silent=false){
+q=q.trim();if(!q)return
+if(!silent)msg(q,'me');
+let out=[]
+if(/双链示例/.test(q)){load(1);out.push('已载入双链示例')}
+if(/1crn/i.test(q)){load(0);out.push('已载入 1CRN')}
+if(/重置|复原/.test(q)){load(idx);out.push('已重置')}
+let style=[/丝带|卡通|飘带/,/球棍|棒状/,/填充|球体/,/线框|线条/].findIndex(re=>re.test(q))
+if(style>=0){if(!style&&atoms.filter(p=>p.atom==='CA').length<4)out.push('此结构太短，建议使用球棍');else{mode=style;out.push('已切换到'+labels[style])}}
+let color=Object.keys(colors).find(k=>q.includes(k))
+if(color||/默认配色|彩虹|原色/.test(q)){tint=color||'';out.push(color?'已换成'+color+'色':'已恢复默认配色')}
+if(style>=0||color||/默认配色|彩虹|原色/.test(q))paint()
+if(/旋转|停转|停下/.test(q)){rotate(!/停|关闭|别/.test(q));out.push(spin?'已开始旋转':'已暂停旋转')}
+if(/放大|缩小/.test(q)){v.zoom(q.includes('放大')?1.3:1/1.3);out.push('已调整缩放')}
+if(/测量|距离/.test(q))out.push(/双链示例|首个|第一个/.test(q)?measure():'目前可测量 A、B 链首个 Cα 的距离。请输入「测量首个 Cα 距离」。')
+msg(out.join('，')||'支持切换丝带、球棍、空间填充、线框，调整颜色、放大、缩小、开始或停止旋转、重置。')
+}
+labels.forEach(s=>{let b=document.createElement('button');b.textContent=s;b.onclick=()=>run(s);$('styles').append(b)})
+document.querySelectorAll('.float button').forEach((b,i)=>b.onclick=()=>[()=>v.zoom(1.25),()=>v.zoom(.8),reset,()=>rotate(!spin)][i]())
+model.onchange=()=>{stop();load(model.selectedIndex)}
+$('clear').onclick=suggestions
+$('help').onclick=()=>{suggestions();field.focus()}
+document.onkeydown=e=>{if((e.metaKey||e.ctrlKey)&&e.key==='k'){e.preventDefault();$('help').click()}}
+$('go').onclick=()=>send(field.value)
+field.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229){e.preventDefault();send(field.value)}}
+$('open').onclick=()=>$('file').click()
+$('file').onchange=async e=>{let f=e.target.files[0];if(!f)return;e.target.value='';if(f.size>3000000)return msg('请使用 3 MB 以内的 PDB。')
+let i=samples.push(await f.text())-1;model.add(new Option(f.name));try{load(i);msg('已打开 '+f.name)}catch(err){model.remove(i);samples.pop();msg('打开失败，请检查 PDB 格式。')}}
+$('save').onclick=()=>{v.render();const a=document.createElement('a');a.href=v.pngURI();a.download='BioDesk.png';a.click()}
+const provider=$('provider')
+if(location.protocol==='file:'){provider.value='rules';provider.disabled=true;$('ray').disabled=true}
+provider.onchange=()=>{
+ configureModels()
+ const p=provider.value
+ $('engine').textContent=p==='rules'?'规则':''
+ $('local').hidden=p!=='local'
+ $('note').textContent=p==='cloud'?'云端发送输入的指令 · 请使用 HTTPS 接口':p==='local'?'本机接口 · /v1/chat/completions':provider.disabled?'请使用系统对应的启动脚本启用模型':'本地规则 · 不调用模型'
+}
+async function post(path,body){
+ const r=await fetch('/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+ if(!r.ok)throw Error();return r
+}
+async function render(){
+ if(formats[idx]&&formats[idx]!=='pdb')return msg('PyMOL 后台需要 PDB 格式。')
+ if($('ray').disabled)return
+ $('ray').disabled=true;$('ray').textContent='渲染中…'
+ try{
+ const img=await (await post('render',{pdb:samples[idx],mode,color:colors[tint]||'',paint:colorGroups().map(([hex,ids])=>({hex,serials:ids.map(i=>atoms[i].serial)}))})).blob()
+ if($('img').src)URL.revokeObjectURL($('img').src)
+ $('download').href=$('img').src=URL.createObjectURL(img)
+ $('preview').showModal()
+ }catch{msg('PyMOL 渲染失败，请检查本机环境和文件大小。')}
+ finally{$('ray').disabled=false;$('ray').textContent='PyMOL 渲染'}
+}
+$('ray').onclick=render
+async function send(q){
+ q=q.trim();if(!q||$('go').disabled)return
+ field.value=''
+ const tone=Object.keys(colors).find(k=>q.includes(k))
+ if(tone&&chosen.size&&!/整体|全部|整个/.test(q)&&/染|颜色|上色|换成|改成|选中|选区|着色/.test(q)&&!(/球棍|丝带|渲染|旋转/.test(q))){
+ msg(q,'me');const count=chosen.size;dye([...chosen],colors[tone]);msg('已给 '+count+' 个原子染成'+tone+'色。');return
+ }
+ if(Object.keys(spaces).some(n=>['调用'+n,'打开'+n].includes(q))||q==='打开VMD桌面'||q==='查看数据库'){msg(q,'me');await dispatch(q);return}
+ if(provider.value==='rules'){if(await dispatch(q,true))return;return q.includes('PyMOL')?render():run(q)}
+ msg(q,'me');$('go').disabled=true;const start=idx
+ msg('正在解析指令…');const pending=log.lastChild
+ try{
+ const data=await (await post('plan',{provider:provider.value,port:$('port').value,model:selectedModel(),query:q})).json()
+ pending.remove()
+ if(start!==idx)return msg('结构已切换，本次操作已取消。')
+ if(data.model)$('modelStatus').textContent='本次响应 · '+data.model
+ if(!data.actions?.length)return msg(data.error||'暂不支持这个操作，请试试切换显示方式或颜色。')
+ for(const a of data.actions)if(a==='PyMOL渲染')await render();else if(chosen.size&&colors[a.slice(0,-1)]&&a.endsWith('色')&&!/整体|全部|整个/.test(q))dye([...chosen],colors[a.slice(0,-1)]);else if(!await dispatch(a))run(a,true)
+ }catch{pending.remove();msg('模型调用失败，请检查服务、端口和模型名，或切换到本地规则。')}
+ finally{$('go').disabled=false}
+}
+
+// Picking and local representation overrides, indexed by the current model's atoms.
+let chosen=new Set(),hiddenAtoms=new Set(),overrides=new Map(),ruling=false,first=null,lastHit=null,hit=false,down,tip=null
+const popup=$('popup'),hint=$('hint'),scope=$('scope'),seq=$('sequence')
+const residueKey=a=>JSON.stringify([a.chain,a.resi,a.icode,a.resn])
+const ident=a=>(a.chain||'–')+' / '+(a.resn||a.elem||'分子')+' '+(a.resi??'')+(a.icode||'').trim()+' / '+a.atom
+const indices=list=>list.map(a=>a.index)
+const selection=ids=>({index:[...ids]})
+const make=(tag,parent,txt,fn)=>{const b=document.createElement(tag);b.textContent=txt;if(fn)b.onclick=fn;parent.append(b);return b}
+function place(el,x,y){
+ el.hidden=false;el.style.left=Math.max(5,Math.min(innerWidth-el.offsetWidth-6,x))+'px';el.style.top=Math.max(5,Math.min(innerHeight-el.offsetHeight-6,y))+'px'
+}
+function clearTips(){tip=null;hint.hidden=true;popup.hidden=true}
+function clearPick(){
+ chosen.clear();first=null;ruling=false;lastHit=null;clearTips();v.removeAllShapes();v.removeAllLabels();paint()
+}
+function focusOn(ids){
+ rotate(false)
+ if(!ids.length)return reset()
+ v.zoomTo(selection(ids));v.render()
+}
+function choose(ids,add=false,toggle=true){
+ const all=ids.every(i=>chosen.has(i)),same=all&&chosen.size===ids.length
+ if(!add)chosen.clear()
+ for(const i of ids)if(toggle&&(add?all:same))chosen.delete(i);else chosen.add(i)
+ paint()
+}
+function localStyle(ids,style){
+ for(const i of ids){
+  hiddenAtoms.delete(i)
+  if(style==='reset')overrides.delete(i)
+  else overrides.set(i,style)
+ }
+ paint()
+}
+function menu(ids,title,x,y){
+ clearTips();popup.replaceChildren();make('strong',popup,title)
+ const item=(s,fn)=>make('button',popup,s,()=>{popup.hidden=true;fn()})
+ item('聚焦',()=>focusOn(ids))
+ item('选中',()=>choose(ids,false,false))
+ item('显示球棍',()=>localStyle(ids,'stick'))
+ item('显示球体',()=>localStyle(ids,'sphere'))
+ item('隐藏',()=>hide(ids))
+ item('标注',()=>annotate(ids))
+ item('着色…',()=>palette(ids,x,y))
+ item('恢复默认显示',()=>localStyle(ids,'reset'))
+ place(popup,x,y)
+}
+function palette(ids,x,y){
+ popup.replaceChildren();make('strong',popup,'局部着色')
+ for(const k of Object.keys(colors)){
+  let b=make('button',popup,'●　'+k+'色',()=>{popup.hidden=true;dye(ids,colors[k])})
+  b.style.color=colors[k]
+ }
+ place(popup,x,y)
+}
+function hide(ids){
+ ids.forEach(i=>{hiddenAtoms.add(i);chosen.delete(i)});first=null;paint()
+}
+function annotate(ids){
+ const a=atoms[ids[0]];if(!a)return
+ v.addLabel(ident(a),{position:a,fontSize:13,backgroundColor:'#35314d',backgroundOpacity:.9});v.render()
+}
+function row(label,ids,selected=false){
+ const el=make('div',$('rows'),'');el.className='obj'
+ const b=make('button',el,label,e=>selected?focusOn(ids):choose(ids,e.shiftKey))
+ b.title=label+' · 点击选择';if(selected)b.className='chosen'
+ if(ids.every(i=>hiddenAtoms.has(i)))b.style.opacity='.4'
+ b.oncontextmenu=e=>{e.preventDefault();menu(ids,label,e.clientX,e.clientY)}
+ for(const [letter,desc,fn] of [['A','操作菜单',e=>menu(ids,label,e.clientX,e.clientY)],['S','恢复显示',()=>localStyle(ids,'reset')],['H','隐藏',()=>hide(ids)],['L','标注首个原子',()=>annotate(ids)],['C','着色',e=>palette(ids,e.clientX,e.clientY)]]){
+ const control=make('button',el,letter,fn);control.title=desc;control.setAttribute('aria-label',label+' '+desc)
+ }
+}
+let chains,residues
+function decorate(){
+ const groups=new Map()
+ for(const [i,k] of overrides){if(!groups.has(k))groups.set(k,[]);groups.get(k).push(i)}
+ for(const [k,ids] of groups){
+ const color=colors[k]||colors[tint]||'#84d4eb'
+ const style=k==='sphere'||mode===2&&k!=='stick'?{sphere:{color}}:mode===0&&k!=='stick'?{cartoon:{color},stick:{color,radius:.15}}:{stick:{color,radius:.18},sphere:{color,scale:.24}}
+ v.setStyle(selection(ids),style)
+ }
+ for(const [color,ids] of colorGroups()){
+ const key=selection(ids)
+ const style=mode===0?{cartoon:{color,thickness:.5},sphere:{color,scale:.28}}:mode===1?{stick:{color,radius:.15},sphere:{color,scale:.26}}:mode===2?{sphere:{color}}:{line:{color,linewidth:3},sphere:{color,scale:.16}}
+ v.setStyle(key,style)
+ }
+ $('paints').hidden=ruling||(!chosen.size&&!historyColors.length&&!dyes.size)
+ $('selectedCount').textContent=chosen.size?'选中 '+chosen.size+' 个原子':'已染色 '+dyes.size+' 个原子'
+ $('swatches').hidden=!chosen.size
+ $('swatches').style.display=chosen.size?'flex':'none'
+ $('undoColor').disabled=!historyColors.length
+ $('dropColor').disabled=!dyes.size
+ if(hiddenAtoms.size)v.setStyle(selection(hiddenAtoms),{})
+ if(chosen.size)v.setStyle(selection(chosen),{...(mode===0?{cartoon:{color:'#ff52bc',thickness:.5}}:{}),sphere:{color:'#ff52bc',scale:mode===2?1.035:.36},stick:{color:'#ff74c8',radius:.16}})
+ $('rows').replaceChildren()
+ row(model.options[idx].text,indices(atoms))
+ for(const [k,ids] of chains)row('　链 '+(k||'–'),ids)
+ if(chosen.size)row('(sele) · '+chosen.size+' 原子',[...chosen],true)
+ for(const b of seq.querySelectorAll('button'))b.classList.toggle('chosen',b.ids.some(i=>chosen.has(i)))
+ $('ruler').classList.toggle('active',ruling)
+ $('selection').textContent=ruling?(first?'再点一个原子':'点击第一个原子'):chosen.size?(ident(atoms[chosen.values().next().value])+(chosen.size>1?' 等 '+chosen.size+' 原子':'')):''
+ hint.hidden=true
+}
+function distance(a,b){
+ const text=Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z).toFixed(2)+' Å'
+ v.removeAllLabels();v.removeAllShapes()
+ v.addCylinder({start:a,end:b,radius:.055,color:'#ffe35a',dashed:true})
+ v.addLabel(text,{position:{x:(a.x+b.x)/2,y:(a.y+b.y)/2,z:(a.z+b.z)/2},fontSize:16,backgroundColor:'#453879'})
+ msg(ident(a)+' ↔ '+ident(b)+'　'+text);ruling=false;first=null;paint()
+}
+function pick(a,viewer,e){
+ hit=true;rotate(false);clearTips()
+ const ids=scope.value==='atom'?[a.index]:scope.value==='chain'?chains.get(a.chain):residues.get(residueKey(a))
+ if(e.button===2||e.ctrlKey){
+  if(!chosen.has(a.index))choose(ids,false,false)
+  menu([...chosen],ident(a),e.clientX,e.clientY);return
+ }
+ if(ruling){
+  if(!first){first=a;choose([a.index],false,false)}
+  else if(first.index!==a.index){chosen.add(a.index);distance(first,a)}
+  return
+ }
+ if(lastHit&&performance.now()-lastHit.time<370&&lastHit.index===a.index&&!e.shiftKey){
+  focusOn(ids);lastHit=null;return
+ }
+ lastHit={time:performance.now(),index:a.index};choose(ids,e.shiftKey||e.metaKey)
+}
+function initPicking(){
+ dyes.clear();historyColors.length=0
+ chosen.clear();hiddenAtoms.clear();overrides.clear();first=null;lastHit=null;ruling=false;clearTips()
+ chains=new Map();residues=new Map();seq.replaceChildren()
+ for(const a of atoms){
+  if(!chains.has(a.chain)){chains.set(a.chain,[]);make('span',seq,a.chain||'–')}
+  chains.get(a.chain).push(a.index)
+  const key=residueKey(a)
+  if(!residues.has(key)){
+   const ids=[];residues.set(key,ids)
+   const b=make('button',seq,a.resn||a.elem||'MOL',e=>choose(ids,e.shiftKey||e.metaKey));b.ids=ids;b.title=ident(a)
+   make('small',b,(a.resi??'')+(a.icode||'').trim())
+   b.ondblclick=()=>{choose(ids,false,false);focusOn(ids)}
+   b.oncontextmenu=e=>{e.preventDefault();menu(ids,b.title,e.clientX,e.clientY)}
+  }
+  residues.get(key).push(a.index)
+ }
+ seq.scrollLeft=0
+ v.setClickable({},true,pick)
+ v.setHoverDuration(110)
+ v.setHoverable({},true,(a,viewer,e)=>{
+  if(!popup.hidden||spin||e.buttons)return
+  tip=a;hint.textContent=ident(a)+'　#'+a.serial;place(hint,e.clientX+15,e.clientY+17)
+ },()=>{tip=null;hint.hidden=true})
+}
+$('ruler').onclick=()=>{
+ const start=!ruling;clearPick();ruling=start
+ if(start){mode=1;hiddenAtoms.clear();overrides.clear();scope.value='atom';rotate(false)}
+ paint()
+}
+$('focus').onclick=()=>focusOn([...chosen])
+$('selection').onclick=e=>{if(chosen.size)menu([...chosen],'当前选区',e.clientX,e.clientY)}
+$('deselect').onclick=clearPick
+scope.onchange=()=>{if(scope.value==='atom'&&mode===0)mode=1;clearPick()}
+document.addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&e.key==='z'&&e.target!==field&&e.target.tagName!=='INPUT'){e.preventDefault();undoDye()}
+if(e.key==='Escape'&&!$('preview').open)clearPick()})
+document.addEventListener('pointerdown',e=>{if(!popup.contains(e.target))clearTips()})
+$('view').addEventListener('mousedown',e=>{hit=false;down=[e.clientX,e.clientY]})
+$('view').addEventListener('click',e=>{if(!hit&&down&&Math.hypot(e.clientX-down[0],e.clientY-down[1])<3&&!ruling)clearPick()})
+$('view').addEventListener('contextmenu',e=>{e.preventDefault();e.stopPropagation()},true)
+$('view').addEventListener('mouseleave',()=>{hint.hidden=true})
+
+const spaces={
+ PyMOL:['渲染 PNG','PDB · 选择、标注、测距。后台渲染使用整体样式与独立视角。'],
+ VMD:['读取原子数','多帧 PDB 或 DCD / XTC（先载入匹配的 PDB）。轨迹预览最多 120 帧。'],
+ 'Open Babel':['导出 SDF','PDB / SDF / MOL2 / XYZ · 可预览结构，将当前 PDB 转成 SDF。'],
+ GROMACS:['导出 GRO','XVG 曲线 / GRO 坐标 / 多帧 PDB · 将当前 PDB 导出为 GRO。'],
+ OpenMM:['读取拓扑','StateDataReporter CSV / 多帧 PDB · 读取原子、键和残基数量。'],
+ NAMD:['检查引擎','日志 ETITLE / ENERGY 或多帧 PDB · 点击曲线查看数据点。'],
+ CHARMM:['读取版本','日志 DYNA 或多帧 PDB · 查看能量随步数的变化。'],
+ 'BLAST+':['检查 pdbaa','读取本机数据库信息，或打开 outfmt 6 标准 12 列 TSV 查看命中区间。']
+}
+const software=$('software'),panel=$('workspace'),result=$('result')
+for(const n of Object.keys(spaces))software.add(new Option(n,n))
+let frameStarted=false,inventory={},timer=null,frames=[],frameNo=0,frameSlot,graph=null
+function stop(){clearInterval(timer);timer=null;if($('play'))$('play').textContent='▶ 播放'}
+function clearResult(){stop();frames=[];graph=null;result.replaceChildren()}
+async function check(){
+ try{inventory=await (await post('tool',{tool:'status'})).json()}catch{inventory={}}
+ const enabled=inventory.tools?.[software.value]
+ $('native').textContent=enabled?'● 本机已接入':'文件视图'
+ $('available').textContent=enabled?'可调用本机程序':'本机未检测到引擎'
+ if(software.value==='BLAST+')$('available').textContent+=inventory.db?' · pdbaa 已安装':' · pdbaa 未就绪'
+}
+function workspace(n){
+ if(n!==software.value||$('workName').textContent!==n)clearResult()
+ $('desktop').hidden=n!=='VMD';software.value=n;$('workName').textContent=n
+ $('execute').textContent=spaces[n][0];$('toolsHelp').textContent=spaces[n][1]
+ panel.hidden=false;check()
+}
+software.onchange=()=>workspace(software.value)
+$('collapse').onclick=()=>panel.hidden=true
+$('launch').onclick=()=>panel.hidden?workspace(software.value):panel.hidden=true
+$('refresh').onclick=check
+$('import').onclick=()=>$('source').click()
+$('execute').onclick=()=>execute(software.value)
+$('desktop').onclick=()=>execute('VMD',true)
+async function execute(n,desktop=false){
+ workspace(n)
+ if(n==='PyMOL'){panel.hidden=true;return render()}
+ if(formats[idx]&&formats[idx]!=='pdb'&&!['NAMD','CHARMM','BLAST+'].includes(n))return msg('请先选择 PDB 结构。')
+ const owner=software.value
+ $('execute').disabled=true
+ try{
+ const r=await (await post('tool',{tool:n,desktop,pdb:['NAMD','CHARMM','BLAST+'].includes(n)?'':samples[idx]})).json()
+ if(owner!==software.value)return
+ if(r.error)return msg(r.error)
+ const old=$('receipt');if(old)old.remove()
+ const box=make('div',result,'');box.id='receipt';make('pre',box,r.text)
+ msg(n+' · '+r.text.slice(0,130))
+ for(const ext of ['sdf','gro'])if(r[ext]){
+ const a=make('a',box,'下载 '+ext.toUpperCase());a.download='BioDesk.'+ext;a.href=URL.createObjectURL(new Blob([r[ext]],{type:'text/plain'}))
+ }
+ }catch{msg(n+' 调用失败，请检查引擎和当前文件。')}
+ finally{$('execute').disabled=false}
+}
+function frame(i){
+ if(!frames.length)return msg('请先在工作区打开多帧 PDB。')
+ const camera=v.getView(),previous=mode,shade=tint
+ frameNo=(i+frames.length)%frames.length
+ samples[frameSlot]=frames[frameNo];load(frameSlot)
+ if(previous!==undefined&&frameStarted){mode=previous;tint=shade;paint();v.setView(camera)}
+ $('seek').value=frameNo;$('timecode').textContent=(frameNo+1)+' / '+frames.length
+}
+function play(){
+ if(!frames.length)return msg('请先打开多帧 PDB 或轨迹。')
+ stop();$('play').textContent='Ⅱ 暂停';timer=setInterval(()=>frame(frameNo+1),300)
+}
+function trajectory(list,name){
+ frameStarted=false;frames=list;frameSlot=samples.push(list[0])-1;model.add(new Option(name))
+ const row=make('div',result,'');row.className='row'
+ make('button',row,'▶ 播放',()=>timer?stop():play()).id='play'
+ const bar=make('input',row,'');bar.id='seek';bar.type='range';bar.min=0;bar.max=list.length-1;bar.oninput=()=>frame(+bar.value)
+ make('small',row,'').id='timecode';frame(0);frameStarted=true
+}
+function chart(txt,n){
+ let headers=[],rows=[],legend=[]
+ const split=l=>l.trim().split(/[\s,]+/).map(Number)
+ for(let l of txt.split(/\r?\n/)){
+ l=l.trim()
+ if(!l)continue
+ if(n==='NAMD'){if(l.startsWith('ETITLE:'))headers=l.split(/\s+/).slice(1);if(!l.startsWith('ENERGY:'))continue;l=l.slice(7)}
+ if(n==='CHARMM'){if(/^DYNA\s+\w+>/.test(l)&&l.includes('Step'))headers=l.split('>')[1].trim().split(/\s+/);if(!/^DYNA>/.test(l))continue;l=l.slice(5)}
+ if(/^@\s+s\d+\s+legend/.test(l)){legend.push(l.split('"')[1]);continue}
+ if(l.includes(',')&&/^[#"]|^[A-Za-z]/.test(l)){headers=l.replace(/[#"]/g,'').split(',');continue}
+ if(/^[#@&]/.test(l))continue
+ const vals=split(l);if(vals.length>1&&vals.every(Number.isFinite))rows.push(vals)
+ }
+ if(!rows.length)throw Error('未找到有效曲线数据。')
+ const size=rows[0].length;rows=rows.filter(r=>r.length===size)
+ const row=make('div',result,'');row.className='row'
+ const pick=make('select',row,'');for(let i=1;i<size;i++)pick.add(new Option(headers[i]||legend[i-1]||'列 '+(i+1),i))
+ const readout=make('small',row,''),cv=make('canvas',result,'');cv.width=960;cv.height=300
+ const c=cv.getContext('2d')
+ function draw(at=rows.length-1){
+ const j=+pick.value;let lo=Infinity,hi=-Infinity,x0=Infinity,x1=-Infinity
+ for(const r of rows){lo=Math.min(lo,r[j]);hi=Math.max(hi,r[j]);x0=Math.min(x0,r[0]);x1=Math.max(x1,r[0])}
+ const x=r=>120+810*(r[0]-x0)/(x1-x0||1),y=r=>250-210*(r[j]-lo)/(hi-lo||1)
+ c.clearRect(0,0,960,300);c.font='19px monospace';c.fillStyle='#cad1e2';c.fillText(hi.toPrecision(5),2,45);c.fillText(lo.toPrecision(5),2,254);c.fillText(x0,120,285);c.fillText(x1,850,285)
+ c.strokeStyle='#75e6c8';c.lineWidth=3;c.beginPath();for(const r of rows)c.lineTo(x(r),y(r));c.stroke()
+ c.fillStyle='#ffa6da';c.beginPath();c.arc(x(rows[at]),y(rows[at]),7,0,Math.PI*2);c.fill()
+ readout.textContent=(headers[0]||'X')+' '+rows[at][0]+' · '+rows[at][j]+'　共 '+rows.length+' 点'
+ cv.onclick=e=>{let target=e.offsetX*960/cv.clientWidth;draw(rows.reduce((best,r,i)=>Math.abs(x(r)-target)<Math.abs(x(rows[best])-target)?i:best,0))}
+ }
+ graph=cv;pick.onchange=()=>draw();draw()
+}
+function hits(txt){
+ const rows=txt.split(/\r?\n/).filter(l=>l&&!l.startsWith('#')).map(l=>l.split('\t')).filter(r=>r.length>=12&&r.slice(2,12).every(s=>Number.isFinite(+s)))
+ if(!rows.length)throw Error('需要标准 BLAST outfmt 6 文件。')
+ const max=rows.reduce((m,r)=>Math.max(m,+r[6],+r[7]),1)
+ const detail=make('pre',result,rows.length+' 条命中 · 点击行查看详情（最多显示 500 行）')
+ const table=make('table',result,''),head=make('tr',table,'')
+ for(const h of ['查询','命中','一致率','查询区间','E 值','得分'])make('th',head,h)
+ for(const r of rows.slice(0,500)){
+ const tr=make('tr',table,'')
+ for(const i of [0,1,2,6,10,11]){
+ const td=make('td',tr,i===6?'':r[i]+(i===2?'%':''))
+ if(i===6){td.style.minWidth='108px';const b=make('div',td,'');b.style.cssText='height:7px;background:#86decf;margin-left:'+((Math.min(+r[6],+r[7])-1)/max*100)+'%;width:'+((Math.abs(r[7]-r[6])+1)/max*100)+'%'}
+ }
+ tr.onclick=()=>detail.textContent=r[0]+' '+r[6]+'–'+r[7]+' → '+r[1]+' '+r[8]+'–'+r[9]+' · 比对长度 '+r[3]
+ }
+}
+async function readFile(f){
+ if(/\.(xtc|dcd)$/i.test(f.name)){
+ if(f.size>20000000)throw Error('轨迹预览支持 20 MB 以内文件。')
+ if(formats[idx]&&formats[idx]!=='pdb')throw Error('请先加载配套的 PDB。')
+ const kind=f.name.split('.').pop().toLowerCase()
+ const bytes=await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result.split(',')[1]);r.onerror=reject;r.readAsDataURL(f)})
+ const res=await (await post('tool',{tool:'VMD',pdb:samples[idx],kind,bytes})).json()
+ if(!res.frames?.length)throw Error('VMD 无法读取轨迹，请检查 PDB 和轨迹是否匹配。')
+ clearResult();trajectory(res.frames,f.name);msg('VMD 已读取前 '+res.frames.length+' 帧。');return
+ }
+ if(f.size>3000000)throw Error('当前支持 3 MB 以内的文本文件。')
+ const txt=await f.text(),ext=f.name.split('.').pop().toLowerCase(),n=software.value
+ clearResult()
+ if(['pdb','ent','sdf','mol2','xyz','gro'].includes(ext)){
+ const list=txt.split(/^ENDMDL.*$/m).filter(x=>/^(ATOM  |HETATM)/m.test(x))
+ if(list.length>1)return trajectory(list,f.name)
+ const i=samples.push(txt)-1;model.add(new Option(f.name));formats[i]=ext==='ent'?'pdb':ext
+ try{load(i);panel.hidden=true}catch(e){samples.pop();model.remove(i);throw Error('无法识别结构。')}
+ }else if(n==='BLAST+')hits(txt)
+ else chart(txt,n)
+}
+$('source').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(f)try{await readFile(f)}catch(e){msg(e.message)}}
+async function dispatch(q,local=false){
+ const n=Object.keys(spaces).find(x=>q.toLowerCase().replaceAll(' ','').includes(x.toLowerCase().replaceAll(' ','')))
+ if(q==='打开VMD桌面')await execute('VMD',true)
+ else if(/pdbaa|查看数据库/i.test(q))await execute('BLAST+')
+ else if(n&&/调用|运行|检查|导出|读取/.test(q))await execute(n)
+ else if(n&&/打开|切换到|进入/.test(q))workspace(n)
+ else if(q==='播放轨迹')play()
+ else if(q==='暂停轨迹')stop()
+ else if(q==='下一帧'||q==='上一帧')frame(frameNo+(q==='下一帧'?1:-1))
+ else if(q==='显示曲线'){panel.hidden=false;if(!graph)msg('请先打开曲线文件。')}
+ else if(q==='隐藏曲线')panel.hidden=true
+ else if(q==='显示全部'){hiddenAtoms.clear();overrides.clear();paint()}
+ else if(q==='清除选择')clearPick()
+ else if(['聚焦选区','隐藏选区','选区球棍','选区着色'].includes(q)){
+ if(!chosen.size)msg('请先点击结构选择原子或残基。')
+ else if(q==='聚焦选区')focusOn([...chosen])
+ else if(q==='隐藏选区')hide([...chosen])
+ else if(q==='选区球棍'){localStyle([...chosen],'stick');clearPick()}
+ else palette([...chosen],innerWidth/2,180)
+ }else return false
+ return true
+}
+const dyes=new Map(),historyColors=[]
+function colorGroups(){
+ const groups=new Map()
+ for(const [i,color] of dyes){
+ if(!groups.has(color))groups.set(color,[])
+ groups.get(color).push(i)
+ }
+ return [...groups]
+}
+function dye(ids,hex){
+ if(!ids.length)return
+ if(hex&&!new Set(dyes.values()).has(hex)&&new Set(dyes.values()).size>=256)return msg('单个结构最多使用 256 种局部颜色。')
+ historyColors.push(ids.map(i=>[i,dyes.get(i)]))
+ if(historyColors.length>30)historyColors.shift()
+ for(const i of ids){if(hex)dyes.set(i,hex);else dyes.delete(i)}
+ chosen.clear();lastHit=null;paint()
+}
+function undoDye(){
+ const changes=historyColors.pop()
+ if(!changes)return
+ for(const [i,old] of changes)if(old)dyes.set(i,old);else dyes.delete(i)
+ chosen.clear();paint()
+}
+$('undoColor').onclick=undoDye
+$('dropColor').onclick=()=>dye(chosen.size?[...chosen]:[...dyes.keys()],null)
+for(const [name,hex] of Object.entries(colors)){
+ const b=make('button',$('swatches'),'',()=>dye([...chosen],hex))
+ b.style.background=hex;b.title='染成'+name+'色';b.setAttribute('aria-label',b.title)
+}
+const custom=make('input',$('swatches'),'')
+custom.type='color';custom.title='自定义颜色';custom.value='#bc89ff'
+custom.onchange=()=>dye([...chosen],custom.value)
+const list=$('modelList'),statusText=$('modelStatus'),modelInput=$('llm')
+let autoID='',generation=0
+function saved(k){try{return localStorage.getItem('biodesk.'+k)||''}catch{return ''}}
+function save(k,v){try{localStorage.setItem('biodesk.'+k,v)}catch{}}
+function slot(){return provider.value==='cloud'?'cloud':'local.'+$('port').value}
+function selectedModel(){return list.value===':auto'?autoID:list.value===':manual'?modelInput.value.trim():list.value}
+function remember(){
+ save(slot(),list.value);save(slot()+'.id',modelInput.value)
+ modelInput.hidden=list.value!==':manual'
+ statusText.textContent=list.value===':auto'?'按版本号选择 Astra · 不代表性能排名':'当前模型 · '+(selectedModel()||'请输入 ID')
+}
+list.onchange=remember;modelInput.onchange=remember
+function astra(ids){
+ const candidates=ids.filter(id=>/^gpt-(astra-\d+(\.\d+)*|\d+(\.\d+)*-astra)$/i.test(id))
+ const version=id=>id.match(/\d+(?:\.\d+)*/)[0]
+ return candidates.sort((a,b)=>version(b).localeCompare(version(a),'en',{numeric:true})||Number(b==='gpt-astra-6.3')-Number(a==='gpt-astra-6.3'))[0]||''
+}
+async function configureModels(){
+ const token=++generation
+ save('provider',provider.value)
+ $('models').hidden=provider.value==='rules'
+ if($('models').hidden)return
+ const key=slot(),prior=saved(key)
+ modelInput.value=saved(key+'.id')
+ modelInput.hidden=true;autoID=''
+ list.replaceChildren(new Option('获取模型中…',''));list.disabled=true
+ statusText.textContent='正在读取接口列表…'
+ let data={}
+ try{data=await (await post('models',{provider:provider.value,port:$('port').value})).json()}catch{data.error='接口未连接，可手动输入 ID'}
+ if(token!==generation)return
+ const ids=(data.models||[]).filter(x=>!/(?:image|embedding|audio|whisper|tts|moderation|rerank|dall-e|video)/i.test(x)).sort((a,b)=>b.localeCompare(a,'en',{numeric:true}))
+ autoID=provider.value==='cloud'?astra(ids):''
+ list.replaceChildren()
+ if(autoID)list.add(new Option('自动 · '+autoID,':auto'))
+ for(const id of ids)list.add(new Option(id,id))
+ list.add(new Option('手动输入模型 ID',':manual'))
+ if(prior&&[...list.options].some(o=>o.value===prior))list.value=prior
+ else if(prior&&prior!==':auto'){list.value=':manual';modelInput.value=prior}
+ else if(!autoID&&provider.value==='cloud')list.value=':manual'
+ list.disabled=false;modelInput.hidden=list.value!==':manual'
+ statusText.textContent=data.error||(!modelInput.hidden?'手动指定模型 · 不自动切换':list.value===':auto'?'自动选择 Astra 最高版本 · '+ids.length+' 个候选':ids.length+' 个候选 · 手动选择优先')
+}
+$('sync').onclick=configureModels
+$('port').onchange=()=>{save('port',$('port').value);configureModels()}
+$('port').value=saved('port')||'11434'
+if(!provider.disabled&&!saved('provider'))provider.value='rules'
+if(!provider.disabled&&['rules','cloud','local'].includes(saved('provider')))provider.value=saved('provider')
+if(navigator.platform.includes('Win'))$('help').textContent='Ctrl K　指令示例'
+provider.onchange()
+check()
+load(0)

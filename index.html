@@ -1,0 +1,90 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>BioDesk · 分子工作台</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#eef0fa;background:#10111a;font:14px -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;--line:#ffffff17;--dim:#979cb3;--lilac:#b4a2ff}header,nav,footer,.row,.tools,.card,.composer div{display:flex;align-items:center;gap:10px}
+header{height:66px;padding:0 23px;background:#171822;border-bottom:1px solid var(--line)}b{font-size:19px;letter-spacing:-.5px}i{font-style:normal;color:#53566b;margin:0 6px}small,footer,.muted{font-size:12px;color:var(--dim)}button,select,textarea{color:inherit;font:inherit;background:transparent;border:none;outline:none}button,select{cursor:pointer;border-radius:9px;padding:9px 13px;font-size:13px;white-space:nowrap}button:hover,select:hover,.active{background:#ffffff10;color:white}button:focus-visible,select:focus-visible{outline:2px solid var(--lilac)}.end{margin-left:auto}.border,select{border:1px solid #ffffff20;background:#ffffff04}main{display:grid;grid-template-columns:minmax(0,1fr) clamp(335px,30%,445px);height:calc(100dvh - 66px)}section{position:relative;background:radial-gradient(ellipse at 48% 46%,#21263e,transparent 69%),#0e101b;overflow:hidden}#view{position:absolute;inset:0}nav{position:absolute;top:22px;left:22px;right:22px;flex-wrap:wrap;pointer-events:none}nav>*{pointer-events:auto}select, .tools,.float{background:#191b2af5;box-shadow:0 4px 20px #0002}.tools,.float{padding:4px;border:1px solid var(--line);border-radius:12px;gap:2px}.tools button{color:var(--dim);padding:7px 12px}.tools .active{background:#393454;color:#d6cbff}.float{position:absolute;right:22px;bottom:62px;display:grid}.float button{font-size:19px;padding:7px 10px}footer{position:absolute;bottom:0;left:0;right:0;padding:14px 23px;border-top:1px solid var(--line);background:#121420dd}.label{position:absolute;bottom:68px;left:25px;pointer-events:none}.label strong{display:block;font-size:20px;margin-bottom:7px}.label a{pointer-events:auto;color:var(--lilac);text-decoration:none}aside{background:#191a25;border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0;overflow:hidden}aside>.row{padding:17px 20px;border-bottom:1px solid var(--line)}.spark{background:#393252;color:#c6b8ff;border-radius:10px;display:grid;place-items:center;width:32px;height:32px;font-size:21px}.status{font-size:12px;color:#8bdfc9}.status:before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:currentColor;margin:0 7px 2px 0}#log{overflow:auto;flex:1;padding:24px 21px;line-height:1.75;color:#d2d4e1}h3{margin:0 0 8px;color:white;font-size:17px}p{margin:6px 0 18px}.card{width:100%;text-align:left;padding:12px;margin-top:9px;border:1px solid var(--line);background:#ffffff03;white-space:normal}.card span{color:var(--lilac);font-size:16px}.card:after{content:"↗";margin-left:auto;color:#9396ac}.me,.reply{margin-top:18px;overflow-wrap:anywhere}.me{background:#383155;color:#eee9ff;border-radius:14px 14px 2px 14px;margin-left:auto;padding:9px 15px;width:fit-content;max-width:92%}.reply:before{content:"✦";color:var(--lilac);margin-right:8px}.composer{margin:12px 17px;border:1px solid #48495c;background:#222432;border-radius:16px;padding:12px}.composer:focus-within{border-color:#a28aee}textarea{resize:none;width:100%;height:56px;line-height:1.6}textarea::placeholder{color:#9296aa}.send{background:#b29aff;color:#201b35;font-size:21px;padding:4px 10px}.send:hover{background:#ccbbff;color:black}aside>small{text-align:center;margin-bottom:16px}svg{vertical-align:middle}.icon{padding:6px 9px;font-size:17px}
+@media(max-width:850px){main{display:flex;flex-direction:column;height:auto}section{height:58dvh;min-height:400px}aside{height:540px}header{padding:0 12px;gap:6px}header #open{margin-left:auto}header small,header i,footer .end{display:none}nav{left:10px;right:10px;top:10px}.tools button{padding:7px}footer{padding:12px}.label{left:14px;bottom:49px}}
+ 
+section{background:#05060b}
+#view{inset:60px 0 109px}
+nav{top:14px}
+#pickbar{position:absolute;left:21px;top:67px;flex-wrap:wrap;gap:5px;pointer-events:none}
+#pickbar>*{pointer-events:auto;background:#181b2aeb;border:1px solid #ffffff18;padding:7px 10px;font-size:12px}
+#pickbar .active,#sequence .chosen{color:#fff;background:#824176}
+#sequence{position:absolute;bottom:43px;height:62px;left:0;right:0;overflow-x:auto;display:flex;align-items:center;padding:0 14px;border-top:1px solid var(--line);background:#131520;scrollbar-width:thin}
+#sequence button{font:13px Menlo,monospace;padding:4px 5px;color:#b7e4da;border-radius:5px}
+#sequence small{display:block;font:10px Menlo,monospace;margin-top:4px}
+#sequence span{padding:6px;color:var(--lilac)}
+.label{bottom:116px;left:21px}.label strong{font-size:15px}.float{bottom:119px}
+#hint,#popup{position:fixed;z-index:10;border-radius:10px;box-shadow:0 5px 30px #0008;background:#242737;border:1px solid #46485a;padding:9px 12px;font-size:12px}
+#hint{pointer-events:none;color:#faf3c3}
+#popup{width:194px;padding:8px;max-height:80vh;overflow:auto}
+#popup button{display:block;text-align:left;width:100%;padding:8px}
+#popup strong{display:block;padding:6px;color:#bdb1ff;font-size:12px;overflow-wrap:anywhere}
+#objects{border-bottom:1px solid var(--line);background:#151721;padding:10px 17px;max-height:26vh;overflow:auto;flex-shrink:0}
+#objects summary{cursor:pointer;font-size:13px;padding:4px 0 8px;color:#cbcee0}
+.obj{display:flex;gap:4px;margin:3px 0}
+.obj button{font-size:12px;padding:5px 8px;background:#272938;border-radius:5px}
+.obj button:hover{background:#41445a}
+.obj button:first-child{flex:1;overflow:hidden;text-overflow:ellipsis;text-align:left}
+.obj .chosen{color:#ff96d9}
+.obj button:last-child{color:#75e9cc}
+#selection{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;color:#ffb9e6;border-radius:8px}
+#selection:empty{display:none}
+#log{padding:15px 19px}.card{padding:9px;margin-top:6px}
+aside>.row{padding:10px 18px}
+@media(max-width:1050px){footer .end{display:none}}
+@media(max-width:850px){section{min-height:535px}aside{height:720px}#pickbar{top:95px;left:10px}#view{top:104px}#sequence{bottom:39px}.label{bottom:111px}#pickbar>*{padding:6px}#objects{max-height:170px}}
+
+#software{color:#c3b8ff;font-weight:600}
+#workspace{position:absolute;left:20px;right:20px;bottom:112px;z-index:3;max-height:52%;overflow:auto;border:1px solid #404358;border-radius:14px;background:#181a27f7;padding:15px 18px}
+#workspace pre{font:12px/1.65 Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere;color:#bbcfef}
+#workspace canvas{width:100%;height:162px}
+#workspace table{font-size:12px;border-spacing:14px 5px;white-space:nowrap}
+#workspace tr:hover{background:#33364a}
+#workspace a{color:#b5afff}
+#workspace .row{flex-wrap:wrap}
+#workspace select{max-width:185px}
+#workspace input{flex:1;min-width:100px}
+#workspace button{padding:6px 11px}
+#workspace .border{background:#303049}
+#native{color:#b4efd9}
+#launch{color:#d1c5ff}
+#toolsHelp{line-height:1.65;margin:8px 0}
+@media(max-width:900px){header{flex-wrap:wrap;height:auto;min-height:68px;padding:8px;gap:4px}header button,header select{font-size:12px;padding:7px}header small,header i{display:none}#workspace{left:6px;right:6px}}
+
+#models{padding:0 18px 10px;border-bottom:1px solid var(--line)}
+#models select{padding:7px 10px}
+#modelStatus{display:block;font-size:11px;margin-top:4px;overflow-wrap:anywhere}
+#llm,#port{border:1px solid #505066;border-radius:7px;background:#10131d;padding:6px;color:white}
+#llm{width:100%;margin:5px 0}
+#paints{position:absolute;left:20px;bottom:116px;background:#232537f7;border:1px solid #51536a;border-radius:13px;padding:9px 13px;box-shadow:0 6px 24px #0006;z-index:2}
+#paints b{font-size:13px;letter-spacing:0;margin-right:auto}
+#paints button{font-size:12px;padding:4px 7px}
+#swatches{gap:7px;margin:6px 0}
+#swatches button,#swatches input{width:23px;height:23px;border:1px solid #fff5;border-radius:50%;padding:0;cursor:pointer}
+#swatches button:hover{transform:scale(1.18);outline:2px solid white}
+#swatches input{border-radius:5px}
+button:disabled{opacity:.45;cursor:default}
+#paints:not([hidden])~.label{display:none}
+@media(max-height:760px){#log{padding:10px 15px}.composer{margin:5px 14px;padding:8px}.composer textarea{height:37px}#objects{max-height:135px}}
+@media(max-width:440px){#paints{left:6px}#swatches{gap:4px}}
+</style>
+<header><svg width="32" height="32" viewBox="0 0 32 32" fill="none" stroke-width="3.4" stroke-linecap="round"><path d="M5 25C5 8 27 24 27 6" stroke="#79e4d2"/><path d="M5 6C5 24 27 8 27 25" stroke="#b39aff"/><path d="M10 5H22M10 26H22" stroke="#b39aff"/></svg><b>BioDesk</b><i>/</i><select aria-label="软件工作区" id="software"></select><button id="launch" class="border">工作区</button><small class="end" id="native"></small><button class="border" id="open">＋ 导入 PDB</button><input hidden type="file" accept=".pdb,.ent" id="file"><button class="border" id="save">↓ 导出 PNG</button></header>
+<main><section><div id="view"></div><nav><select id="model" aria-label="示例结构"><option>1CRN · Crambin</option><option>双链示例 · A / B</option></select><div class="tools end" id="styles"></div></nav>
+<div class="row" id="pickbar"><select id="scope" aria-label="选择层级"><option value="res">选择 · 残基</option><option value="atom">选择 · 原子</option><option value="chain">选择 · 链</option></select><button id="ruler">↔ 测距</button><button id="focus">聚焦</button><button id="deselect">清除</button><button id="selection"></button></div>
+<div id="paints" hidden><div class="row"><b id="selectedCount"></b><button id="undoColor">撤销</button><button id="dropColor">恢复原色</button></div><div class="row" id="swatches"></div></div>
+<div id="sequence"></div><div hidden id="hint"></div><div hidden id="popup"></div>
+<div hidden id="workspace"><div class="row"><strong id="workName"></strong><small id="available"></small><button class="end" id="collapse">收起 ×</button></div>
+<p class="muted" id="toolsHelp"></p><div class="row"><button id="execute" class="border"></button><button hidden id="desktop" class="border">在 VMD 桌面打开</button><button id="import" class="border">打开文件</button><input type="file" hidden id="source" style="display:none"><button id="refresh">刷新检测</button></div>
+<div id="result"></div></div><div class="float"><button title="放大">＋</button><button title="缩小">−</button><button title="重置视角">⌖</button><button title="自动旋转">⟳</button></div>
+<div class="label"><strong id="name"></strong><small id="info"></small></div>
+<footer><span class="status">本地渲染</span><i>|</i><span id="count"></span><span class="end">左拖旋转　右拖缩放　⌃ 拖动平移</span></footer></section>
+<aside><details open id="objects"><summary>对象与选区　<small>右键查看操作</small></summary><div id="rows"></div></details><div class="row"><span class="spark">✦</span><strong>BioDesk Agent</strong><small><span id="engine">本地规则</span></small><button class="end icon" id="clear" title="清空对话">↺</button></div>
+<div class="row" style="padding:12px 18px">
+<select id="provider" aria-label="模型来源"><option value="cloud">云端 API</option><option value="local">本地模型</option><option value="rules">本地规则</option></select>
+<button id="ray" class="border end">PyMOL 渲染</button></div>
+<div id="local" hidden style="padding:0 18px 10px"><small>OpenAI 兼容 · 127.0.0.1</small><br><input id="port" type="number" value="11434" style="width:70px" aria-label="端口"> </div>
+<div id="models"><div class="row"><select id="modelList" aria-label="模型选择" style="flex:1;min-width:0"></select><button id="sync" title="重新获取模型" aria-label="刷新模型">↻</button></div><input id="llm" hidden placeholder="输入模型 ID" aria-label="模型名"><small id="modelStatus"></small></div><div id="log" aria-live="polite"></div>
+<div class="composer"><textarea id="input" placeholder="输入指令，例如「换成蓝色球棍模型」"></textarea><div><button id="help" class="muted" style="padding:5px">⌘ K　指令示例</button><small class="end">↵ 发送</small><button id="go" class="send" aria-label="发送">↑</button></div></div>
+<small id="note"></small></aside></main><dialog id="preview" style="border:1px solid #444;border-radius:16px;background:#191a25;color:white"><div class="row">PyMOL · 独立视角<a id="download" download="PyMOL.png" class="end" style="color:#b4a2ff">下载 PNG</a><button onclick="this.closest('dialog').close()">关闭</button></div><img id="img" style="max-width:80vw;max-height:72vh"></dialog>
+<script src="3Dmol-min.js"></script><script src="models.js"></script><script src="app.js"></script></html>

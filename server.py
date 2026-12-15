@@ -1,0 +1,86 @@
+from http.server import SimpleHTTPRequestHandler,ThreadingHTTPServer
+import json,http.client,subprocess,sys,os,re,threading,webbrowser
+from pathlib import Path
+os.chdir(Path(__file__).resolve().parent)
+host='127.0.0.1:18762'
+actions=['丝带','球棍','空间填充','线框','默认配色','放大','缩小','开始旋转','停止旋转','重置','载入双链示例','载入1CRN','测量首个 Cα 距离','PyMOL渲染']+[x+'色' for x in '蓝紫绿粉红黄橙青白']
+import adapters
+actions+=adapters.actions
+from urllib.parse import urlsplit
+
+def connection(d):
+    headers={'Content-Type':'application/json'}
+    if d['provider']=='cloud':
+        endpoint=os.environ.get('BIODESK_BASE_URL','')
+        token=os.environ.get('BIODESK_API_KEY','')
+        if not endpoint or not token:raise PermissionError()
+        url=urlsplit(endpoint)
+        if url.scheme not in ('http','https') or not url.hostname:raise ValueError()
+        headers['Authorization']='Bearer '+token
+        cls=http.client.HTTPSConnection if url.scheme=='https' else http.client.HTTPConnection
+        return cls(url.hostname,url.port,timeout=40),headers,url.path.rstrip('/')
+    if d['provider']!='local':raise ValueError()
+    port=int(d['port'])
+    if not 1024<=port<=65535:raise ValueError()
+    return http.client.HTTPConnection('127.0.0.1',port,timeout=60),headers,'/v1'
+
+def catalog(d):
+    try:
+        c,headers,base=connection(d)
+        c.timeout=10
+        c.request('GET',base+'/models',headers=headers)
+        r=c.getresponse()
+        if r.status!=200:return {'error':f'模型列表 HTTP {r.status}，可手动输入'}
+        ids=[x.get('id','') for x in json.loads(r.read(2000000))['data'] if isinstance(x,dict)]
+        return {'models':list(dict.fromkeys(i for i in ids if isinstance(i,str) and 0<len(i)<=180))}
+    except PermissionError:return {'error':'未配置云端地址或 API 密钥，可改用本地模型'}
+    except Exception:return {'error':'未读取到模型列表，可手动输入 ID'}
+
+def plan(d):
+    model=str(d.get('model','')).strip()
+    if not model or len(model)>180:return {'error':'请选择模型或输入模型 ID。'}
+    try:c,headers,base=connection(d)
+    except PermissionError:return {'error':'请在启动前设置 BIODESK_BASE_URL 和 BIODESK_API_KEY。'}
+    prompt='Convert a molecular viewer request to a JSON array of exact UI actions from this list: '+json.dumps(actions,ensure_ascii=False)+'. Output only JSON. No code. For unrelated or unsupported requests return []. 打开 means switch workspace, 调用 means call native tool. For pdbaa information use 查看数据库. Only switch structures on explicit request. Render last if requested.'
+    c.request('POST',base+'/chat/completions',json.dumps(dict(model=model,messages=[dict(role='system',content=prompt),dict(role='user',content=d['query'][:1500])])).encode(),headers)
+    r=c.getresponse()
+    if r.status!=200:return {'error':'模型接口返回 HTTP '+str(r.status)}
+    response=json.load(r)
+    raw=response['choices'][0]['message']['content']
+    a=json.loads(raw.strip().removeprefix('```json').removeprefix('```').strip().removesuffix('```'))
+    if not isinstance(a,list) or len(a)>10 or any(x not in actions for x in a):raise ValueError()
+    return {'actions':list(dict.fromkeys(a)), 'model':response.get('model',model)}
+class Handler(SimpleHTTPRequestHandler):
+    def do_GET(self):
+        if self.headers.get('Host')!=host or self.path.split('?')[0] not in ['/','/index.html','/app.js','/3Dmol-min.js','/models.js']:return self.send_error(404)
+        super().do_GET()
+    def end_headers(self):
+        self.send_header('X-Frame-Options','DENY')
+        self.send_header('Cache-Control','no-store')
+        super().end_headers()
+    def do_POST(self):
+        if self.headers.get('Host')!=host or self.headers.get('Origin')!='http://'+host or self.headers.get('Content-Type')!='application/json':return self.send_error(403)
+        n=int(self.headers.get('Content-Length',0))
+        if not 0<n<(35000000 if self.path=='/tool' else 4000000):return self.send_error(400)
+        body=self.rfile.read(n)
+        try:
+            if self.path=='/render':
+                data=subprocess.run([sys.executable,'render.py'],input=body,capture_output=True,timeout=45,check=True).stdout
+                if not data.startswith(b'\x89PNG'):raise ValueError()
+                mime='image/png'
+            elif self.path=='/tool':
+                data=json.dumps(adapters.invoke(json.loads(body))).encode();mime='application/json'
+            elif self.path=='/models':
+                data=json.dumps(catalog(json.loads(body))).encode();mime='application/json'
+            elif self.path=='/plan':
+                data=json.dumps(plan(json.loads(body))).encode();mime='application/json'
+            else:return self.send_error(404)
+        except Exception as e:
+            print(type(e).__name__,flush=True)
+            return self.send_error(502)
+        self.send_response(200);self.send_header('Content-Type',mime);self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data)
+if __name__=='__main__':
+    try:s=ThreadingHTTPServer(('127.0.0.1',18762),Handler)
+    except OSError:sys.exit('端口 18762 已占用，请检查 BioDesk 是否已启动。')
+    if '--quiet' not in sys.argv:webbrowser.open('http://'+host)
+    s.serve_forever()
