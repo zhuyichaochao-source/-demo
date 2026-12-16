@@ -17,7 +17,8 @@ LABELS = ('丝带', '球棍', '空间填充', '线框')
 COLORS = dict(zip('蓝紫绿粉红黄橙青白', '#559eff #ae8cff #4adba3 #ff8cbc #fc586f #ffc95f #ff9544 #59e3db #eeeeff'.split()))
 COMPLETIONS = ('读取当前结构和选区信息','把选中的原子染成蓝色','聚焦选区','切换到球棍模型',
                '测量选中原子的距离','查看共享数据','显示全部','清除选择','默认配色','重置视角')
-KEYS = {'Tab':(Q.Qt.Key_Tab,Q.Qt.NoModifier,'Tab'),
+KEYS = {'Space':(Q.Qt.Key_Space,Q.Qt.NoModifier,'空格'),
+        'Tab':(Q.Qt.Key_Tab,Q.Qt.NoModifier,'Tab'),
         'ArrowRight':(Q.Qt.Key_Right,Q.Qt.NoModifier,'→'),
         'CtrlSpace':(Q.Qt.Key_Space,Q.Qt.ControlModifier,'Ctrl+Space')}
 
@@ -71,12 +72,16 @@ class Dock(W.QDockWidget):
         self.input=W.QLineEdit()
         self.input.setAccessibleName('Agent 指令')
         self.input.setPlaceholderText('例如，把选中的原子染成蓝色')
-        self.shortcut='Tab'
+        self.shortcut='Space'
+        self.preedit=False
+        self.dismissed=False
         self.suggestion=W.QLabel()
         self.suggestion.setWordWrap(True)
         self.suggestion.setTextFormat(Q.Qt.PlainText)
-        self.input.textChanged.connect(self.suggest)
+        self.suggestion.setToolTip('按提示键补全，回车发送。Shift + 空格可输入普通空格。')
+        self.input.textChanged.connect(self.draft_changed)
         self.input.cursorPositionChanged.connect(self.suggest)
+        self.input.selectionChanged.connect(self.suggest)
         self.input.installEventFilter(self)
         self.suggest()
         self.provider=W.QComboBox()
@@ -124,22 +129,42 @@ class Dock(W.QDockWidget):
         self.port.setVisible(self.provider.currentData()=='local')
 
     def completion(self):
-        if self.shortcut not in KEYS or self.input.hasSelectedText():return ''
-        if self.input.cursorPosition()!=len(self.input.text()):return ''
-        q=''.join(self.input.text().lower().split())
-        return next((t for t in COMPLETIONS if q and t.lower().startswith(q) and t.lower()!=q),'')
+        if self.shortcut not in KEYS or self.preedit or self.dismissed or not self.input.isEnabled():return ''
+        text=self.input.text()
+        if self.input.hasSelectedText() or self.input.cursorPosition()!=len(text) or text[-1:].isspace():return ''
+        q=''.join(text.lower().split())
+        return next((t for t in COMPLETIONS if t.lower().startswith(q) and t.lower()!=q),'')
+
+    def draft_changed(self,*_):
+        self.dismissed=False
+        self.suggest()
 
     def suggest(self,*_):
         text=self.completion()
-        self.suggestion.setText(KEYS[self.shortcut][2]+'   '+text if text else '')
+        self.suggestion.setText(KEYS[self.shortcut][2]+'补全   '+text if text else '')
         self.suggestion.setVisible(bool(text))
 
     def eventFilter(self,obj,event):
-        if obj is getattr(self,'input',None) and event.type()==Q.QEvent.KeyPress and self.shortcut in KEYS:
-            key,mods,_=KEYS[self.shortcut]
-            if event.key()==key and event.modifiers()==mods and self.completion():
-                self.input.setText(self.completion())
-                return True
+        if obj is getattr(self,'input',None):
+            if event.type()==Q.QEvent.InputMethod:
+                self.preedit=bool(event.preeditString())
+                self.suggest()
+            elif event.type()==Q.QEvent.FocusOut:
+                self.preedit=False
+            elif event.type()==Q.QEvent.FocusIn:
+                self.dismissed=False
+                self.suggest()
+            elif event.type()==Q.QEvent.KeyPress and self.shortcut in KEYS and not event.isAutoRepeat():
+                key,mods,_=KEYS[self.shortcut]
+                text=self.completion()
+                if text and event.key()==Q.Qt.Key_Escape:
+                    self.dismissed=True
+                    self.suggest()
+                    return True
+                if text and event.key()==key and event.modifiers()==mods:
+                    self.input.selectAll()
+                    self.input.insert(text)
+                    return True
         return super().eventFilter(obj,event)
 
     def selected_ids(self):
@@ -170,7 +195,7 @@ class Dock(W.QDockWidget):
             s=patch['settings']
             source={'cloud':'云端','local':'本地','rules':'本地规则'}[s['provider']]
             self.provider.setItemText(0,('跟随网页 · '+source+' '+s['model']).strip())
-            self.shortcut=s.get('shortcut','Tab')
+            self.shortcut=s.get('shortcut','Space')
             self.suggest()
         if patch.get('raise'):
             self.show()

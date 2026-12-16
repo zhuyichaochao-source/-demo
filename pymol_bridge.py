@@ -77,7 +77,11 @@ def start(data):
     env={k:v for k,v in os.environ.items() if k not in ('BIODESK_API_KEY','BIODESK_BASE_URL','OPENAI_API_KEY')}
     env['BIODESK_SESSION']=str(root)
     custom=os.environ.get('BIODESK_PYMOL_PYTHON')
-    launch=[custom,'-I','-B'] if custom else [sys.executable]
+    # Qt on macOS may fail to find Cocoa when the environment directory is a
+    # symlink. Keep the venv's bin/python link itself intact for site-packages.
+    interpreter=Path(custom or sys.executable)
+    launch=[str(interpreter.parent.resolve()/interpreter.name)]
+    if custom:launch.extend(['-I','-B'])
     project=data.get('project')
     if shared_project.valid(project):
         env['BIODESK_PROJECT']=project

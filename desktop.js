@@ -1,7 +1,8 @@
 // Mirror the linked PDB by serial number, never by array position across applications.
 window.bioDesktop=(()=>{
  const launch=$('linkMol'),status=$('desktopStatus')
- let slot=null,coordinateFrame=null,session='',owner=null,lastWeb=null,lastRemote=null,meta=null,busy=false,opening=false,monitor=null
+ const openTitle=launch.title
+ let slot=null,coordinateFrame=null,session='',owner=null,lastWeb=null,lastRemote=null,meta=null,syncing=null,opening=false,monitor=null
  const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b)
 
  const send=async body=>{
@@ -70,12 +71,23 @@ window.bioDesktop=(()=>{
  function detach(tell=true){
    const id=session
    clearInterval(monitor);session='';lastWeb=null;lastRemote=null;meta=null;owner=null
-   status.hidden=true;launch.classList.remove('linked');launch.textContent='打开 PyMOL'
+   status.hidden=true;launch.classList.remove('linked');launch.textContent='打开 PyMOL';launch.title=openTitle
+   window.commandCompletion?.refresh()
    if(tell&&id)send({op:'detach',id}).catch(()=>{})
  }
  async function poll(raise=false){
-   if(busy||!session)return
-   busy=true
+   if(!session)return
+   // A button click during an ordinary sync must still bring the window forward.
+   const id=session
+   if(syncing){
+     if(!raise)return
+     await syncing
+     if(session!==id)return
+   }
+   syncing=sync(raise)
+   try{await syncing}finally{syncing=null}
+ }
+ async function sync(raise){
    const id=session
    try{
      const snap=capture(),patch={}
@@ -88,23 +100,26 @@ window.bioDesktop=(()=>{
      if(id===session)apply(data,snap)
    }catch(err){
      if(id===session){detach();msg(err.message||'与 PyMOL 的连接中断。')}
-   }finally{busy=false}
+   }
  }
  async function open(fromAgent=false){
    if(opening)throw Error('PyMOL 正在启动。')
-   if(session){
-     await poll(true)
-     if(session)return {ok:true,result:meta,text:'已连接 PyMOL 桌面，共 '+meta.atoms+' 个原子。'}
-   }
-   if(formats[idx]&&formats[idx]!=='pdb')throw Error('请先导入 PDB 结构。')
-   opening=true;launch.disabled=true;launch.textContent='启动中…'
-   const target=idx,initialFrame=frameNo
+   opening=true;launch.disabled=true
    try{
+     if(session){
+       await poll(true)
+       if(session)return {ok:true,result:meta,text:'已连接 PyMOL 桌面，共 '+meta.atoms+' 个原子。'}
+     }
+     if(formats[idx]&&formats[idx]!=='pdb')throw Error('请先导入 PDB 结构。')
+     launch.textContent='启动中…'
+     const target=idx,initialFrame=frameNo
      const snap=capture()
      const data=await send({op:'open',project:projectID,pdb:samples[idx],patch:snap})
      if(idx!==target){send({op:'detach',id:data.id}).catch(()=>{});throw Error('结构已切换，请重新打开 PyMOL。')}
      owner=current;slot=idx;coordinateFrame=initialFrame;session=data.id;apply(data,snap)
      status.hidden=false;launch.classList.add('linked')
+     launch.title='将已连接的 PyMOL 窗口带到前台'
+     window.commandCompletion?.refresh()
      monitor=setInterval(()=>poll(),500)
      const text='PyMOL 桌面和 Agent 面板已打开，已连接 '+meta.atoms+' 个原子。'
      if(!fromAgent)msg(text)
@@ -117,8 +132,10 @@ window.bioDesktop=(()=>{
      return
    }
    if(owner&&owner!==current){detach();msg('网页已切换结构，已断开原 PyMOL 窗口。')}}
- launch.onclick=()=>open().catch(e=>msg(e.message||'PyMOL 启动失败。'))
- launch.disabled=location.protocol==='file:'
+ launch.onclick=()=>{
+   if(location.protocol==='file:')return msg('打开 PyMOL 需要本机服务。请双击「启动.command」或「Start-Windows.cmd」，然后点击顶部的「打开 PyMOL」。')
+   return open().catch(e=>msg(e.message||'PyMOL 启动失败。'))
+ }
  $('unlink').onclick=()=>detach()
  return {open,loaded,context:()=>meta}
 })()

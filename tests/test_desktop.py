@@ -106,7 +106,9 @@ class ControlsTest(unittest.TestCase):
 class DesktopSettingsTest(unittest.TestCase):
     def test_settings_follow_web_without_publishing_credentials(self):
         token=str(uuid.uuid4())
-        for provider,model,port,key in [('local','local-test','1234','ArrowRight'),
+        for provider,model,port,key in [('local','local-test','1234','Space'),
+                                        ('local','local-test','1234','Tab'),
+                                        ('local','local-test','1234','ArrowRight'),
                                         ('cloud','remote-test','11434','CtrlSpace'),
                                         ('rules','','11434','off')]:
             config=dict(provider=provider,model=model,port=port,shortcut=key)
@@ -129,7 +131,7 @@ class DesktopSettingsTest(unittest.TestCase):
         other={}
         shared_project.resolve(other,token)
         self.assertEqual(other['model'],'web-model')
-        self.assertEqual(other['shortcut'],'Tab')
+        self.assertEqual(other['shortcut'],'Space')
 
     def test_web_model_not_ready_is_never_substituted(self):
         token=str(uuid.uuid4())

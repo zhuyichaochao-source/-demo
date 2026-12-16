@@ -56,7 +56,7 @@ def watch(s,key):
                     source={'cloud':'云端 API','rules':'本地规则','local':'本地模型'}.get(config.get('provider'),'网页未连接')
                     caption=source+' '+config.get('model','')
                     tmp=root/'settings.tmp'
-                    tmp.write_text(config.get('shortcut','Tab')+'\n'+caption,encoding='utf8')
+                    tmp.write_text(config.get('shortcut',shared_project.DEFAULT_SHORTCUT)+'\n'+caption,encoding='utf8')
                     tmp.replace(root/'settings.txt')
                     previous=config
                 path=root/'question.txt'

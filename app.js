@@ -14,6 +14,7 @@ function paint(){
 const c=tint?{color:colors[tint]}:{colorscheme:'Jmol'}
 v.setStyle({},[{cartoon:{color:colors[tint]||'spectrum',thickness:.5}},{stick:{...c,radius:.15},sphere:{...c,scale:.23}},{sphere:c},{line:{...c,linewidth:2}}][mode])
 decorate();v.render();Array.from($('styles').children).forEach((b,i)=>b.classList.toggle('active',mode===i))
+window.commandCompletion?.refresh()
 }
 function rotate(on){spin=on;v.spin(on?'y':false,.6);document.querySelector('.float').lastChild.classList.toggle('active',on)}
 function reset(){
@@ -65,7 +66,7 @@ $('clear').onclick=suggestions
 $('help').onclick=()=>{suggestions();field.focus()}
 document.onkeydown=e=>{if((e.metaKey||e.ctrlKey)&&e.key==='k'){e.preventDefault();$('help').click()}}
 $('go').onclick=()=>send(field.value)
-field.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229){e.preventDefault();send(field.value)}}
+field.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229&&!window.commandCompletion?.composing){e.preventDefault();send(field.value)}}
 $('open').onclick=()=>$('file').click()
 $('save').onclick=()=>{v.render();const a=document.createElement('a');a.href=v.pngURI();a.download='BioDesk.png';a.click()}
 const provider=$('provider')
@@ -96,7 +97,7 @@ async function render(){
  $('download').href=$('img').src=URL.createObjectURL(img)
  $('preview').showModal();return true
  }catch{msg('PyMOL 渲染失败，请检查本机环境和文件大小。')}
- finally{$('ray').disabled=false;$('ray').textContent='渲染'}
+ finally{$('ray').disabled=false;$('ray').textContent='渲染 PNG'}
 }
 $('ray').onclick=render
 async function send(q){

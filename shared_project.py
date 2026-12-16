@@ -6,7 +6,8 @@ import time
 
 _data={}
 _lock=threading.Lock()
-SHORTCUTS={'Tab':'Tab','ArrowRight':'→','CtrlSpace':'Ctrl+Space','off':'关闭'}
+DEFAULT_SHORTCUT='Space'
+SHORTCUTS={DEFAULT_SHORTCUT:'空格','Tab':'Tab','ArrowRight':'→','CtrlSpace':'Ctrl+Space','off':'关闭'}
 
 
 def valid(key):
@@ -19,7 +20,7 @@ def clean_settings(values):
     model=str(values.get('model','')).strip()
     if len(model)>180 or not model.isprintable():
         raise ValueError('模型 ID 无效。')
-    shortcut=values.get('shortcut','Tab')
+    shortcut=values.get('shortcut',DEFAULT_SHORTCUT)
     if shortcut not in SHORTCUTS:raise ValueError('未知的补全快捷键。')
     port=str(values.get('port') or '11434')
     if not port.isdecimal() or len(port)>5:raise ValueError('本地端口无效。')

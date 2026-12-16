@@ -46,9 +46,30 @@ aside:has(#flowMode[aria-pressed=true]) #log{padding:13px 17px}
 #dropTarget small{font-size:14px;margin-top:12px}
 #desktopStatus:not([hidden]){display:flex;align-items:center;gap:6px;padding:4px 14px 6px;font-size:12px;color:#91dfcb}
 #desktopStatus button{margin-left:auto;padding:4px;color:#bbb9dc;font-size:11px}
-#linkMol,#ray{padding:8px 9px}
-#linkMol{color:#d7ceff;border-color:#b9a2ff5e}
-#linkMol.linked{color:#8fe9d2}
+#ray{padding:8px 12px}
+#linkMol{background:#8ee6d0;color:#112725;border-color:#a1f0dc;font-weight:600}
+#linkMol:hover{background:#adf4e1}
+#linkMol.linked{background:#1c3936;color:#a1f0dc;border-color:#467c72}
+#linkMol.linked:hover{background:#28504a}
+#linkMol:disabled{cursor:progress;opacity:.75}
+@media(max-width:1030px){
+ header #native{display:none}
+ header #tasks{margin-left:auto}
+ header #open{margin-left:0}
+}
+@media(max-width:680px){
+ header{padding:10px 12px;row-gap:8px}
+ header #software{margin-left:auto}
+ header #tasks{margin-left:0}
+ header #open{margin-left:auto}
+}
+@media(max-width:520px){
+ header #open{margin-left:0}
+ header #tasks{margin-left:auto}
+ header #software{margin-left:0}
+ header #save{margin-left:auto}
+ header #linkMol{padding:7px 10px}
+}
 #blastControls{margin-top:10px}
 #blastReport{position:absolute;inset:64px 14px 108px;z-index:5;overflow:auto;border:1px solid #464760;border-radius:16px;background:#171927fa;padding:16px 18px;box-shadow:0 15px 45px #0009;color:#e3e7fc}
 #blastReport .row{flex-wrap:wrap;gap:8px}
@@ -114,6 +135,8 @@ section:has(#workspace:not([hidden]) #curveBox:not([hidden])) #workspace{max-hei
 
 #completionLabel{display:flex;align-items:center;gap:4px;font-size:12px;color:var(--dim);white-space:nowrap}
 #completionKey{padding:4px 5px;color:#c5b9ff;background:#34314a;font-size:12px;max-width:100px}
-#completionHint:not([hidden]){display:block;width:100%;min-width:0;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px;padding:5px 8px;margin-bottom:5px;color:#c5c0ff;background:#332e50}
+#completionHint:not([hidden]){display:flex;align-items:center;gap:8px;width:100%;min-width:0;text-align:left;white-space:normal;overflow-wrap:anywhere;line-height:1.5;font-size:12px;padding:5px 8px;margin-bottom:5px;color:#dedaff;background:#332e50}
+#completionHint kbd{flex:none;color:#ebe7ff;background:#4d446f;border:1px solid #75689d;border-radius:5px;padding:1px 5px;font:inherit}
+#completionHint span{color:#c9bee9;white-space:nowrap;margin-left:auto;font-size:11px}
 #completionHint:hover{background:#443b62}
 #completionKey:focus-visible{outline:2px solid #a89bff}

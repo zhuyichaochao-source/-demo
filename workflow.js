@@ -289,6 +289,7 @@ window.bioFlow = (() => {
     const saved=sessions.get(enabled)
     field.value=saved?.draft||''
     $('completionHint').hidden=true
+    window.commandCompletion?.refresh()
     if(saved){
       log.replaceChildren(...saved.nodes)
       log.scrollTop=saved.scroll
@@ -300,6 +301,7 @@ window.bioFlow = (() => {
     for(const k of ['go','flowMode','quickMode','attach','stepPs','clear','help','provider','sync','port','llm'])$(k).disabled=value||fileMode&&['flowMode','provider'].includes(k)
     if(!value||list.value)list.disabled=value
     $('go').hidden=value;$('abortFlow').hidden=!value
+    window.commandCompletion?.refresh()
     $('log').setAttribute('aria-busy',String(value))
     for(const btn of document.querySelectorAll('.flowIntro button'))btn.disabled=value
   }

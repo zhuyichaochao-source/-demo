@@ -2,7 +2,7 @@
 package require Tk
 encoding system utf-8
 set bdProvider follow
-set bdShortcut Tab
+set bdShortcut Space
 set bdFollow "正在连接网页…"
 set bdHint ""
 set bdReco ""
@@ -25,7 +25,7 @@ proc bdSuggest {args} {
     set bdHint ""
     set bdReco ""
     set q [string tolower [string map {" " ""} [string trim $bdMessage]]]
-    if {$q eq "" || $bdShortcut eq "off"} {return}
+    if {$bdShortcut eq "off" || [regexp {\s$} $bdMessage]} {return}
     set commands [list "查看共享数据" "查看 PyMOL 选区" "当前第几帧"]
     if {[lsearch -exact [molinfo list] $bdMol]>=0 && [molinfo $bdMol get numframes]>1} {
         set n [expr {min(4,[molinfo $bdMol get numframes])}]
@@ -33,10 +33,10 @@ proc bdSuggest {args} {
     }
     foreach command $commands {
         set target [string tolower [string map {" " ""} $command]]
-        if {[string first $q $target]==0 && $q ne $target} {
+        if {$q eq "" || ([string first $q $target]==0 && $q ne $target)} {
             set bdReco $command
-            set key [dict get {Tab Tab ArrowRight → CtrlSpace Ctrl+Space} $bdShortcut]
-            set bdHint "$key    $command"
+            set key [dict get {Space 空格 Tab Tab ArrowRight → CtrlSpace Ctrl+Space} $bdShortcut]
+            set bdHint "${key}补全    $command"
             break
         }
     }
@@ -133,10 +133,13 @@ foreach item {info history providers model port note completion input send share
     incr row
 }
 bind .biodesk.input <Return> bdSend
+bind .biodesk.input <KeyPress-space> {if {!(%s & 0xfd) && [bdComplete Space]} {break}}
+bind .biodesk.input <Escape> {set bdReco ""; set bdHint ""}
 bind .biodesk.input <Tab> {if {[bdComplete Tab]} {break}}
 bind .biodesk.input <Right> {if {[bdComplete ArrowRight]} {break}}
 bind .biodesk.input <Control-space> {if {[bdComplete CtrlSpace]} {break}}
 bind .biodesk.input <Shift-Tab> {focus [tk_focusPrev %W];break}
 bdOptions
+bdSuggest
 bdRefresh
 bdShow

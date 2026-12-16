@@ -83,7 +83,7 @@ class Handler(SimpleHTTPRequestHandler):
         if self.path not in ('/desktop','/tool','/project') or code!=200:
             super().log_request(code,size)
     def do_GET(self):
-        if self.headers.get('Host')!=host or self.path.split('?')[0] not in ['/','/index.html','/app.js','/workflow.js','/blast.js','/viewer.js','/desktop.js','/analysis.js','/workflow.css','/3Dmol-min.js','/models.js']:return self.send_error(404)
+        if self.headers.get('Host')!=host or self.path.split('?')[0] not in ['/','/index.html','/app.js','/workflow.js','/blast.js','/viewer.js','/completion.js','/desktop.js','/analysis.js','/workflow.css','/3Dmol-min.js','/models.js']:return self.send_error(404)
         super().do_GET()
     def end_headers(self):
         self.send_header('X-Frame-Options','DENY')
