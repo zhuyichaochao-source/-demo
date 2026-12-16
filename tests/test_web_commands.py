@@ -61,6 +61,8 @@ class WebCommands(unittest.TestCase):
         self.assertEqual(self.calls,[('pymol','color','@site1','绿')])
         self.drive('把现在这组选区命名为 panel_688，之后还要回来对照。')
         self.assertEqual(self.calls,[('pymol','save_selection','selected','panel_688')])
+        self.drive('给这组选区起名 site22 留着用')
+        self.assertEqual(self.calls,[('pymol','save_selection','selected','site22')])
         self.drive('当前选区有多少个原子？',selected=0)
         self.assertEqual(self.calls,[('pymol','count_atoms','selected')])
 

@@ -1,6 +1,13 @@
 // Keep a bounded journal in this tab. Only the local server receives the archive.
 window.createDeskSession=({scope,stamp,run,clearFollow,geometryStamp})=>{
   let key,turns=[],counter=0,pending=null,measurement=null
+  const reads=new Set(['trajectory_stats','atom_rmsf','frame_xyz','peak_x_frame','max_x_index'])
+  const readStamps=new WeakMap()
+  function beforeCall(call,source){
+    // A model can ask for a read and then an edit in a single turn. Bind
+    // the read to its input state, not to the state at the time of the answer.
+    if(geometryStamp&&reads.has(call.tool))readStamps.set(call,geometryStamp(call,source))
+  }
   const limit=(v,n)=>String(v??'').length>n?String(v).slice(0,n-1)+'…':String(v??'')
   function dismiss(){
     pending=null
@@ -20,9 +27,9 @@ window.createDeskSession=({scope,stamp,run,clearFollow,geometryStamp})=>{
     // Never retain editing operations as follow-up commands.
     measurement=null
     if(geometryStamp&&status==='answer'){
-      const read=receipts.findLast(r=>r.ok&&['trajectory_stats','atom_rmsf','frame_xyz','peak_x_frame','max_x_index'].includes(r.call.tool))
+      const read=receipts.findLast(r=>r.ok&&reads.has(r.call.tool))
       if(read){
-        const identity=geometryStamp(read.call)
+        const identity=readStamps.has(read.call)?readStamps.get(read.call):geometryStamp(read.call)
         if(identity!=null){
           const lookup=receipts.findLast(r=>r.backend==='gromacs'&&['temp_at_frame','density_at_frame'].includes(r.call.tool))
           measurement={identity,call:read.call,value:Number.isSafeInteger(read.result)?read.result:undefined,
@@ -139,5 +146,5 @@ window.createDeskSession=({scope,stamp,run,clearFollow,geometryStamp})=>{
   $('historyClose').onclick=()=>$('historyPanel').close()
   $('confirmAction').onclick=()=>resolve(true)
   $('cancelAction').onclick=()=>resolve(false)
-  return {sync,clear,dismiss,record,stage,snapshot,intercept,archive:()=>turns.slice(),hasHistory:()=>key===scope()&&turns.length>0}
+  return {sync,clear,dismiss,beforeCall,record,stage,snapshot,intercept,archive:()=>turns.slice(),hasHistory:()=>key===scope()&&turns.length>0}
 }

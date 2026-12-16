@@ -102,6 +102,8 @@ def guard(q,call,ctx,trace=()):
     tool,args=call['tool'],call['args']
     if tool in ('trajectory_stats','atom_rmsf','frame_xyz','pdb_distance','distance') and stale_read(q,ctx):
         raise ValueError('上次测量的结构、选区或附件已变化。请重新指定测量来源与范围。')
+    if tool in ('trajectory_stats','atom_rmsf') and missing_read(q,ctx):
+        raise ValueError('没有可沿用的上轮轨迹测量，请指定原子范围和帧区间。')
     if tool=='frame' and (re.search(NO_JUMP,q,re.I) or
                          re.search(r'距离|坐标|间距|二面角|回转半径|RMS[DF]|夹角|读.*位置',q,re.I)
                          and not re.search(JUMP,q,re.I)):
@@ -227,7 +229,7 @@ def scope(text,ctx,default=None):
 
 
 def reference_no(q):
-    m=re.search(r'(?:相对|参考(?:帧)?(?:改成|改为|换成|改到)?|(?:叠合|对齐|拟合)(?:至|到)|reference(?: frame)?)\s*第?\s*(\d+)',q,re.I)
+    m=re.search(r'(?:相对|(?:参考|基准)(?:帧)?(?:改成|改为|换成|改到)?|(?:叠合|对齐|拟合)(?:至|到)|reference(?: frame)?)\s*第?\s*(\d+)',q,re.I)
     if not m:m=re.search(r'第\s*(\d+)\s*帧\s*(?:作为|当作|做|为|作)(?:基准|参考|参照)',q)
     if not m:m=re.search(r'(?:以|取)\s*第?\s*(\d+)(?!\d|\s*帧?\s*(?:至|到|~|～|–|-)\s*\d+)',q)
     if m:return int(m[1])
@@ -425,6 +427,14 @@ def stale_read(q,ctx):
             and re.search('RMS[DF]|坐标|波动|轨迹|间距|距离|形心|翻页|帧号|并列',q,re.I))
 
 
+def missing_read(q,ctx):
+    # Avoid falling back to every atom after the journal was cleared.
+    if not re.search('RMS[DF]|均方根波动|均方根偏差',q,re.I):return False
+    if not re.search('同一范围|相同范围|范围不变|沿用.{0,12}(?:范围|区间)|(?:上次|上轮|刚才)的?范围',q):return False
+    prev=ctx.get('previous_geometry')
+    return not isinstance(prev,dict) or not prev.get('stale') and prev.get('tool') not in ('trajectory_stats','atom_rmsf')
+
+
 def read_while_paused(q,ctx):
     """A request to pause edits can still explicitly ask for a coordinate read."""
     if not enabled(ctx):return
@@ -518,6 +528,8 @@ def previous_read(q,ctx):
 def plan(q,ctx):
     """Only claim geometry requests. Preserve unrelated playback and table routes."""
     if not enabled(ctx):return None
+    if missing_read(q,ctx):
+        return ask('没有可沿用的上轮轨迹测量，请指定原子范围和帧区间。','goal')
     repeated=previous_read(q,ctx)
     if repeated:return repeated
     if not re.search('回转半径|旋转半径',q):

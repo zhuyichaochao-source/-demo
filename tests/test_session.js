@@ -222,6 +222,11 @@ test('previous geometry is one read-only result and expires on changed scope, co
   journal.record('波动','已读',[measure])
   page.window.bioGeometry.revision++
   assert.equal(journal.snapshot().previous_geometry.stale,true)
+  journal.beforeCall(measure.call)
+  page.window.bioGeometry.revision++
+  journal.record('先计算，再编辑','已完成',[measure,{backend:'pymol',ok:true,call:{tool:'translate',args:['selected',1,2,3,'current']}}])
+  assert.equal(journal.snapshot().previous_geometry.stale,true)
+  assert.equal(Object.keys(measure).includes('identity'),false)
   journal.record('编辑','完成',[{backend:'pymol',ok:true,call:{tool:'translate',args:['selected',1,2,3,'current']}}])
   assert.equal(journal.snapshot().previous_geometry,undefined)
   journal.record('波动','失败',[{...measure,ok:false}])

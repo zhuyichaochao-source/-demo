@@ -32,10 +32,10 @@ window.bioFlow = (() => {
   const scope=()=>JSON.stringify([projectID,idx,provider.value,provider.value==='rules'?'':selectedModel(),provider.value==='local'?$('port').value:''])
   const currentScope=()=>scope()+'/'+frameNo
   const stamp=()=>JSON.stringify([currentScope(),window.bioGeometry?.revision,window.links?.revision?.(),window.bioSelection.context().revision,fileRevision,$('stepPs').value,window.analysisDesk.context().curve?.point])
-  const geometryStamp=({tool,args})=>{
+  const geometryStamp=({tool,args},source=files)=>{
     const viewer=window.bioGeometry
     if(!viewer)return null
-    if(args[0]!=='current')return files.get(args[0])?.version
+    if(args[0]!=='current')return source.get(args[0])?.version
     const key=tool==='atom_rmsf'?args[1]:tool==='trajectory_stats'?args[2]:''
     const mutable=['selected','previous'].includes(key)||key.startsWith('@')
     return JSON.stringify([viewer.revision,mutable?window.bioSelection.context().revision:null])
@@ -381,6 +381,7 @@ window.bioFlow = (() => {
           make('summary',block,seq+'　'+names[b]+' · '+captions[call.tool])
           trace.append(waiting);waiting.textContent=call.tool==='desktop'?'等待桌面窗口载入…':call.tool==='blastp'?'正在查询本机 pdbaa…':'正在读取…';scroll()
           let receipt
+          if(!recipe)journal.beforeCall(call,source)
           try{receipt=await perform(source,b,call)}
           catch(error){receipt={ok:false,error:error.message||'读取失败'}}
           receipts.push({backend:b,call,ok:receipt.ok,text:String(receipt.text||receipt.error||'').slice(0,400),
