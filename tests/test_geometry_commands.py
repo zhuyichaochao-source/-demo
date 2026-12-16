@@ -113,8 +113,14 @@ class GeometryRules(unittest.TestCase):
                 self.assertEqual(self.calls,[action])
         self.drive('查 missing.xyz 的第 3 帧原子 1 和 2 的距离',files=files)
         self.assertFalse(self.calls)
-        self.drive('查 track.xyz 第 38 帧原子 1 的坐标',files=files)
+        result=self.drive('查 track.xyz 第 38 帧原子 1 的坐标',files=files)
         self.assertFalse(self.calls)
+        self.assertEqual(result['fields'],['geo_frame'])
+        previous=dict(query=result['request'],fields=result['fields'])
+        self.drive('改为最后一帧，给刚才那个序号的坐标',files=files,previous=previous)
+        self.assertEqual(self.calls,[('vmd','frame_xyz','track.xyz',9,1)])
+        self.drive('第 4 帧',files=files,previous=previous)
+        self.assertEqual(self.calls,[('vmd','frame_xyz','track.xyz',4,1)])
 
     def test_frame_jump_uses_only_the_returned_peak(self):
         self.drive('计算轨迹中 #2 和 #10 的距离，跳到最大值帧')
@@ -178,3 +184,53 @@ class GeometryRules(unittest.TestCase):
                 ('旋转 A 链的坐标','rotate',['A','x',90,'origin','current']),
                 ('读取第 3 帧的坐标','frame',[3])]:
             with self.assertRaises(ValueError):geo.guard(query,dict(tool=tool,args=args),ctx())
+
+    def test_followup_reuses_geometry_only_from_a_matching_read(self):
+        last=dict(tool='atom_rmsf',args=['current','B',2,6,0,0])
+        self.drive('沿用相同范围，叠合到第 3 帧后再算 RMSF',previous_geometry=last)
+        self.assertEqual(self.calls,[('vmd','atom_rmsf','current','B',2,6,3,0)])
+        self.drive('刚才的 RMSF 继续翻页，给我第 55 行',previous_geometry=last)
+        self.assertEqual(self.calls,[('vmd','atom_rmsf','current','B',2,6,0,48)])
+        self.drive('继续翻页，给我第 55 行',previous_geometry=last)
+        self.assertEqual(self.calls,[('vmd','atom_rmsf','current','B',2,6,0,48)])
+        self.drive('同一范围取第 2 至 5 帧，叠合到第 4 帧，求 RMSF',previous_geometry=last)
+        self.assertEqual(self.calls,[('vmd','atom_rmsf','current','B',2,5,4,0)])
+        last=dict(tool='trajectory_stats',args=['current','raw_rmsd','A',2,6,5])
+        self.drive('沿用这条链，把参考改成第 7 帧，再算叠合 RMSD',previous_geometry=last)
+        self.assertEqual(self.calls,[('vmd','trajectory_stats','current','rmsd','A',2,6,7)])
+        self.drive('相同范围相同参考，给未叠合 RMSD',previous_geometry=last)
+        self.assertEqual(self.calls,[('vmd','trajectory_stats','current','raw_rmsd','A',2,6,5)])
+        event=self.drive('沿用上次范围，再算未叠合 RMSD',previous_geometry={'stale':True})
+        self.assertEqual(event['type'],'ask')
+        self.assertEqual(self.calls,[])
+        self.drive('把选区沿 X 轴平移 2 Å',previous_geometry={'stale':True})
+        self.assertEqual(self.calls,[('pymol','translate','selected',2,0,0,'current')])
+        self.drive('先不要做变换，重新读出当前选区的坐标')
+        self.assertEqual(self.calls,[('pymol','coordinates','selected',0)])
+        self.drive('先不要做变换，重新读取后将选区沿 X 轴平移 2 Å')
+        self.assertEqual(self.calls,[])
+        with self.assertRaisesRegex(ValueError,'已变化'):
+            geo.guard('沿用上次范围，再算 RMSF',dict(tool='atom_rmsf',args=['current','all',1,0,1,0]),ctx(previous_geometry={'stale':True}))
+
+    def test_missing_table_row_preserves_peak_and_failure(self):
+        files=[dict(backend='vmd',kind='trajectory',name='a.xyz',frames=7),
+               dict(backend='gromacs',kind='table',name='table.xvg',columns=['frame','temp_K'])]
+        def exchange(b,c):
+            if b=='vmd':return dict(ok=True,text='峰值出现在第 5 帧。',result=5)
+            return dict(ok=False,error='表中没有这一帧。')
+        event=workflow.run(dict(query='a.xyz 的 #2 哪帧 X 最大？按帧号去 table.xvg 查 temp_K',context=ctx(files=files)),exchange)
+        self.assertEqual(event['type'],'answer')
+        self.assertIn('峰值出现在第 5 帧',event['text'])
+        self.assertIn('表中没有这一帧',event['text'])
+
+    def test_previous_frame_works_across_explicit_file_changes(self):
+        files=[dict(backend='vmd',kind='trajectory',name=f,frames=7) for f in ('a.xyz','b.xyz')]
+        last=dict(tool='frame_xyz',args=['a.xyz',5,2])
+        self.drive('还是刚才那帧，读取 #2 到 #3 的距离',files=files,previous_geometry=last)
+        self.assertEqual(self.calls,[('pymol','pdb_distance','a.xyz',2,3,5)])
+        self.drive('回到高亮文件，重查同一个点和帧',files=files,active_file='b.xyz',previous_geometry=last)
+        self.assertEqual(self.calls,[('vmd','frame_xyz','b.xyz',5,2)])
+        last=dict(tool='peak_x_frame',args=['a.xyz',2],value=4,column='temp_at_frame')
+        files.append(dict(backend='gromacs',kind='table',name='next.xvg',columns=['frame','temp_K']))
+        self.drive('用 next.xvg 查这个帧号，别重算峰值',files=files,previous_geometry=last)
+        self.assertEqual(self.calls,[('gromacs','temp_at_frame','next.xvg',4)])

@@ -89,11 +89,26 @@ def exercise(page,folder,complete):
     page.click('#geomClose')
     page.submit('不切帧，读取第 5 帧 #2 的位置')
     assert page.js('frameNo===3')
+    page.js("choose([0,1,4,9],false,false)")
+    answer=page.submit('求当前轨迹选区第 2 至 6 帧的未叠合 RMSF')
+    assert 'atom_rmsf' in answer and '未叠合' in answer,answer
+    answer=page.submit('同一范围，先叠合到第 3 帧再算 RMSF')
+    assert 'atom_rmsf' in answer and '叠合到第 3 帧' in answer and '2–6' in answer,answer
+    answer=page.submit('刚才的 RMSF 第 2 行是多少')
+    assert '第 2 项为 #2，RMSF' in answer and '2–6' in answer,answer
+    assert '第 2 项为 #2，RMSF' in page.js("$('log').lastElementChild.innerText")
+    page.js("choose([1,2,3],false,false)")
+    answer=page.submit('沿用上次范围，再算未叠合 RMSF')
+    assert '上次测量' in answer and '已变化' in answer,answer
     xyz=Path(folder)/'motion.xyz'
     xyz.write_text('3\nA\nC 0 0 0\nO 1 0 0\nN 0 1 1\n3\nB\nC 0 0 0\nO 3 0 0\nN 0 1 1\n')
     page.upload(xyz)
     result=page.submit('查 motion.xyz 第 2 帧原子 1 和 2 的距离')
     assert 'pdb_distance' in result and '3 Å' in result,result
+    result=page.submit('读 motion.xyz 第 8 帧 #2 的坐标')
+    assert '超出可用范围' in result,result
+    result=page.submit('那就在末帧读同一个原子吧')
+    assert 'frame_xyz' in result and 'motion.xyz' in result,result
     assert page.js("frameNo===3")
     node=page.call("DOM.getDocument")["root"]["nodeId"]
     selector=page.call("DOM.querySelector",nodeId=node,selector="#file")
@@ -102,6 +117,9 @@ def exercise(page,folder,complete):
     assert page.js("atoms[0].serial===1 && !bioGeometry.dirty")
     answer=page.submit('计算当前轨迹 #1,#2 的逐帧距离，跳到最大值帧')
     assert "最大 3 Å" in answer and page.js("frameNo===1 && atoms[1].x===3"),answer
+    page.submit('计算当前轨迹 #1,#3 的逐帧距离')
+    answer=page.submit('哪些帧并列最大')
+    assert '最大值对应第 1、2 帧' in page.js("$('log').lastElementChild.innerText"),answer
     page.submit('把 #2 所有帧的原子坐标平移 (1,2,0)')
     assert page.js('atoms[1].x===4 && atoms[1].y===2')
     page.js('window.analysisDesk.jump(1)')

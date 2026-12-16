@@ -159,10 +159,17 @@ def local_actions(q, ctx):
     if ctx.get('pymol_only'):
         q=re.sub(r'(?:先)?(?:不要|别|不用|不必|不需要|无需)\s*(?:打开|启动|运行)?\s*vmd','',q,flags=re.I)
     if re.search('暂停执行|等我确认|先别|先不要|不要执行|先不执行|(?:不要|别|不要再|不必)(?:打开|启动|运行)', q):
+        read=geometry.read_while_paused(q,ctx) if not ctx.get('pymol_only') else None
+        if read:
+            yield from call(*read)
+            yield {'answer':'\n'.join(results)}
+            return
         yield {'answer':'已暂停，未执行操作。'}
         return
     if web.enabled(ctx) and not ctx.get('pymol_only'):
-        if (yield from geometry.joined_actions(q,ctx,call)):
+        joined=yield from geometry.joined_actions(q,ctx,call)
+        if joined:
+            if isinstance(joined,str):results.append(joined)
             if results:yield {'answer':'\n'.join(results)}
             return
         plan = geometry.plan(q,ctx)
@@ -172,6 +179,18 @@ def local_actions(q, ctx):
         if plan:
             for op in plan:
                 result=yield from call(*op)
+                if op[1]=='atom_rmsf':
+                    row=re.search(r'第\s*(\d+)\s*(?:行|项|个结果|条)',q)
+                    if row:
+                        index=int(row[1])-1-op[-1]
+                        if 0<=index<len(result.get('atoms',[])):
+                            entry=result['atoms'][index]
+                            results.append('第 '+row[1]+' 项为 #'+str(entry['serial'])+'，RMSF '+str(entry['value'])+' Å。')
+                        else:results.append('当前结果中没有第 '+row[1]+' 项。')
+                if op[1]=='trajectory_stats' and re.search('并列|所有.*峰值帧|全部帧号',q) and result.get('values'):
+                    key='min' if re.search('最小|最低|谷值',q) else 'max'
+                    indices=[str(result['start']+k) for k,v in enumerate(result['values']) if v==result[key]]
+                    results.append(('最小' if key=='min' else '最大')+'值对应第 '+'、'.join(indices)+' 帧。')
                 if op[1]=='trajectory_stats' and op[2]=='current' and ctx['frames'] and re.search(geometry.JUMP,q,re.I) and not re.search(geometry.NO_JUMP,q,re.I):
                     if re.search('最小|最低|谷值',q):yield from call('vmd','frame',result['min_frame'])
                     elif re.search('最大|最高|峰值',q):yield from call('vmd','frame',result['max_frame'])
@@ -360,7 +379,7 @@ current 的链名从 pdb_chains 选择，多链未指定时询问。native 只�
         turn.insert(1,{'role':'user','content':compact({'previous_question':data['previous']})[:2500]})
     trace = []
     request = web.followup(q,data.get('previous'),ctx) if web_mode else q
-    if geometry.enabled(ctx):request=geometry.followup(request,data.get('previous'))
+    if geometry.enabled(ctx):request=geometry.followup(request,data.get('previous'),ctx)
     rules = local_actions(request,ctx)
     def decide(messages):
         if infer:

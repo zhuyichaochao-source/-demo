@@ -1,6 +1,6 @@
 // Keep a bounded journal in this tab. Only the local server receives the archive.
-window.createDeskSession=({scope,stamp,run,clearFollow})=>{
-  let key,turns=[],counter=0,pending=null
+window.createDeskSession=({scope,stamp,run,clearFollow,geometryStamp})=>{
+  let key,turns=[],counter=0,pending=null,measurement=null
   const limit=(v,n)=>String(v??'').length>n?String(v).slice(0,n-1)+'…':String(v??'')
   function dismiss(){
     pending=null
@@ -8,7 +8,7 @@ window.createDeskSession=({scope,stamp,run,clearFollow})=>{
     $('pendingText').textContent=''
   }
   function clear(){
-    turns=[];counter=0;key=scope()
+    turns=[];counter=0;key=scope();measurement=null
     dismiss();clearFollow()
     $('historyList').replaceChildren()
     $('historyBtn').textContent='历史'
@@ -16,6 +16,20 @@ window.createDeskSession=({scope,stamp,run,clearFollow})=>{
   function sync(){if(key!==scope())clear()}
   function record(query,answer,receipts=[],status='answer'){
     sync()
+    // A single read-only measurement can be a basis for the next request.
+    // Never retain editing operations as follow-up commands.
+    measurement=null
+    if(geometryStamp&&status==='answer'){
+      const read=receipts.findLast(r=>r.ok&&['trajectory_stats','atom_rmsf','frame_xyz','peak_x_frame','max_x_index'].includes(r.call.tool))
+      if(read){
+        const identity=geometryStamp(read.call)
+        if(identity!=null){
+          const lookup=receipts.findLast(r=>r.backend==='gromacs'&&['temp_at_frame','density_at_frame'].includes(r.call.tool))
+          measurement={identity,call:read.call,value:Number.isSafeInteger(read.result)?read.result:undefined,
+            column:read.call.tool==='peak_x_frame'&&lookup?.call.args[1]===read.result?lookup.call.tool:undefined}
+        }
+      }
+    }
     turns.push({turn:++counter,query:limit(query,2000),status,answer:limit(answer,2000),
       receipts:receipts.slice(-16),frame:frameSlot===idx?frameNo+1:null})
     if(turns.length>32)turns.shift()
@@ -27,7 +41,12 @@ window.createDeskSession=({scope,stamp,run,clearFollow})=>{
     const recent=turns.slice(-5).map(t=>({turn:t.turn,status:t.status,query:limit(t.query,180),
       answer:limit(t.answer,250),frame:t.frame,receipts:t.receipts.slice(-3).map(r=>({
         backend:r.backend,tool:r.call.tool,ok:r.ok,text:limit(r.text,130)}))}))
-    return {recent_turns:recent,archived_turns:turns.map(t=>t.turn)}
+    const state={recent_turns:recent,archived_turns:turns.map(t=>t.turn)}
+    if(measurement){
+      const {identity,call,value,column}=measurement
+      state.previous_geometry=identity===geometryStamp(call)?{tool:call.tool,args:call.args.slice(),value,column}:{stale:true}
+    }
+    return state
   }
   function show(){
     sync()

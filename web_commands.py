@@ -137,7 +137,7 @@ def viewer_plan(q,ctx):
     elif chain:scope=chain[1] or chain[2]
     elif re.search('选中|选区|点选|点到|点中|高亮|选的|选着|刚选|选了|我点了|刚点|剩下的|这两个点|这个原子|这俩|按住 Shift',q):scope='selected'
     else:scope=None
-    match=re.search(r'(?:保存(?:当前)?选区(?:为|叫)?|(?:选区|选中的|选中部分)(?:保存为|命名为|存为|叫))\s*@?'+name+'(?:[，,。].*)?$',q)
+    match=re.search(r'(?:保存(?:当前)?选区(?:为|叫)?|(?:选区|选中的(?:原子)?|选中部分)(?:保存为|命名为|起名|存为|叫))\s*@?'+name+'(?:\s+留着用)?(?:[，,。].*)?$',q)
     if match:return [('save_selection',scope if scope and not ref else 'selected',match[1])]
     match=re.search(r'(恢复|选择|载入|删除|移除)(?:已保存的?)?选区\s*@?'+name+'$',q)
     if match and not re.search('默认|显示|样式|配色',q):

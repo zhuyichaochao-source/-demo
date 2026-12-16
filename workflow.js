@@ -32,7 +32,15 @@ window.bioFlow = (() => {
   const scope=()=>JSON.stringify([projectID,idx,provider.value,provider.value==='rules'?'':selectedModel(),provider.value==='local'?$('port').value:''])
   const currentScope=()=>scope()+'/'+frameNo
   const stamp=()=>JSON.stringify([currentScope(),window.bioGeometry?.revision,window.links?.revision?.(),window.bioSelection.context().revision,fileRevision,$('stepPs').value,window.analysisDesk.context().curve?.point])
-  const journal=window.createDeskSession({scope,stamp,run:q=>start(q),clearFollow:()=>{follow=null}})
+  const geometryStamp=({tool,args})=>{
+    const viewer=window.bioGeometry
+    if(!viewer)return null
+    if(args[0]!=='current')return files.get(args[0])?.version
+    const key=tool==='atom_rmsf'?args[1]:tool==='trajectory_stats'?args[2]:''
+    const mutable=['selected','previous'].includes(key)||key.startsWith('@')
+    return JSON.stringify([viewer.revision,mutable?window.bioSelection.context().revision:null])
+  }
+  const journal=window.createDeskSession({scope,stamp,geometryStamp,run:q=>start(q),clearFollow:()=>{follow=null}})
   const note = () => {
     if(fileMode) $('note').textContent='离线查看 · 启动本机服务后可运行科研工作流'
     else if(provider.value==='cloud') $('note').textContent=enabled
@@ -321,7 +329,7 @@ window.bioFlow = (() => {
     if(busy||!query.trim())return
     let q=query.trim()
     journal.sync();journal.dismiss()
-    const receipts=[]
+    const receipts=[],displayed=new Set()
     const engine=recipe?'rules':provider.value
     const modelId=engine==='rules'?'':selectedModel()
     if(engine!=='rules'&&!modelId)return msg('请先选择可用模型或手动输入模型 ID。')
@@ -384,6 +392,7 @@ window.bioFlow = (() => {
           block.className=receipt.ok?'success':'failure'
           make('pre',block,JSON.stringify({call,receipt},null,2))
           const line=make('div',trace,receipt.text||receipt.error);line.className='readout'+(receipt.ok?'':' problem')
+          if(receipt.ok)for(const part of String(receipt.text||'').split('\n'))displayed.add(part)
           if(['trajectory_stats','atom_rmsf'].includes(call.tool)&&receipt.ok){
             const id=coordinateRevision,version=fileRevision,selection=selectionKey()
             make('button',trace,'查看曲线和导出 CSV',()=>{
@@ -410,8 +419,13 @@ window.bioFlow = (() => {
         }
         label.textContent+=' · '+(event.type==='error'?'已停止':event.type==='ask'?'等待补充':(lastId||0)+' 步')
         if(!lastId)trace.remove()
-        if(engine==='rules'&&lastId&&event.type==='answer')trace.classList.add('complete')
-        else msg((event.type==='error'?'执行停止 · ':'')+answer)
+        if(engine==='rules'&&lastId&&event.type==='answer'){
+          // A local recipe may also compute a row lookup, ties or a partial
+          // answer. Show that information without repeating every receipt.
+          const extra=answer.split('\n').filter(line=>line&&!displayed.has(line))
+          if(extra.length)make('div',trace,extra.join('\n')).className='readout'
+          trace.classList.add('complete')
+        }else msg((event.type==='error'?'执行停止 · ':'')+answer)
         break
       }
       if(cancelled)msg('已停止本轮，已完成的操作保留。')

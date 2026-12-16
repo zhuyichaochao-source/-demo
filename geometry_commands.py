@@ -42,6 +42,7 @@ GUIDE = """
 来源用 current 表示网页当前结构及其预览，或写 PDB/XYZ 附件全名。附件只读，范围仅 all 或 "#1,#3"。XYZ 的序号按行从 1 起。
 网页范围也可用 selected、previous、@名称、链名或有序原子序号串。帧号从 1 起。单帧编辑默认 current，整轨迹必须明确授权。范围、轴、角度、位移等缺失时先追问。
 平移、旋转、中心归位及实际叠合只改网页预览的指定范围。测量 RMSD 或 RMSF 不得调用坐标变换。逐原子 RMSF 是相对各自时间平均位置的均方根波动。叠合 RMSF 和实际叠合坐标至少需要 3 个不共线原子。
+previous_geometry 是上轮只读测量的调用参数，可以按要求沿用范围、帧区间、参考帧和编号。若 stale 为 true，先重新确认数据来源和原子范围。
 中心 center 是指定范围每帧的几何中心，origin 是原点。试算不修改坐标。单纯查看结果不得重做变换。
 trajectory_stats 的指标有 distance、angle、dihedral、x/y/z、center_x/center_y/center_z、rg、raw_rmsd（不叠合）、rmsd（等权刚体最优叠合）。只计算可见预览帧或附件，不做周期边界修正。二面角用圆均值。只有明确要求跳转时才用 frame。
 """
@@ -52,7 +53,7 @@ FIXED=r'(?:镜头|相机|视角|视图|画面)(?:固定|保持不变|不变|别�
 ALL_FRAMES=r'所有帧|每一?帧|全部帧|逐帧|全帧|整(?:个|条)?轨迹|(?:all|every) frames?'
 NUMBER=r'[+-]?(?:\d+(?:\.\d*)?|\.\d+)'
 TRIPLE=rf'({NUMBER})\s*[,，]\s*({NUMBER})\s*[,，]\s*({NUMBER})'
-NEGATIVE=r'(?:先别|先不|不要|别|禁止|不准|不用|无需|不许|暂不|不需要|不想|不必)(?:再|实际|执行|把.{0,18}?)?(?:变换|旋转|转动|移动|挪动|平移|恢复|重置|撤销|改动?坐标|修改坐标|叠合|对齐|居中)|(?:do not|don.t|never) (?:rotate|translate|move|change|modify)'
+NEGATIVE=r'(?:先别|先不|不要|别|禁止|不准|不用|无需|不许|暂不|不需要|不想|不必)(?:再|实际|执行|做|把.{0,18}?)?(?:坐标)?(?:变换|旋转|转动|移动|挪动|平移|恢复|重置|撤销|改动?坐标|修改坐标|叠合|对齐|居中)|(?:do not|don.t|never) (?:rotate|translate|move|change|modify)'
 CENTER=r'(?:几何中心|形心|中心点).{0,12}(?:移到|平移到|放到|归零|移至|归位|对准|置于)|(?:移到|平移到|置于).{0,10}(?:原点|坐标中心)|(?:坐标|原子|选区)居中|center (?:the )?(?:selection|atoms)'
 ALIGN=r'叠合|对齐|superpose|align'
 READ_ONLY=r'只看|只查|只需要|只读取|仅查看|只想看|仅查询|(?:上次|刚才).*(?:旋转|平移|叠合)后'
@@ -99,6 +100,8 @@ def canonical(backend,call):
 def guard(q,call,ctx,trace=()):
     """Prevent a history snippet, a camera request or a measurement from authorizing edits."""
     tool,args=call['tool'],call['args']
+    if tool in ('trajectory_stats','atom_rmsf','frame_xyz','pdb_distance','distance') and stale_read(q,ctx):
+        raise ValueError('上次测量的结构、选区或附件已变化。请重新指定测量来源与范围。')
     if tool=='frame' and (re.search(NO_JUMP,q,re.I) or
                          re.search(r'距离|坐标|间距|二面角|回转半径|RMS[DF]|夹角|读.*位置',q,re.I)
                          and not re.search(JUMP,q,re.I)):
@@ -166,7 +169,7 @@ def ask(text,field):
     return dict(ask=text,fields=[field])
 
 
-def followup(q,previous):
+def followup(q,previous,ctx=None):
     if not isinstance(previous,dict) or not isinstance(previous.get('query'),str):return q
     response=q.strip(' 。！')
     fields=previous.get('fields')
@@ -179,7 +182,22 @@ def followup(q,previous):
     elif field=='geo_vector' and re.fullmatch(r'[(（\[]?\s*'+TRIPLE+r'\s*[)）\]]?',response):pass
     elif field=='geo_scope' and re.fullmatch(r'(?:[a-zA-Z0-9]\s*链|链\s*[a-zA-Z0-9]|当前选区|选中的|选区|全部原子|所有原子|#\d+(?:[,，]#?\d+)*|@[\w-]+)',response):pass
     elif field=='geo_reference' and re.fullmatch(r'第?\s*\d+\s*帧?',response):response='参考帧 '+re.search(r'\d+',response)[0]
-    elif field=='geo_frame' and re.fullmatch(r'第?\s*\d+\s*帧?',response):response='第 '+re.search(r'\d+',response)[0]+' 帧'
+    elif field=='geo_frame':
+        number=re.fullmatch(r'第?\s*(\d+)\s*帧?',response)
+        last=re.fullmatch(r'(?:那就|就|改为|改查|改成)?(?:按|在)?(?:可用的|这份附件的)?(?:末帧|最后一帧)(?:[，, ]*(?:读同一个原子吧?|给刚才那个序号的坐标|序号照旧|取这个点的 XYZ))?',response,re.I)
+        if not (number or last):return q
+        prior=previous['query']
+        files=named_files(prior,ctx['files']) if ctx else []
+        if len(files)==1 and files[0]['kind']=='trajectory':
+            name=files[0]['name']
+            text=prior.replace(name,' ')
+            ids=serials(text)
+            if len(ids)==1 and not metric_name(text):
+                which=number[1] if number else files[0].get('frames')
+                if which is not None:
+                    return f"读取 {name} 第 {which} 帧 #{ids[0]} 的坐标"
+        if last:return q
+        response='第 '+number[1]+' 帧'
     elif field=='geo_ids' and re.fullmatch(r'#?\d+(?:\s*[,，]\s*#?\d+)*',response):response=','.join('#'+n for n in re.findall(r'\d+',response))
     else:return q
     return previous['query'].rstrip('。')+'，'+response
@@ -200,7 +218,7 @@ def scope(text,ctx,default=None):
     if name:
         names=[x['name'] for x in ctx.get('selection',{}).get('saved',[]) if name[1].startswith(x['name'])]
         return '@'+(max(names,key=len) if names and not name[1].isascii() else name[1])
-    chain=re.search(r'([A-Za-z0-9])\s*链|链\s*([A-Za-z0-9])|chain\s+([A-Za-z0-9])',text,re.I)
+    chain=re.search(r'([A-Za-z0-9])\s*链|链\s*([A-Za-z0-9])(?![A-Za-z0-9])|chain\s+([A-Za-z0-9])',text,re.I)
     if chain:return next(a for a in chain.groups() if a)
     if re.search('上次选|刚才选|上一(?:次|个)?选区|之前选|previous selection',text,re.I):return 'previous'
     if re.search('全部原子|所有原子|整(?:个|体|份)(?:结构|模型|分子)|全体原子|所有点|all atoms|whole (?:model|structure)',text,re.I):return 'all'
@@ -209,8 +227,9 @@ def scope(text,ctx,default=None):
 
 
 def reference_no(q):
-    m=re.search(r'(?:相对|参考帧|(?:叠合|对齐)(?:至|到)|以|取|reference(?: frame)?)\s*第?\s*(\d+)',q,re.I)
-    if not m:m=re.search(r'第\s*(\d+)\s*帧(?:作为|当作|做|为|作)(?:基准|参考)',q)
+    m=re.search(r'(?:相对|参考(?:帧)?(?:改成|改为|换成|改到)?|(?:叠合|对齐|拟合)(?:至|到)|reference(?: frame)?)\s*第?\s*(\d+)',q,re.I)
+    if not m:m=re.search(r'第\s*(\d+)\s*帧\s*(?:作为|当作|做|为|作)(?:基准|参考|参照)',q)
+    if not m:m=re.search(r'(?:以|取)\s*第?\s*(\d+)(?!\d|\s*帧?\s*(?:至|到|~|～|–|-)\s*\d+)',q)
     if m:return int(m[1])
     if re.search('首帧|第一帧|first frame',q,re.I):return 1
 
@@ -224,7 +243,7 @@ def transform(q,ctx):
     if undo or re.search(RESET,q,re.I):
         commands=[('pymol','undo_transform' if undo else 'reset_coordinates')]
         target=scope(q,ctx)
-        if target and re.search('读|检查|核对|看|复查|报|形心|几何中心|重新量',q):
+        if target and re.search('读|检查|核对|看|复查|报|形心|中心|重新量',q):
             commands.append(('pymol','coordinates',target,0))
         return commands
     centering=re.search(CENTER,q,re.I)
@@ -372,7 +391,12 @@ def joined_actions(q,ctx,call):
         if tables and re.search(r'温度|temp_K|密度|density',text,re.I):
             peak=yield from call('vmd','peak_x_frame',name,nums[0])
             for pat,tool in [('温度|temp_K','temp_at_frame'),('密度|density','density_at_frame')]:
-                if re.search(pat,text,re.I):yield from call('gromacs',tool,tables[0]['name'],peak)
+                if re.search(pat,text,re.I):
+                    try:
+                        yield from call('gromacs',tool,tables[0]['name'],peak)
+                    except ValueError as err:
+                        # Preserve the verified peak even if the table lacks that row.
+                        return '未能读取第 '+str(peak)+' 帧的对应记录。'+str(err)
             return True
         if re.search('几帧|帧数|多少帧',text):
             yield from call('vmd','frames',name)
@@ -391,9 +415,111 @@ def joined_actions(q,ctx,call):
     return False
 
 
+REUSE=r'后面一页|这个帧号|这一帧|这一范围|参考改|参考帧改|改用第|刚才|上次|上轮|上一轮|沿用|同一|相同|不变|不改|仍按|还是|继续|重查|复算|并列|翻页|下一页|下页|这条链|那个|那一?帧|那组|再看一次|再查一遍|再算|same |previous |again\b'
+
+
+def stale_read(q,ctx):
+    prev=ctx.get('previous_geometry')
+    return (isinstance(prev,dict) and prev.get('stale')
+            and re.search('同一|相同|不变|沿用|刚才|上次|上轮|那一?帧|翻页|下一页',q)
+            and re.search('RMS[DF]|坐标|波动|轨迹|间距|距离|形心|翻页|帧号|并列',q,re.I))
+
+
+def read_while_paused(q,ctx):
+    """A request to pause edits can still explicitly ask for a coordinate read."""
+    if not enabled(ctx):return
+    m=re.fullmatch(r'(?:请)?先(?:不要|别)(?:做|执行)?(?:坐标)?(?:变换|平移|旋转)[，,。]\s*((?:重新|只|再)?(?:读|查|看|核对).+)',q)
+    if not m:return
+    ops=plan(m[1],ctx)
+    if isinstance(ops,list) and len(ops)==1 and ops[0][1] in ('coordinates','frame_xyz'):
+        return ops[0]
+
+
+def previous_read(q,ctx):
+    """Resolve an explicit follow-up on the last successful read in this tab.
+
+    Only build known, read-only operations. Do not execute a historical call,
+    or reuse a point set after its binding changed.
+    """
+    prev=ctx.get('previous_geometry')
+    if not isinstance(prev,dict) or not re.search(REUSE,q,re.I):return
+    if re.search(UNDO+'|'+RESET+'|'+TRANSLATE+'|'+ROTATE+'|'+JUMP+'|'+NEGATIVE+'|染色|隐藏|保存选区',q,re.I):return
+    if prev.get('stale'):
+        if stale_read(q,ctx):
+            return ask('上次测量的结构、选区或附件已变化。请重新指定测量来源与范围。','goal')
+        return
+    tool,args=prev.get('tool'),prev.get('args')
+    if not isinstance(args,list) or not args or not isinstance(args[0],str):return
+    refs=named_files(q,ctx['files'])
+    text=q
+    for f in refs:text=text.replace(f['name'],' ')
+    name=args[0]
+    files={f['name']:f for f in ctx['files']}
+    if name!='current' and name not in files:return
+    ids=serials(text)
+    if tool=='peak_x_frame' and type(prev.get('value')) is int:
+        tables=[f for f in refs if f['kind']=='table' and f['backend']=='gromacs']
+        if len(tables)==1 and re.search('帧|峰值|上轮',text) and not re.search(r'\d+\s*帧',text):
+            op='temp_at_frame' if re.search('温度|temp_K',text,re.I) else 'density_at_frame' if re.search('密度|density',text,re.I) else None
+            if not op and prev.get('column') in ('temp_at_frame','density_at_frame'):op=prev['column']
+            if op:return [('gromacs',op,tables[0]['name'],prev['value'])]
+        if re.search('前两|头两',text) and re.search('距离|间距|多远',text) and not re.search(r'\d+\s*帧',text):
+            if not refs or [f['name'] for f in refs]==[name]:return [('vmd','distance',name,prev['value'])]
+    if refs and [f['name'] for f in refs]!=[name]:return
+    if tool=='frame_xyz' and len(args)==3 and not re.search(r'\d+\s*帧',text):
+        if name!='current' and re.search('点亮|高亮|选中.*(?:附件|文件)|切换附件',text):
+            active=files.get(ctx.get('active_file'))
+            if not active or active['kind']!='trajectory':return ask('请先选中一份轨迹附件。','file')
+            name=active['name']
+        if len(ids)==2 and re.search('距离|间距|多远',text):return [('pymol','pdb_distance',name,*ids,args[1])]
+        if len(ids)<=1 and re.search('坐标|点和帧|序号|原子编号|XYZ|同一个点',text,re.I):
+            return [('vmd','frame_xyz',name,args[1],ids[0] if ids else args[2])]
+    if tool=='max_x_index' and type(prev.get('value')) is int:
+        axis=re.search(r'([xyz])\s*(?:坐标|分量|轴|值)',text,re.I)
+        if axis and len(ids)==1 and re.search('间距|多远|距离',text):
+            return [('charmm',axis[1].lower()+'_at_index',name,prev['value']),
+                    ('charmm','card_distance',name,prev['value'],ids[0])]
+    if tool not in ('trajectory_stats','atom_rmsf') or len(args)!=6:return
+    if tool=='atom_rmsf':
+        _,prior_key,start,end,ref,offset=args
+        if type(offset) is not int:return
+        mode='rmsf' if ref else 'raw_rmsf'
+    else:_,mode,prior_key,start,end,ref=args
+    if not isinstance(prior_key,str) or not isinstance(mode,str) or not all(type(n) is int for n in (start,end,ref)):return
+    if name!='current' and re.search('当前网页|当前结构|当前轨迹',text):return
+    metric=metric_name(text)
+    key=scope(text,ctx) or prior_key
+    if name!='current' and key!='all' and not key.startswith('#'):return ask('请指定附件中的原子序号。','geo_ids')
+    if tool=='trajectory_stats' and re.search('并列|相同的最高|所有.*峰值帧',text) and not metric:
+        return [('vmd','trajectory_stats',name,mode,key,start,end,ref)]
+    if mode.startswith('center_') and len(ids)==1 and re.search('同一.*分量|同.*轴|那一轴',text):
+        return [('vmd','trajectory_stats',name,mode[-1],key,start,end,1)]
+    if not metric and tool=='atom_rmsf' and re.search('翻页|下一页|下页|后面一页|第\\s*\\d+\\s*(?:项|行|条|个结果)',text):
+        metric=mode
+    if metric not in ('rmsd','raw_rmsd','rmsf','raw_rmsf'):return
+    if metric[-4:]!=mode[-4:]:return
+    window=re.search(r'(\d+)\s*帧?\s*(?:至|到|~|～|–|-)\s*(\d+)\s*帧',text)
+    if window:start,end=int(window[1]),int(window[2])
+    elif re.search('所有帧|整条轨迹|全部帧|从头到尾',text):start,end=1,0
+    explicit=reference_no(text)
+    if explicit is not None:
+        if explicit<1:return ask('参考帧从 1 开始，请重新指定。','geo_reference')
+        ref=explicit
+    if tool=='atom_rmsf':
+        page=re.search(r'第\s*(\d+)\s*(?:行|条|项|个结果)',text)
+        if page or re.search('翻页|下一页|下页|后面一页',text):
+            if page and int(page[1])<1:return ask('结果行从 1 开始，请重新指定行号。','goal')
+            pos=max(0,(int(page[1])-1)//48)*48 if page else offset+48
+            return [('vmd','atom_rmsf',name,key,start,end,ref,pos)]
+        return [('vmd','atom_rmsf',name,key,start,end,0 if metric=='raw_rmsf' else ref or 1,0)]
+    return [('vmd','trajectory_stats',name,metric,key,start,end,ref)]
+
+
 def plan(q,ctx):
     """Only claim geometry requests. Preserve unrelated playback and table routes."""
     if not enabled(ctx):return None
+    repeated=previous_read(q,ctx)
+    if repeated:return repeated
     if not re.search('回转半径|旋转半径',q):
         move=transform(q,ctx)
         if move is not None:return move
@@ -455,9 +581,14 @@ def plan(q,ctx):
     if metric=='distance' and re.search('前两个|头两个|first two',text,re.I):
         if re.search('末帧|最后一帧|last frame',text,re.I):return [('vmd','span_last_angstrom',name)]
         if n is not None:return [('vmd','distance',name,n)]
+    if n is None and f and re.search('末帧|最后一帧|last frame',text,re.I) and not requested_track:n=count
     if file_multi and n is None and metric not in ('raw_rmsd','rmsd','rmsf','raw_rmsf') and not requested_track and not re.search('曲线|最大|最小|平均',text):
         return ask('请指定从 1 开始的帧号，或要求逐帧分析。','geo_frame')
-    if n is not None and (n<1 or n>count):return dict(answer='帧号超出可用范围（1 至 '+str(count)+'），未移动视图。')
+    if n is not None and (n<1 or n>count):
+        message='帧号超出可用范围（1 至 '+str(count)+'），未移动视图。'
+        if f and coords and len(nums)==1 and not metric:
+            return ask(message+'要查第几帧？也可以指定末帧。','geo_frame')
+        return dict(answer=message)
     if not f and n is not None and ctx['frames'] and re.search(JUMP,text,re.I) and not re.search(NO_JUMP,text,re.I) and not requested_track and not metric:
         target=scope(text,ctx)
         if coords and target:return [('vmd','frame',n),('pymol','coordinates',target,0)]
@@ -476,6 +607,14 @@ def plan(q,ctx):
     if target=='selected' and not ctx.get('selected'):return ask('请先点击目标原子，选好后回复“选好了”。','selection')
     if not target:return ask('请按顺序给出原子序号，或指定当前选区。','geo_ids')
     if coords and not metric:
+        if not f and n is None and not nums and re.search('那个(?:序号|点|原子)|刚才.*编号',text):
+            return ask('请给出要复查的文件、帧号和原子序号。','geo_ids')
+        if not f and n is None and re.search('球棍|球体|线框|默认样式',text):
+            from web_commands import viewer_plan
+            view=viewer_plan(q,ctx)
+            if isinstance(view,dict):return view
+            if view and len(view)==1 and view[0][0]=='show_as':
+                return [('pymol',*view[0]),('pymol','coordinates',target,0)]
         if not f and n is None and re.search('上次|上一',text) and re.search('当前|本次|现在',text) and re.search('分别|对照|两个|各自',text):
             return [('pymol','coordinates','previous',0),('pymol','coordinates','selected',0)]
         if f or n is not None:
@@ -496,6 +635,8 @@ def plan(q,ctx):
         elif not f and '当前帧' in text and metric in ('rmsd','raw_rmsd'):start=end=ctx['geometry']['frame']
         elif n is not None and not reference and not re.search('逐帧|每一?帧|各帧|随帧',text):start=end=n
         if metric in ('rmsf','raw_rmsf'):
+            if metric=='rmsf' and (target=='selected' and ctx.get('selected',0)<3 or target.startswith('#') and len(nums)<3):
+                return ask('叠合需要至少 3 个不共线的原子。请调整范围，或改用未叠合 RMSF。','geo_scope')
             return [('vmd','atom_rmsf',name,target,start,end,ref if metric=='rmsf' else 0,0)]
         return [('vmd','trajectory_stats',name,metric,target,start,end,ref)]
     return [('pymol','measure_geometry',metric,target)]

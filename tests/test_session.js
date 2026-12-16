@@ -210,3 +210,30 @@ test('read a specific prior receipt without running the underlying action',async
   assert.match(messages.at(-1).text,/count_atoms.*4 个原子/)
   assert.equal(requests.length,0)
 })
+
+test('previous geometry is one read-only result and expires on changed scope, coordinates or attachment',()=>{
+  const {journal,page,flow,state}=fixture()
+  page.window.bioGeometry={revision:7}
+  const measure={backend:'vmd',ok:true,call:{tool:'atom_rmsf',args:['current','selected',2,5,1,0]}}
+  journal.record('波动','已读',[measure])
+  assert.deepEqual(Array.from(journal.snapshot().previous_geometry.args),measure.call.args)
+  state.revision++
+  assert.equal(journal.snapshot().previous_geometry.stale,true)
+  journal.record('波动','已读',[measure])
+  page.window.bioGeometry.revision++
+  assert.equal(journal.snapshot().previous_geometry.stale,true)
+  journal.record('编辑','完成',[{backend:'pymol',ok:true,call:{tool:'translate',args:['selected',1,2,3,'current']}}])
+  assert.equal(journal.snapshot().previous_geometry,undefined)
+  journal.record('波动','失败',[{...measure,ok:false}])
+  assert.equal(journal.snapshot().previous_geometry,undefined)
+  page.window.bioMath={parse:()=>({atoms:[{}],frames:[[]]})}
+  flow.include('track.xyz','one')
+  const peak={backend:'vmd',ok:true,result:2,call:{tool:'peak_x_frame',args:['track.xyz',10]}}
+  journal.record('x','已读',[peak])
+  assert.equal(journal.snapshot().previous_geometry.value,2)
+  page.$('chips').children[0].children[1].onclick()
+  flow.include('track.xyz','different')
+  assert.equal(journal.snapshot().previous_geometry.stale,true)
+  journal.clear()
+  assert.equal(journal.snapshot().previous_geometry,undefined)
+})
