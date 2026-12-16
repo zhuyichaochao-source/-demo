@@ -1,6 +1,9 @@
 """Fixed read-only operations for BioDesk. No model-provided commands or paths."""
 import os,sys,subprocess,tempfile,shutil,json,importlib.util
 from pathlib import Path
+import protein_search
+import desktop_vmd
+import pymol_bridge
 root=Path(__file__).resolve().parent
 work=Path(os.environ.get('BIODESK_TOOLS',root/'.tools')).resolve()
 db=Path(os.environ.get('BIODESK_PDBAA',root/'db/pdbaa')).resolve()
@@ -15,39 +18,27 @@ def binaries():
                 if path.is_absolute() and path.is_file():return str(path)
             return None
         return shutil.which(n,path=search)
-    return {'VMD':str(work/'vmd/bin/python') if (work/'vmd/conda-meta').exists() and list((work/'vmd/conda-meta').glob('vmd-python-*.json')) else (os.getenv('BIODESK_VMD') or find('vmd') or (find_windows_vmd() if os.name=='nt' else None)),
+    return {'VMD':str(work/'vmd/bin/python') if (work/'vmd/conda-meta').exists() and list((work/'vmd/conda-meta').glob('vmd-python-*.json')) else desktop_vmd.find(),
             'PyMOL':bool(importlib.util.find_spec('pymol2')),'Open Babel':find('obabel'),'GROMACS':find('gmx') or find('gmx_mpi'),'OpenMM':bool(importlib.util.find_spec('openmm')),
-            'NAMD':find('namd3') or find('namd2'),'CHARMM':find('charmm'),'BLAST+':find('blastdbcmd')}
-def find_windows_vmd():
-    for folder in [os.getenv('ProgramFiles'),os.getenv('ProgramFiles(x86)')]:
-        if folder:
-            for name in ('University of Illinois/VMD/vmd.exe','VMD/vmd.exe'):
-                exe=Path(folder)/name
-                if exe.is_file():return str(exe)
-    return shutil.which('vmd.exe')
+            'NAMD':find('namd3') or find('namd2'),'CHARMM':find('charmm'),'BLAST+':find('blastdbcmd'),'BLASTP':find('blastp')}
 def invoke(d):
     n=d.get('tool')
+    if n=='VMD' and d.get('kind')=='control':
+        return desktop_vmd.control(d)
     bins=binaries()
-    if n=='status':return {'tools':{k:bool(v) for k,v in bins.items()},'db':db.with_suffix('.pin').exists()}
+    if n=='status':return {'pymolDesktop':pymol_bridge.available(),'vmdDesktop':bool(desktop_vmd.find()),'tools':{k:bool(v) for k,v in bins.items()},'db':db.with_suffix('.pin').exists()}
+    if n=='BLASTP' or (n=='BLAST+' and d.get('kind')=='blastp'):
+        return protein_search.search(bins['BLASTP'],db,d)
+    pdb='\n'.join(l[:80] for l in d.get('pdb','').splitlines() if l.startswith(('ATOM  ','HETATM','TER','CONECT')))+'\nEND\n'
+    if n=='VMD' and d.get('desktop') is True:
+        return desktop_vmd.open_structure(pdb,d.get('frames'),d.get('project'),d.get('settings'))
     exe=bins[n]
     if not exe:return {'error':n+' 尚未安装。可使用本地文件视图。'}
-    pdb='\n'.join(l[:80] for l in d.get('pdb','').splitlines() if l.startswith(('ATOM  ','HETATM','TER','CONECT')))+'\nEND\n'
     with tempfile.TemporaryDirectory() as folder:
         def run(args,stdin='',check=True):
             p=subprocess.run(args,cwd=folder,input=stdin,capture_output=True,text=True,timeout=100,check=check,errors='replace')
             return (p.stdout or p.stderr).strip()
         Path(folder,'input.pdb').write_text(pdb)
-        if n=='VMD' and d.get('desktop') is True:
-            import threading
-            native=Path(os.getenv('BIODESK_VMD',shutil.which('vmd') or '/Applications/VMD 1.9.4a57-arm64-Rev12.app/Contents/Resources/VMD.app/Contents/MacOS/VMD'))
-            if os.name=='nt' and find_windows_vmd():native=Path(find_windows_vmd())
-            if not native.exists(): return {'error':'找不到 VMD 桌面应用。'}
-            def launch():
-                with tempfile.TemporaryDirectory() as wd:
-                    Path(wd,'scene.pdb').write_text(pdb)
-                    subprocess.run([str(native),'scene.pdb'],cwd=wd,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-            threading.Thread(target=launch,daemon=True).start()
-            return {'text':'已请求在 VMD 桌面打开当前 PDB。'}
         if n=='VMD' and d.get('kind') in ('dcd','xtc'):
             import base64
             kind=d['kind']

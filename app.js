@@ -1,3 +1,4 @@
+const projectID=crypto.randomUUID()
 const $=s=>document.getElementById(s), log=$('log'),field=$('input'),model=$('model')
 const labels=['丝带','球棍','空间填充','线框'],colors={蓝:'#559eff',紫:'#ae8cff',绿:'#4adba3',粉:'#ff8cbc',红:'#fc586f',黄:'#ffc95f',橙:'#ff9544',青:'#59e3db',白:'#eeeeff'}
 let current,mode=0,tint='',atoms=[],spin=false,idx=0
@@ -16,9 +17,10 @@ decorate();v.render();Array.from($('styles').children).forEach((b,i)=>b.classLis
 }
 function rotate(on){spin=on;v.spin(on?'y':false,.6);document.querySelector('.float').lastChild.classList.toggle('active',on)}
 function reset(){
+ window.viewTools?.beforeReset()
  const view=$('view'),aspect=view.clientWidth/Math.max(1,view.clientHeight)
  rotate(false);v.setView([0,0,0,0,0,0,0,1]);v.zoomTo()
- v.zoom(Math.min(1.17,Math.max(.5,aspect*1.12)));v.render()
+ v.zoom(Math.min(1.17,Math.max(.5,aspect*1.12)));v.render();window.viewTools?.afterReset()
 }
 const formats={}
 function load(i){
@@ -28,8 +30,8 @@ const m=v.addModel(samples[i],formats[i]||'pdb'), a=m.selectedAtoms({})
 if(!a.length||a.some(p=>![p.x,p.y,p.z].every(Number.isFinite))){v.removeModel(m);throw Error('坐标无效。')}
 if(current)v.removeModel(current);current=m
 idx=i;model.selectedIndex=i;atoms=a;mode=a.filter(p=>p.atom==='CA').length>=4?0:1;tint=''
-v.removeAllLabels();v.removeAllShapes();initPicking();paint();reset()
-$('name').textContent=['Crambin','双链甘氨酸示例',model.options[i].text][i]
+v.removeAllLabels();v.removeAllShapes();initPicking();paint();reset();window.bioBlast?.refresh();window.bioDesktop?.loaded();window.analysisDesk?.loaded()
+$('name').textContent=['Crambin','双链甘氨酸示例'][i]||model.options[i].text
 $('info').innerHTML=['<a href="https://www.rcsb.org/structure/1CRN" target="_blank" rel="noopener">PDB · 1CRN ↗</a>　植物蛋白','合成测试结构 · two_chains.pdb','本地 PDB 文件'][i]||('本地文件 · '+(formats[i]||'pdb').toUpperCase())
 $('count').textContent=new Set(a.map(p=>p.chain)).size+' 条链　'+new Set(a.map(p=>p.chain+':'+p.resi+':'+p.icode)).size+' 个残基　'+a.length+' 个原子'
 }
@@ -65,8 +67,6 @@ document.onkeydown=e=>{if((e.metaKey||e.ctrlKey)&&e.key==='k'){e.preventDefault(
 $('go').onclick=()=>send(field.value)
 field.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229){e.preventDefault();send(field.value)}}
 $('open').onclick=()=>$('file').click()
-$('file').onchange=async e=>{let f=e.target.files[0];if(!f)return;e.target.value='';if(f.size>3000000)return msg('请使用 3 MB 以内的 PDB。')
-let i=samples.push(await f.text())-1;model.add(new Option(f.name));try{load(i);msg('已打开 '+f.name)}catch(err){model.remove(i);samples.pop();msg('打开失败，请检查 PDB 格式。')}}
 $('save').onclick=()=>{v.render();const a=document.createElement('a');a.href=v.pngURI();a.download='BioDesk.png';a.click()}
 const provider=$('provider')
 if(location.protocol==='file:'){provider.value='rules';provider.disabled=true;$('ray').disabled=true}
@@ -78,6 +78,11 @@ provider.onchange=()=>{
  $('note').textContent=p==='cloud'?'云端发送输入的指令 · 请使用 HTTPS 接口':p==='local'?'本机接口 · /v1/chat/completions':provider.disabled?'请使用系统对应的启动脚本启用模型':'本地规则 · 不调用模型'
 }
 async function post(path,body){
+ const request=()=>rawPost(path,body)
+ if(!window.analysisDesk)return request()
+ return window.analysisDesk.tracked(path,body,request)
+}
+async function rawPost(path,body){
  const r=await fetch('/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
  if(!r.ok)throw Error();return r
 }
@@ -91,11 +96,26 @@ async function render(){
  $('download').href=$('img').src=URL.createObjectURL(img)
  $('preview').showModal();return true
  }catch{msg('PyMOL 渲染失败，请检查本机环境和文件大小。')}
- finally{$('ray').disabled=false;$('ray').textContent='PyMOL 渲染'}
+ finally{$('ray').disabled=false;$('ray').textContent='渲染'}
 }
 $('ray').onclick=render
 async function send(q){
+ if(!q.trim()||$('go').disabled)return
+ $('completionHint').hidden=true
+ const launch=q.replace(/[\s，,。！!]/g,'')
+ const pyOnly=/^(?:请|帮我|给我|请帮我)?(?:只|单独|仅)?(?:打开|启动|唤起)(?:我的|本地|桌面)?pymol(?:桌面|窗口)?(?:(?:不用|不要|不必|别)(?:打开|启动)?vmd)?$/i.test(launch)
+ const both=/^(?:请|帮我|请帮我)?(?:同时)?(?:打开|启动)(?:pymol(?:和|与|、|以及|\+)?vmd|vmd(?:和|与|、|以及|\+)?pymol)(?:桌面|窗口)?$/i.test(launch)
+ if(location.protocol!=='file:'&&(pyOnly||both)){
+   field.value='';msg(q,'me')
+   try{
+     await window.bioDesktop.open()
+     if(both&&frameSlot===idx&&frames.length>1)await execute('VMD',true)
+   }catch(e){msg(e.message)}
+   return
+ }
  if(window.bioFlow?.enabled)return window.bioFlow.send(q)
+ if(location.protocol!=='file:'&&/^(?:打开|启动)\s*vmd(?:桌面)?$/i.test(q.trim())){field.value='';return execute('VMD',true)}
+ if(location.protocol!=='file:'&&/blastp|相似序列|相似蛋白|同源序列/i.test(q)){field.value='';return window.bioFlow.send(q,true)}
  q=q.trim();if(!q||$('go').disabled)return
  field.value=''
  const tone=Object.keys(colors).find(k=>q.includes(k))
@@ -279,7 +299,7 @@ $('selection').onclick=e=>{if(chosen.size)menu([...chosen],'当前选区',e.clie
 $('deselect').onclick=clearPick
 scope.onchange=()=>{if(scope.value==='atom'&&mode===0)mode=1;clearPick()}
 document.addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&e.key==='z'&&e.target!==field&&e.target.tagName!=='INPUT'){e.preventDefault();undoDye()}
-if(e.key==='Escape'&&!$('preview').open)clearPick()})
+if(e.key==='Escape'&&!$('preview').open){if(!$('blastReport').hidden)$('blastReport').hidden=true;else clearPick()}})
 document.addEventListener('pointerdown',e=>{if(!popup.contains(e.target))clearTips()})
 $('view').addEventListener('mousedown',e=>{hit=false;down=[e.clientX,e.clientY]})
 $('view').addEventListener('click',e=>{if(!hit&&down&&Math.hypot(e.clientX-down[0],e.clientY-down[1])<3&&!ruling)clearPick()})
@@ -294,23 +314,25 @@ const spaces={
  OpenMM:['读取拓扑','StateDataReporter CSV / 多帧 PDB · 读取原子、键和残基数量。'],
  NAMD:['检查引擎','日志 ETITLE / ENERGY 或多帧 PDB · 点击曲线查看数据点。'],
  CHARMM:['读取版本','日志 DYNA 或多帧 PDB · 查看能量随步数的变化。'],
- 'BLAST+':['检查 pdbaa','读取本机数据库信息，或打开 outfmt 6 标准 12 列 TSV 查看命中区间。']
+ 'BLAST+':['检查 pdbaa','从 PDB 链搜索本机 pdbaa，或上传标准 12 列 TSV。']
 }
 const software=$('software'),panel=$('workspace'),result=$('result')
 for(const n of Object.keys(spaces))software.add(new Option(n,n))
 let frameStarted=false,inventory={},timer=null,frames=[],frameNo=0,frameSlot,graph=null
 function stop(){clearInterval(timer);timer=null;if($('play'))$('play').textContent='▶ 播放'}
-function clearResult(){stop();frames=[];graph=null;result.replaceChildren()}
+function clearResult(){result.replaceChildren()}
 async function check(){
  try{inventory=await (await post('tool',{tool:'status'})).json()}catch{inventory={}}
  const enabled=inventory.tools?.[software.value]
  $('native').textContent=enabled?'● 本机已接入':'文件视图'
  $('available').textContent=enabled?'可调用本机程序':'本机未检测到引擎'
- if(software.value==='BLAST+')$('available').textContent+=inventory.db?' · pdbaa 已安装':' · pdbaa 未就绪'
+ if(software.value==='BLAST+')$('available').textContent=(inventory.tools?.BLASTP?'BLASTP 已接入':'未找到 blastp')+(inventory.db?' · pdbaa 已安装':' · pdbaa 未就绪')
+ if(software.value==='VMD')$('available').textContent=inventory.vmdDesktop?'桌面可用':'未检测到桌面程序'
+ window.bioBlast?.refresh()
 }
 function workspace(n){
  if(n!==software.value||$('workName').textContent!==n)clearResult()
- $('desktop').hidden=n!=='VMD';software.value=n;$('workName').textContent=n
+ $('blastControls').hidden=n!=='BLAST+';$('desktop').hidden=n!=='VMD';software.value=n;$('workName').textContent=n
  $('execute').textContent=spaces[n][0];$('toolsHelp').textContent=spaces[n][1]
  panel.hidden=false;check()
 }
@@ -318,49 +340,77 @@ software.onchange=()=>workspace(software.value)
 $('collapse').onclick=()=>panel.hidden=true
 $('launch').onclick=()=>panel.hidden?workspace(software.value):panel.hidden=true
 $('refresh').onclick=check
-$('import').onclick=()=>$('source').click()
+$('import').onclick=()=>$('file').click()
 $('execute').onclick=()=>execute(software.value)
 $('desktop').onclick=()=>execute('VMD',true)
 async function execute(n,desktop=false,workflow=false){
  workspace(n)
+ if(desktop&&window.analysisDesk.hasVMD()){
+   const text=await window.analysisDesk.describe()
+   if(!workflow)msg(text)
+   return text
+ }
  if(n==='PyMOL'){panel.hidden=true;return render()}
  if(formats[idx]&&formats[idx]!=='pdb'&&!['NAMD','CHARMM','BLAST+'].includes(n))return msg('请先选择 PDB 结构。')
- const owner=software.value
+ const owner=software.value,inputPdb=samples[idx],inputSlot=idx
  $('execute').disabled=true
+ if(desktop){$('desktop').disabled=true;$('desktop').textContent='正在启动 VMD…'}
  try{
- const r=await (await post('tool',{tool:n,desktop,pdb:['NAMD','CHARMM','BLAST+'].includes(n)?'':samples[idx]})).json()
- if(owner!==software.value)return
- if(r.error)return msg(r.error)
+ const r=await (await post('tool',{tool:n,desktop,project:projectID,settings:desktop?webSettings():undefined,frames:desktop&&frameSlot===idx&&frames.length?frames:undefined,pdb:['NAMD','CHARMM','BLAST+'].includes(n)?'':samples[idx]})).json()
+ if(owner!==software.value&&!desktop)return
+ if(r.error){if(workflow)throw Error(r.error);return msg(r.error)}
+ if(desktop&&idx!==inputSlot){
+   rawPost('tool',{tool:'VMD',kind:'control',id:r.id,detach:true}).catch(()=>{})
+   return
+ }
+ if(desktop)await window.analysisDesk.connect(r)
+ if(desktop&&owner!==software.value){if(!workflow)msg(r.text);return r.text}
  const old=$('receipt');if(old)old.remove()
  const box=make('div',result,'');box.id='receipt';make('pre',box,r.text)
  if(!workflow)msg(n+' · '+r.text.slice(0,130))
+ if(r.sdf||r.gro)make('button',box,'对比转换前后',()=>window.analysisDesk.compare(r,inputPdb))
  for(const ext of ['sdf','gro'])if(r[ext]){
  const a=make('a',box,'下载 '+ext.toUpperCase());a.download='BioDesk.'+ext;a.href=URL.createObjectURL(new Blob([r[ext]],{type:'text/plain'}))
  }
  return r.text
- }catch{msg(n+' 调用失败，请检查引擎和当前文件。')}
- finally{$('execute').disabled=false}
+ }catch(error){if(workflow)throw error;msg(n+' 调用失败，请检查引擎和当前文件。')}
+ finally{$('execute').disabled=false;if(desktop){$('desktop').disabled=false;$('desktop').textContent='在 VMD 桌面打开'}}
 }
-function frame(i){
+function frame(i,remote=false){
  if(!frames.length)return msg('请先在工作区打开多帧 PDB。')
  const camera=v.getView(),previous=mode,shade=tint
+ const selection=new Set([...chosen].map(i=>atoms[i].serial))
+ const paintById=new Map([...dyes].map(([i,c])=>[atoms[i].serial,c]))
  frameNo=(i+frames.length)%frames.length
  samples[frameSlot]=frames[frameNo];load(frameSlot)
- if(previous!==undefined&&frameStarted){mode=previous;tint=shade;paint();v.setView(camera)}
+ if(frameStarted){
+   for(const atom of atoms){
+     if(selection.has(atom.serial))chosen.add(atom.index)
+     if(paintById.has(atom.serial))dyes.set(atom.index,paintById.get(atom.serial))
+   }
+   mode=previous;tint=shade;paint();v.setView(camera)
+ }
+ if(!remote)window.analysisDesk?.seek(frameNo+1)
  $('seek').value=frameNo;$('timecode').textContent=(frameNo+1)+' / '+frames.length
 }
 function play(){
+ if(window.analysisDesk?.hasVMD()){window.analysisDesk.playing(true);return}
  if(!frames.length)return msg('请先打开多帧 PDB 或轨迹。')
  stop();$('play').textContent='Ⅱ 暂停';timer=setInterval(()=>frame(frameNo+1),300)
 }
 function trajectory(list,name){
+ if(!list.length||list.length>120||list.reduce((n,f)=>n+(f.match(/^(ATOM  |HETATM)/gm)||[]).length,0)>100000)throw Error('轨迹预览最多 120 帧或 10 万个原子坐标。')
+ window.analysisDesk?.disconnect()
+ $('timeline').replaceChildren();$('timeline').hidden=false
  frameStarted=false;frames=list;frameSlot=samples.push(list[0])-1;model.add(new Option(name))
- const row=make('div',result,'');row.className='row'
- make('button',row,'▶ 播放',()=>timer?stop():play()).id='play'
- const bar=make('input',row,'');bar.id='seek';bar.type='range';bar.min=0;bar.max=list.length-1;bar.oninput=()=>frame(+bar.value)
- make('small',row,'').id='timecode';frame(0);frameStarted=true
+ const row=make('div',$('timeline'),'');row.className='row'
+ make('button',row,'▶ 播放',()=>window.analysisDesk.toggle()).id='play'
+ const bar=make('input',row,'');bar.id='seek';bar.type='range';bar.min=0;bar.max=list.length-1;bar.setAttribute('aria-label','轨迹帧');bar.oninput=()=>{stop();frame(+bar.value)}
+ make('small',row,'').id='timecode'
+ make('button',row,'连接 VMD',()=>execute('VMD',true)).id='trackVmd'
+ frame(0);frameStarted=true;window.analysisDesk?.mapping()
 }
-function chart(txt,n){
+function chart(txt,n,name='数据曲线',save=true){
  let headers=[],rows=[],legend=[]
  const split=l=>l.trim().split(/[\s,]+/).map(Number)
  for(let l of txt.split(/\r?\n/)){
@@ -375,9 +425,10 @@ function chart(txt,n){
  }
  if(!rows.length)throw Error('未找到有效曲线数据。')
  const size=rows[0].length;rows=rows.filter(r=>r.length===size)
- const row=make('div',result,'');row.className='row'
+ $('curveBox').hidden=false;$('curveBox').replaceChildren()
+ const row=make('div',$('curveBox'),'');row.className='row'
  const pick=make('select',row,'');for(let i=1;i<size;i++)pick.add(new Option(headers[i]||legend[i-1]||'列 '+(i+1),i))
- const readout=make('small',row,''),cv=make('canvas',result,'');cv.width=960;cv.height=300
+ const readout=make('small',row,''),cv=make('canvas',$('curveBox'),'');cv.width=960;cv.height=300
  const c=cv.getContext('2d')
  function draw(at=rows.length-1){
  const j=+pick.value;let lo=Infinity,hi=-Infinity,x0=Infinity,x1=-Infinity
@@ -386,10 +437,18 @@ function chart(txt,n){
  c.clearRect(0,0,960,300);c.font='19px monospace';c.fillStyle='#cad1e2';c.fillText(hi.toPrecision(5),2,45);c.fillText(lo.toPrecision(5),2,254);c.fillText(x0,120,285);c.fillText(x1,850,285)
  c.strokeStyle='#75e6c8';c.lineWidth=3;c.beginPath();for(const r of rows)c.lineTo(x(r),y(r));c.stroke()
  c.fillStyle='#ffa6da';c.beginPath();c.arc(x(rows[at]),y(rows[at]),7,0,Math.PI*2);c.fill()
+ c.beginPath();c.moveTo(x(rows[at]),40);c.lineTo(x(rows[at]),250);c.setLineDash([5,5]);c.strokeStyle='#ffa6da';c.stroke();c.setLineDash([])
  readout.textContent=(headers[0]||'X')+' '+rows[at][0]+' · '+rows[at][j]+'　共 '+rows.length+' 点'
- cv.onclick=e=>{let target=e.offsetX*960/cv.clientWidth;draw(rows.reduce((best,r,i)=>Math.abs(x(r)-target)<Math.abs(x(rows[best])-target)?i:best,0))}
+ cv.onclick=e=>{
+   const target=e.offsetX*960/cv.clientWidth
+   const at=rows.reduce((best,r,i)=>Math.abs(x(r)-target)<Math.abs(x(rows[best])-target)?i:best,0)
+   window.analysisDesk.point(at).catch(e=>msg(e.message))
  }
- graph=cv;pick.onchange=()=>draw();draw()
+ }
+ graph=cv;pick.setAttribute('aria-label','曲线指标')
+ pick.onchange=()=>{draw();window.analysisDesk.clearPoint()};draw()
+ window.analysisDesk.curve({txt,n,name,rows,pick,headers,legend,draw,row},save)
+
 }
 function hits(txt){
  const rows=txt.split(/\r?\n/).filter(l=>l&&!l.startsWith('#')).map(l=>l.split('\t')).filter(r=>r.length>=12&&r.slice(2,12).every(s=>Number.isFinite(+s)))
@@ -426,18 +485,19 @@ async function readFile(f){
  const i=samples.push(txt)-1;model.add(new Option(f.name));formats[i]=ext==='ent'?'pdb':ext
  try{load(i);panel.hidden=true}catch(e){samples.pop();model.remove(i);throw Error('无法识别结构。')}
  }else if(n==='BLAST+')hits(txt)
- else chart(txt,n)
+ else chart(txt,n,f.name)
  if(window.bioFlow && !['pdb','ent','mol2','gro','xyz'].includes(ext))window.bioFlow.include(f.name,txt,n)
 }
 $('source').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(f)try{await readFile(f)}catch(e){msg(e.message)}}
 async function dispatch(q,local=false){
  const n=Object.keys(spaces).find(x=>q.toLowerCase().replaceAll(' ','').includes(x.toLowerCase().replaceAll(' ','')))
- if(q==='打开VMD桌面')await execute('VMD',true)
+ if(q==='打开VMD桌面'||q==='打开VMD')await execute('VMD',true)
+ else if(q==='打开PyMOL')await window.bioDesktop.open()
  else if(/pdbaa|查看数据库/i.test(q))await execute('BLAST+')
  else if(n&&/调用|运行|检查|导出|读取/.test(q))await execute(n)
  else if(n&&/打开|切换到|进入/.test(q))workspace(n)
  else if(q==='播放轨迹')play()
- else if(q==='暂停轨迹')stop()
+ else if(q==='暂停轨迹')window.analysisDesk.playing(false)
  else if(q==='下一帧'||q==='上一帧')frame(frameNo+(q==='下一帧'?1:-1))
  else if(q==='显示曲线'){panel.hidden=false;if(!graph)msg('请先打开曲线文件。')}
  else if(q==='隐藏曲线')panel.hidden=true

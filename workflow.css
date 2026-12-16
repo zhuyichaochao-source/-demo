@@ -38,3 +38,82 @@ aside:has(#flowMode[aria-pressed=true])>.row{padding:8px 17px}
 aside:has(#flowMode[aria-pressed=true]) #log{padding:13px 17px}
 @media(min-width:851px){main{grid-template-columns:minmax(0,1fr) clamp(350px,31%,456px)}}
 @media(max-height:820px){#objects{max-height:118px}#objects summary{padding:2px 0}.composer{margin:7px 16px;padding:8px 12px}.composer textarea{height:40px}#flowFiles{padding:5px 16px}#models{padding-bottom:5px}}
+#open,#blastRun{background:#b5a3ff;border-color:#cabfff;color:#17122e;font-weight:600}
+#open:hover,#blastRun:hover{background:#d2c6ff}
+#zoomPct{font:10px Menlo,monospace;text-align:center;color:#bcb4e9;pointer-events:none}
+#view{touch-action:none;overscroll-behavior:contain}
+#dropTarget:not([hidden]){position:fixed;inset:12px;z-index:999;display:grid;place-content:center;text-align:center;pointer-events:none;color:#dfdaff;font-size:24px;border:2px dashed #baadff;border-radius:20px;background:#12132bef}
+#dropTarget small{font-size:14px;margin-top:12px}
+#desktopStatus:not([hidden]){display:flex;align-items:center;gap:6px;padding:4px 14px 6px;font-size:12px;color:#91dfcb}
+#desktopStatus button{margin-left:auto;padding:4px;color:#bbb9dc;font-size:11px}
+#linkMol,#ray{padding:8px 9px}
+#linkMol{color:#d7ceff;border-color:#b9a2ff5e}
+#linkMol.linked{color:#8fe9d2}
+#blastControls{margin-top:10px}
+#blastReport{position:absolute;inset:64px 14px 108px;z-index:5;overflow:auto;border:1px solid #464760;border-radius:16px;background:#171927fa;padding:16px 18px;box-shadow:0 15px 45px #0009;color:#e3e7fc}
+#blastReport .row{flex-wrap:wrap;gap:8px}
+#blastReport .row button,.reportLink{font-size:12px;padding:5px 9px;border:1px solid #ffffff24;color:#cfc5ff}
+#blastReport p{font-size:12px;line-height:1.6;color:#a4acc6;margin:8px 0}
+#blastReport table{width:100%;font-size:12px;text-align:right;border-collapse:collapse;white-space:nowrap;font-variant-numeric:tabular-nums}
+#blastReport th,#blastReport td{padding:8px 6px;border-bottom:1px solid #ffffff12}
+#blastReport th{font-weight:400;color:#9fa6bf}
+#blastReport tr> :first-child{text-align:left}
+#blastReport tbody tr{cursor:pointer}
+#blastReport tbody tr:hover,#blastReport tr.selected{background:#353250}
+#blastReport td button{color:#a3e9d9;font-size:12px;padding:0}
+#blastReport pre{font:12px/1.55 Menlo,monospace;color:#a4e5d5;overflow:auto;margin:8px 0}
+#blastReport .pair{background:#0e1120;border-radius:10px;margin:10px 0;padding:10px;font-size:12px;overflow-wrap:anywhere}
+#blastReport .pair details{color:#adaccd;cursor:pointer;margin-top:5px}
+.reportLink{margin:7px 0 1px 16px}
+@media(max-width:850px){#blastReport{inset:45px 8px 26px;padding:11px}}
+@media(max-width:430px){header svg,header b{display:none}#linkMol,#ray,#provider{padding:7px 5px;font-size:12px}}
+#taskPanel{position:absolute;inset:65px 14px 107px;overflow:auto;z-index:9;background:#161926fc;border:1px solid #4b506b;border-radius:15px;padding:15px 17px;box-shadow:0 16px 50px #0008}
+#taskPanel p,#taskPanel pre{color:#adb6cf;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere}
+#taskPanel button,#timeline button,#curveBox button{color:#c8bdff;padding:5px 9px;font-size:12px;background:#33304a}
+#jobs details{border-top:1px solid #ffffff19;padding:12px 2px}
+#jobs summary{cursor:pointer;font-size:13px;line-height:1.75;overflow-wrap:anywhere}
+#jobs summary small{color:#84d7c0;float:right}
+#jobs summary .problem{color:#ffb1ad}
+#jobs progress{width:100%;accent-color:#b3a4ff}
+#timeline:not([hidden]),#curveBox:not([hidden]){margin-top:10px;padding-top:9px;border-top:1px solid var(--line)}
+#timeline .row,#curveBox .row{gap:6px}
+#timeline #seek{accent-color:#aa97ff}
+#workspace #mapping input[type=checkbox]{min-width:auto;accent-color:#a495ff}
+#workspace #mapping input[type=number]{min-width:78px;width:85px;max-width:110px;background:#10121c;color:white;border:1px solid #ffffff30;border-radius:7px;padding:4px 7px}
+#workspace #mapping[hidden]{display:none}
+#mapping label{cursor:pointer}
+#mapped{display:block;color:#88dfc5;margin-top:6px}
+#curveBox canvas{cursor:crosshair}
+#workspace:has(#curveBox:not([hidden])){max-height:75%;bottom:108px}
+#workspace:has(#curveBox:not([hidden])) #toolsHelp{display:none}
+#workspace:has(#curveBox:not([hidden])) canvas{height:132px}
+#workspace:has(#curveBox:not([hidden])) #receipt pre{margin:5px 0}
+#tasks{color:#d2c6ff}
+@media(max-width:850px){#native{display:none}header{flex-wrap:wrap;height:auto;min-height:65px}#taskPanel{inset:45px 8px 26px}}
+#workspace #mapping input[type=number]{width:62px;min-width:62px}
+#workspace #mapping label{white-space:nowrap}
+#workspace #mapping{gap:12px}
+#workspace #mapping input::placeholder{color:transparent}
+#curveBox #mapped{overflow-wrap:anywhere}
+#workspace:not([hidden]):has(#curveBox:not([hidden]))~.label{display:none}
+section:has(#workspace:not([hidden]) #curveBox:not([hidden])) .float{bottom:auto;top:122px}
+section:has(#workspace:not([hidden]) #curveBox:not([hidden])) #view{bottom:calc(108px + min(400px,45%))}
+section:has(#workspace:not([hidden]) #curveBox:not([hidden])) #workspace{max-height:min(390px,45%)}
+#workspace:has(#curveBox:not([hidden])){padding:11px 14px}
+#workspace:has(#curveBox:not([hidden])) #receipt pre{max-height:40px;overflow:auto}
+@media(max-height:800px){
+ section:has(#workspace:not([hidden]) #curveBox:not([hidden])) #workspace{max-height:49%}
+ section:has(#workspace:not([hidden]) #curveBox:not([hidden])) #view{bottom:calc(108px + 49%)}
+ #workspace:has(#curveBox:not([hidden])) canvas{height:92px}
+ #workspace:has(#curveBox:not([hidden])) #timeline,#workspace:has(#curveBox:not([hidden])) #curveBox{margin-top:5px;padding-top:5px}
+ #workspace:has(#curveBox:not([hidden])) button{padding:4px 6px}
+}
+@media(max-width:850px){
+ section:has(#workspace:not([hidden]) #curveBox:not([hidden])){min-height:850px;height:100dvh}
+}
+
+#completionLabel{display:flex;align-items:center;gap:4px;font-size:12px;color:var(--dim);white-space:nowrap}
+#completionKey{padding:4px 5px;color:#c5b9ff;background:#34314a;font-size:12px;max-width:100px}
+#completionHint:not([hidden]){display:block;width:100%;min-width:0;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px;padding:5px 8px;margin-bottom:5px;color:#c5c0ff;background:#332e50}
+#completionHint:hover{background:#443b62}
+#completionKey:focus-visible{outline:2px solid #a89bff}

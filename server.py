@@ -6,6 +6,9 @@ host='127.0.0.1:18762'
 actions=['丝带','球棍','空间填充','线框','默认配色','放大','缩小','开始旋转','停止旋转','重置','载入双链示例','载入1CRN','测量首个 Cα 距离','PyMOL渲染']+[x+'色' for x in '蓝紫绿粉红黄橙青白']
 import adapters
 import workflow
+import pymol_bridge
+import shared_project
+import vmd_agent
 actions+=adapters.actions
 from urllib.parse import urlsplit
 
@@ -37,6 +40,19 @@ def catalog(d):
     except PermissionError:return {'error':'未配置云端地址或 API 密钥，可改用本地模型'}
     except Exception:return {'error':'未读取到模型列表，可手动输入 ID'}
 
+def desktop_model(data,project=None):
+    shared_project.resolve(data,project)
+    if data.get('provider') not in ('local','cloud') or data.get('model','').strip():return
+    ids=catalog(data).get('models',[])
+    if data['provider']=='cloud':
+        ids=[i for i in ids if re.fullmatch(r'gpt-(?:astra-[0-9.]+|[0-9.]+-astra)',i,re.I)]
+        ids.sort(key=lambda name:tuple(map(int,re.findall(r'\d+',name))),reverse=True)
+    else:
+        ids=[i for i in ids if not re.search('embedding|audio|image|rerank|tts',i,re.I)]
+    if not ids:raise ValueError('未找到合适模型，请手动填写模型 ID。')
+    data['model']=ids[0]
+
+
 def complete(d, messages):
     model=str(d.get('model','')).strip()
     if not model or len(model)>180:raise ValueError('请选择模型或输入模型 ID。')
@@ -63,8 +79,11 @@ def plan(d):
     if not isinstance(a,list) or len(a)>10 or any(x not in actions for x in a):raise ValueError()
     return {'actions':list(dict.fromkeys(a)), 'model':response.get('model',model)}
 class Handler(SimpleHTTPRequestHandler):
+    def log_request(self,code='-',size='-'):
+        if self.path not in ('/desktop','/tool','/project') or code!=200:
+            super().log_request(code,size)
     def do_GET(self):
-        if self.headers.get('Host')!=host or self.path.split('?')[0] not in ['/','/index.html','/app.js','/workflow.js','/workflow.css','/3Dmol-min.js','/models.js']:return self.send_error(404)
+        if self.headers.get('Host')!=host or self.path.split('?')[0] not in ['/','/index.html','/app.js','/workflow.js','/blast.js','/viewer.js','/desktop.js','/analysis.js','/workflow.css','/3Dmol-min.js','/models.js']:return self.send_error(404)
         super().do_GET()
     def end_headers(self):
         self.send_header('X-Frame-Options','DENY')
@@ -73,20 +92,41 @@ class Handler(SimpleHTTPRequestHandler):
     def do_POST(self):
         if self.headers.get('Host')!=host or self.headers.get('Origin')!='http://'+host or self.headers.get('Content-Type')!='application/json':return self.send_error(403)
         n=int(self.headers.get('Content-Length',0))
-        if not 0<n<(35000000 if self.path=='/tool' else 4000000):return self.send_error(400)
+        if not 0<n<(35000000 if self.path in ('/tool','/desktop') else 4000000):return self.send_error(400)
         body=self.rfile.read(n)
         try:
             if self.path=='/render':
                 data=subprocess.run([sys.executable,'render.py'],input=body,capture_output=True,timeout=45,check=True).stdout
                 if not data.startswith(b'\x89PNG'):raise ValueError()
                 mime='image/png'
+            elif self.path=='/desktop':
+                data=json.dumps(pymol_bridge.handle(json.loads(body))).encode()
+                mime='application/json'
             elif self.path=='/tool':
                 data=json.dumps(adapters.invoke(json.loads(body))).encode();mime='application/json'
             elif self.path=='/models':
                 data=json.dumps(catalog(json.loads(body))).encode();mime='application/json'
-            elif self.path=='/workflow':
+            elif self.path in ('/workflow','/project','/ai/vmd','/ai/pymol'):
                 try:
-                    event=workflow.step(json.loads(body),complete)
+                    payload=json.loads(body)
+                    if self.path=='/project':
+                        event=shared_project.web(payload)
+                    elif self.path=='/ai/vmd':
+                        event=vmd_agent.answer(payload,complete,desktop_model)
+                    else:
+                        if self.path=='/ai/pymol' and 'id' not in payload:
+                            context=payload['context']
+                            key=payload.get('project')
+                            desktop_model(payload,key)
+                            shared_project.publish(key,'pymol',context.get('linked_pymol'))
+                            context.update(inside_pymol=True,shared=shared_project.snapshot(key))
+                            if context.get('linked_pymol'):
+                                context['shared']['pymol']=context['linked_pymol']
+                        if self.path=='/workflow' and 'id' not in payload and shared_project.valid(payload.get('project')):
+                            payload['context']['shared']=shared_project.snapshot(payload['project'])
+                        event=workflow.step(payload,complete)
+                except PermissionError:
+                    event={'type':'error','text':'请检查云端接口配置。'}
                 except (ValueError,TypeError,KeyError) as exc:
                     event={'type':'error','text':str(exc)[:260]}
                 data=json.dumps(event).encode()

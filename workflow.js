@@ -2,7 +2,7 @@
 window.bioFlow = (() => {
   const names = {pymol:'PyMOL',vmd:'VMD',namd:'NAMD',gromacs:'GROMACS',
     charmm:'CHARMM',openbabel:'Open Babel',openmm:'OpenMM',blast:'BLAST+'}
-  const captions = {scene:'读取当前结构',load_sample:'载入示例',color:'局部染色',view:'调整显示',
+  const captions = {curve_peak:'曲线峰值定位',curve_point:'读取曲线点',blastp:'本机 BLASTP 比对',desktop:'打开桌面窗口',scene:'读取当前结构',load_sample:'载入示例',color:'局部染色',view:'调整显示',
     measure:'原子测距',first_ca:'首个 Cα 测距',selected_distance:'选区测距',focus:'聚焦',table:'读取列名',
     at_time:'精确查值',peak_step:'定位峰值',trajectory:'检查轨迹',frame:'定位帧',
     playback:'控制播放',native:'调用本机程序',hits:'读取命中表',records:'统计记录',
@@ -160,7 +160,7 @@ window.bioFlow = (() => {
   function viewer(tool,args){
     const [key,value]=args
     const scene=()=>({structure:nameOf(),chains:Object.fromEntries([...chains].map(([k,ids])=>[k,ids.length])),
-      atoms:atoms.length,residues:residues.size,selected:chosen.size,style:labels[mode],frame:frames.length&&idx===frameSlot?frameNo+1:null})
+      atoms:atoms.length,residues:residues.size,selected:chosen.size,style:labels[mode],desktop:window.bioDesktop.context(),frame:frames.length&&idx===frameSlot?frameNo+1:null})
     if(tool==='scene'||tool==='load_sample'){
       if(tool==='load_sample'){
         if(!['two_chains','1CRN'].includes(key))fail('未知样例。')
@@ -204,6 +204,17 @@ window.bioFlow = (() => {
     fail('当前视图未提供此操作。')
   }
   async function perform(source,b,{tool,args}){
+    if(tool==='desktop'){
+      if(b==='pymol')return window.bioDesktop.open(true)
+      if(b!=='vmd')fail('此软件不支持打开桌面。')
+      const text=await execute('VMD',true,true)
+      if(!text)fail('没有收到 VMD 的载入回执。')
+      return ok(text,text)
+    }
+    if(b==='blast'&&tool==='blastp'){
+      const data=await window.bioBlast.search(...args)
+      return ok(data.summary,data.text)
+    }
     if(tool==='native'){
       const answer=await execute(names[b],false,true)
       if(!answer)fail('未取得本机程序回执。')
@@ -212,15 +223,24 @@ window.bioFlow = (() => {
     }
     if(b==='pymol')return viewer(tool,args)
     if(b==='vmd'){
+      const desk=window.analysisDesk
+      if(tool==='curve_peak')return desk.peak()
+      if(tool==='curve_point'){
+        const p=desk.context().curve?.point
+        if(!p)fail('请先在曲线上点击一个数据点。')
+        return ok(p,p.metric+' · '+p.value+'，'+p.axis+' '+p.x+(p.frame?'，关联第 '+p.frame+' 帧':'')+
+          (p.raw_displacement_rms_A!=null?'。相对首帧位移均方根 '+p.raw_displacement_rms_A+' Å，包含整体平移和旋转，尚未叠合。':''))
+      }
       if(!frames.length||frameSlot!==idx)fail('请先在 VMD 工作区打开轨迹。')
-      if(tool==='frame'){
-        if(args[0]<1||args[0]>frames.length)fail('帧编号超出范围。')
-        stop();frame(args[0]-1)
-      }else if(tool==='playback'){
+      if(tool==='frame')await desk.jump(args[0])
+      else if(tool==='playback'){
         if(!['暂停','播放'].includes(args[0]))fail('仅支持播放或暂停。')
-        if(args[0]==='播放')play();else stop()
-      }else if(tool!=='trajectory')fail('未知的轨迹操作。')
-      return ok({frame:frameNo+1,total:frames.length,playing:!!timer},'第 '+(frameNo+1)+' / '+frames.length+' 帧'+(timer?' · 播放中':''))
+        await desk.playing(args[0]==='播放')
+      }else if(tool==='trajectory'&&desk.hasVMD())await desk.control()
+      else if(tool!=='trajectory')fail('未知的轨迹操作。')
+      const active=!!timer||desk.context().vmd_playing
+      return ok({frame:frameNo+1,total:frames.length,playing:active,desktop:desk.hasVMD()},
+        (desk.hasVMD()?'VMD 桌面':'网页预览')+' · 第 '+(frameNo+1)+' / '+frames.length+' 帧'+(active?' · 播放中':' · 已暂停'))
     }
     return readEvidence(source,b,tool,args)
   }
@@ -237,6 +257,8 @@ window.bioFlow = (() => {
       const body=make('div',b,title);make('small',body,detail)
     }
     card('↔','双链染色与测距','载入示例 · A 链蓝色，B 链橙色',()=>start('载入双链示例，A 链染成蓝色，B 链染成橙色，测量 A、B 链 1 号残基的 Cα 距离。',true))
+    card('≋','查找 Crambin 相似序列','1CRN · A 链 → 本机 BLASTP / pdbaa',()=>start('用 BLASTP 查找 1CRN A 链的相似序列。',true))
+    card('▷','轨迹与曲线联动','7 帧合成示例 · 点击曲线定位 VMD',()=>window.analysisDesk.demo())
     card('⌁','最高温度时的密度','NAMD → GROMACS · 内置示例数据',()=>start('查询最高温度所在步对应的密度。',true,true))
     card('◎','检查当前结构和选区','读取当前原子、残基和点选数量',()=>start('读取当前结构和选区信息。',true))
     log.scrollTop=0
@@ -266,6 +288,7 @@ window.bioFlow = (() => {
     follow=null;note()
     const saved=sessions.get(enabled)
     field.value=saved?.draft||''
+    $('completionHint').hidden=true
     if(saved){
       log.replaceChildren(...saved.nodes)
       log.scrollTop=saved.scroll
@@ -302,14 +325,17 @@ window.bioFlow = (() => {
     let expected=current,expectedSelection=selectionKey(),lastId,done=false
     lock(true);scroll()
     try{
-      if(timer)stop()
+      if(timer&&!/播放|暂停|帧|轨迹/.test(q))stop()
       await check()
-      const context={
+      const context={...window.analysisDesk.context(),
+        blastp:!!(inventory.tools?.BLASTP&&inventory.db),pdb_chains:window.bioBlast.pdbChains(),
+        vmd_desktop:!!inventory.vmdDesktop,pymol_desktop:!!inventory.pymolDesktop,is_1crn:idx===0,
+        linked_pymol:window.bioDesktop.context(),
         selected:chosen.size, frames:frameSlot===idx?frames.length:0,step_ps:step,
         native:Object.keys(names).filter(b=>inventory.tools?.[names[b]]&&(b!=='blast'||inventory.db)),
         files:[...source.values()].map(f=>({name:f.name,backend:f.backend,kind:f.kind,columns:f.header?.slice(0,30)}))
       }
-      let req={query:q,provider:engine,model:modelId,port:$('port').value,context,previous}
+      let req={project:projectID,query:q,provider:engine,model:modelId,port:$('port').value,context,previous}
       for(;;){
         if(cancelled)break
         const event=await rpc(req)
@@ -317,22 +343,26 @@ window.bioFlow = (() => {
         if(cancelled)break
         if(event.type==='pending'){req={id:job};continue}
         if(event.type==='call'){
-          if(current!==expected)fail('结构已切换，停止本轮。')
+          if(current!==expected&&!(event.backend==='vmd'&&frameSlot===idx))fail('结构已切换，停止本轮。')
           if(selectionKey()!==expectedSelection)fail('选区已改变，停止本轮。请确认选区后重新发送。')
           const {backend:b,seq,call}=event
           if(seq!==(lastId||0)+1)fail('回执序号异常，已停止。')
           lastId=seq
           const block=make('details',trace,'')
           make('summary',block,seq+'　'+names[b]+' · '+captions[call.tool])
-          trace.append(waiting);waiting.textContent='正在读取…';scroll()
+          trace.append(waiting);waiting.textContent=call.tool==='desktop'?'等待桌面窗口载入…':call.tool==='blastp'?'正在查询本机 pdbaa…':'正在读取…';scroll()
           let receipt
           try{receipt=await perform(source,b,call)}
           catch(error){receipt={ok:false,error:error.message||'读取失败'}}
-          if(call.tool==='load_sample'||call.tool==='frame'||call.tool==='view'&&call.args[0]==='重置')expected=current
+          if(b==='vmd'||call.tool==='load_sample'||call.tool==='frame'||call.tool==='view'&&call.args[0]==='重置')expected=current
           if(b==='pymol'&&call.tool!=='native'||call.tool==='frame')expectedSelection=selectionKey()
           block.className=receipt.ok?'success':'failure'
           make('pre',block,JSON.stringify({call,receipt},null,2))
           const line=make('div',trace,receipt.text||receipt.error);line.className='readout'+(receipt.ok?'':' problem')
+          if(call.tool==='blastp'&&receipt.ok){
+            const data=window.bioBlast.latest()
+            make('button',trace,'查看比对表',()=>window.bioBlast.show(data)).className='reportLink'
+          }
           trace.append(waiting);waiting.textContent='等待下一步…';scroll()
           req={id:job,seq,receipt};continue
         }
@@ -344,7 +374,7 @@ window.bioFlow = (() => {
           if(engine==='rules')field.value=q
         }
         label.textContent+=' · '+(event.type==='error'?'已停止':event.type==='ask'?'等待补充':(lastId||0)+' 步')
-        if(!lastId&&event.type!=='answer')trace.remove()
+        if(!lastId)trace.remove()
         if(engine==='rules'&&lastId&&event.type==='answer')trace.classList.add('complete')
         else msg((event.type==='error'?'执行停止 · ':'')+answer)
         break
@@ -366,7 +396,7 @@ window.bioFlow = (() => {
   window.addEventListener('pagehide',()=>{
     if(job)fetch('/workflow',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json'},body:JSON.stringify({id:job,cancel:true})}).catch(()=>{})
   })
-  const api={get enabled(){return enabled},send:start,include,examples}
+  const api={filenames:()=>[...files.keys()],get enabled(){return enabled},send:start,include,examples}
   window.bioFlow=api
   switchMode(!fileMode)
   return api
