@@ -2,12 +2,16 @@ from http.server import SimpleHTTPRequestHandler,ThreadingHTTPServer
 import json,http.client,subprocess,sys,os,re,threading,webbrowser
 from pathlib import Path
 os.chdir(Path(__file__).resolve().parent)
-host='127.0.0.1:18762'
+port=int(os.environ.get('BIODESK_PORT','18762'))
+host='127.0.0.1:'+str(port)
 actions=['丝带','球棍','空间填充','线框','默认配色','放大','缩小','开始旋转','停止旋转','重置','载入双链示例','载入1CRN','测量首个 Cα 距离','PyMOL渲染']+[x+'色' for x in '蓝紫绿粉红黄橙青白']
 import adapters
 import workflow
 import pymol_bridge
 import shared_project
+import recommendations
+import workbench
+workbench.HOST=host
 import vmd_agent
 actions+=adapters.actions
 from urllib.parse import urlsplit
@@ -53,10 +57,11 @@ def desktop_model(data,project=None):
     data['model']=ids[0]
 
 
-def complete(d, messages):
+def complete(d, messages, *, timeout=None):
     model=str(d.get('model','')).strip()
     if not model or len(model)>180:raise ValueError('请选择模型或输入模型 ID。')
     c,headers,base=connection(d)
+    if timeout:c.timeout=timeout
     try:
         payload=json.dumps(dict(model=model,messages=messages)).encode()
         c.request('POST',base+'/chat/completions',payload,headers)
@@ -80,10 +85,10 @@ def plan(d):
     return {'actions':list(dict.fromkeys(a)), 'model':response.get('model',model)}
 class Handler(SimpleHTTPRequestHandler):
     def log_request(self,code='-',size='-'):
-        if self.path not in ('/desktop','/tool','/project') or code!=200:
+        if self.path not in ('/desktop','/tool','/project','/links') or code!=200:
             super().log_request(code,size)
     def do_GET(self):
-        if self.headers.get('Host')!=host or self.path.split('?')[0] not in ['/','/index.html','/app.js','/workflow.js','/blast.js','/viewer.js','/completion.js','/desktop.js','/analysis.js','/workflow.css','/3Dmol-min.js','/models.js']:return self.send_error(404)
+        if self.headers.get('Host')!=host or self.path.split('?')[0] not in ['/','/index.html','/app.js','/workflow.js','/blast.js','/viewer.js','/completion.js','/recommendations.js','/palette.js','/links.js','/sample.js','/desktop.js','/analysis.js','/workflow.css','/3Dmol-min.js','/models.js']:return self.send_error(404)
         super().do_GET()
     def end_headers(self):
         self.send_header('X-Frame-Options','DENY')
@@ -99,17 +104,31 @@ class Handler(SimpleHTTPRequestHandler):
                 data=subprocess.run([sys.executable,'render.py'],input=body,capture_output=True,timeout=45,check=True).stdout
                 if not data.startswith(b'\x89PNG'):raise ValueError()
                 mime='image/png'
-            elif self.path=='/desktop':
-                data=json.dumps(pymol_bridge.handle(json.loads(body))).encode()
+            elif self.path in ('/desktop','/tool','/links'):
+                payload=json.loads(body)
+                try:
+                    if self.path=='/links':
+                        result=workbench.handle(payload)
+                    elif self.path=='/desktop':
+                        result=(workbench.launch(payload,'pymol') if payload.get('op')=='open' and payload.get('page')
+                                else workbench.web_control('pymol',payload,pymol_bridge.handle))
+                    elif payload.get('page') and payload.get('desktop') is True and payload.get('tool')=='VMD':
+                        result=workbench.launch(payload,'vmd')
+                    else:
+                        result=(workbench.web_control('vmd',payload,adapters.invoke) if payload.get('tool')=='VMD'
+                                else adapters.invoke(payload))
+                except (ValueError,KeyError,TypeError,OSError) as exc:
+                    result={'error':str(exc)[:180] or '本机工具未完成操作。'}
+                data=json.dumps(result).encode()
                 mime='application/json'
-            elif self.path=='/tool':
-                data=json.dumps(adapters.invoke(json.loads(body))).encode();mime='application/json'
             elif self.path=='/models':
                 data=json.dumps(catalog(json.loads(body))).encode();mime='application/json'
-            elif self.path in ('/workflow','/project','/ai/vmd','/ai/pymol'):
+            elif self.path in ('/workflow','/project','/ai/vmd','/ai/pymol','/recommend'):
                 try:
                     payload=json.loads(body)
-                    if self.path=='/project':
+                    if self.path=='/recommend':
+                        event=recommendations.suggest(payload,lambda data,messages:complete(data,messages,timeout=14),desktop_model)
+                    elif self.path=='/project':
                         event=shared_project.web(payload)
                     elif self.path=='/ai/vmd':
                         event=vmd_agent.answer(payload,complete,desktop_model)
@@ -139,7 +158,7 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_error(502)
         self.send_response(200);self.send_header('Content-Type',mime);self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data)
 if __name__=='__main__':
-    try:s=ThreadingHTTPServer(('127.0.0.1',18762),Handler)
-    except OSError:sys.exit('端口 18762 已占用，请检查 BioDesk 是否已启动。')
+    try:s=ThreadingHTTPServer(('127.0.0.1',port),Handler)
+    except OSError:sys.exit(f'端口 {port} 已占用，请检查 BioDesk 是否已启动。')
     if '--quiet' not in sys.argv:webbrowser.open('http://'+host)
     s.serve_forever()

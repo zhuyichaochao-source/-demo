@@ -86,10 +86,12 @@ def start(data):
     if shared_project.valid(project):
         env['BIODESK_PROJECT']=project
         shared_project.configure(project,patch.get('settings'))
+    key=secrets.token_urlsafe(24)
+    env['BIODESK_WINDOW']=key
+    env['BIODESK_LABEL'],env['BIODESK_COLOR']=shared_project.badge(project,data.get('label'))
     proc=subprocess.Popen(launch+['-m','pymol','-q','-r',str(ROOT/'pymol_plugin.py')],
                           cwd=root,env=env,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,
                           stderr=subprocess.DEVNULL,start_new_session=(os.name!='nt'))
-    key=secrets.token_urlsafe(24)
     def latest():
         if proc.poll() is not None or (root/'detached').exists():return None
         return json.loads((root/'out.json').read_text(encoding='utf8')).get('summary')

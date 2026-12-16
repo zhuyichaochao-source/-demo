@@ -70,9 +70,9 @@ button:disabled{opacity:.45;cursor:default}
 @media(max-width:440px){#paints{left:6px}#swatches{gap:4px}}
 </style>
 <link rel="stylesheet" href="workflow.css">
-<header><svg width="32" height="32" viewBox="0 0 32 32" fill="none" stroke-width="3.4" stroke-linecap="round"><path d="M5 25C5 8 27 24 27 6" stroke="#79e4d2"/><path d="M5 6C5 24 27 8 27 25" stroke="#b39aff"/><path d="M10 5H22M10 26H22" stroke="#b39aff"/></svg><b>BioDesk</b><i>/</i><select aria-label="软件工作区" id="software"></select><button id="launch" class="border">工作区</button><small class="end" id="native"></small><button class="border" id="tasks">任务与结果</button><button class="border" id="open">↑ 上传文件</button><button type="button" id="linkMol" class="border" title="直接在本机 PyMOL 窗口打开当前结构，无需模型">打开 PyMOL</button><input hidden type="file" multiple id="file" accept=".pdb,.ent,.sdf,.mol2,.xyz,.gro,.dcd,.xtc,.log,.out,.xvg,.csv,.tsv,.m8,.txt,.crd,.xml"><button class="border" id="save">↓ 导出 PNG</button></header><div hidden id="dropTarget">松开以上传文件<small>支持结构、轨迹、日志和数据表</small></div>
+<header><svg width="32" height="32" viewBox="0 0 32 32" fill="none" stroke-width="3.4" stroke-linecap="round"><path d="M5 25C5 8 27 24 27 6" stroke="#79e4d2"/><path d="M5 6C5 24 27 8 27 25" stroke="#b39aff"/><path d="M10 5H22M10 26H22" stroke="#b39aff"/></svg><b>BioDesk</b><i>/</i><select aria-label="软件工作区" id="software"></select><button id="launch" class="border">工作区</button><small class="end" id="native"></small><button class="border" id="tasks">任务与结果</button><button class="border" id="open">↑ 上传文件</button><button type="button" id="linkMol" class="border" title="直接在本机 PyMOL 窗口打开当前结构，无需模型">打开 PyMOL</button><button type="button" id="linkVmd" class="border" title="用本机 VMD 打开当前结构或轨迹，无需模型">打开 VMD</button><input hidden type="file" multiple id="file" accept=".pdb,.ent,.sdf,.mol2,.xyz,.gro,.dcd,.xtc,.log,.out,.xvg,.csv,.tsv,.m8,.txt,.crd,.xml"><button class="border" id="save">↓ 导出 PNG</button></header><div hidden id="dropTarget">松开以上传文件<small>支持结构、轨迹、日志和数据表</small></div>
 <main><section><div id="view"></div><nav><select id="model" aria-label="示例结构"><option>1CRN · Crambin</option><option>双链示例 · A / B</option></select><div class="tools end" id="styles"></div></nav>
-<div class="row" id="pickbar"><select id="scope" aria-label="选择层级"><option value="res">选择 · 残基</option><option value="atom">选择 · 原子</option><option value="chain">选择 · 链</option></select><button id="ruler">↔ 测距</button><button id="focus">聚焦</button><button id="deselect">清除</button><button id="selection"></button></div>
+<div class="row" id="pickbar"><select id="scope" aria-label="选择层级"><option value="res">选择 · 残基</option><option value="atom">选择 · 原子</option><option value="chain">选择 · 链</option></select><button id="ruler">↔ 测距</button><button id="focus">聚焦</button><button id="deselect">清除</button><button type="button" id="projectMark" aria-label="查看关联窗口" title="查看本项目的窗口和样例"></button><button type="button" id="syncViews" aria-haspopup="dialog" aria-controls="connections" title="选择参与同步的窗口">视图同步 · 关</button><button type="button" id="sampleEntry" title="同一份 1CRN 的八个软件示例">示例中心</button><button id="selection"></button></div>
 <div id="paints" hidden><div class="row"><b id="selectedCount"></b><button id="undoColor">撤销</button><button id="dropColor">恢复原色</button></div><div class="row" id="swatches"></div></div>
 <div id="sequence"></div><div hidden id="hint"></div><div hidden id="popup"></div>
 <div hidden id="workspace"><div class="row"><strong id="workName"></strong><small id="available"></small><button class="end" id="collapse">收起 ×</button></div>
@@ -91,6 +91,42 @@ button:disabled{opacity:.45;cursor:default}
 <div class="row"><button id="attach" title="添加 NAMD 日志、XVG、TSV、CSV、CRD、SDF 或 XML">＋ 添加数据</button><input hidden id="attachments" type="file" multiple accept=".log,.out,.xvg,.tsv,.csv,.sdf,.xml,.crd,.m8,.txt"><label class="end" for="stepPs">步长</label><input id="stepPs" type="number" min="0" step="any" placeholder="可选"><small>ps/步</small></div>
 <div id="chips"></div></div>
 <div id="log" aria-live="polite"></div>
-<div class="composer"><button type="button" id="completionHint" tabindex="-1" title="点击填入推荐，回车发送。Shift + 空格可输入普通空格" hidden></button><textarea id="input" aria-autocomplete="inline" aria-describedby="completionHint" placeholder="输入指令，例如「换成蓝色球棍模型」"></textarea><div><button id="help" class="muted" style="padding:5px">⌘ K　指令示例</button><label class="end" id="completionLabel">补全<select aria-label="推荐指令补全快捷键" title="同步至 PyMOL 和 VMD 输入框" id="completionKey"><option value="Space">空格</option><option value="Tab">Tab</option><option value="ArrowRight">→</option><option value="CtrlSpace">Ctrl+Space</option><option value="off">关闭</option></select></label><button hidden id="abortFlow">停止</button><button id="go" class="send" aria-label="发送">↑</button></div></div>
-<small id="note"></small></aside></main><dialog id="preview" style="border:1px solid #444;border-radius:16px;background:#191a25;color:white"><div class="row">PyMOL · 独立视角<a id="download" download="PyMOL.png" class="end" style="color:#b4a2ff">下载 PNG</a><button onclick="this.closest('dialog').close()">关闭</button></div><img id="img" style="max-width:80vw;max-height:72vh"></dialog>
-<script src="3Dmol-min.js"></script><script src="models.js"></script><script src="app.js"></script><script src="viewer.js"></script><script src="blast.js"></script><script src="desktop.js"></script><script src="analysis.js"></script><script src="workflow.js"></script><script src="completion.js"></script></html>
+<div class="composer"><button type="button" id="completionHint" tabindex="-1" title="点击填入推荐，回车发送。Shift + 空格可输入普通空格" hidden></button><textarea id="input" aria-autocomplete="inline" aria-describedby="completionHint" placeholder="输入指令，例如「换成蓝色球棍模型」"></textarea><div><button id="help" type="button" aria-haspopup="dialog" aria-controls="commandPalette" aria-expanded="false" aria-keyshortcuts="Meta+K Control+K" class="muted" title="搜索指令示例和当前推荐">⌘ K　指令示例</button><label class="end" id="completionLabel">补全<select aria-label="推荐指令补全快捷键" title="同步至 PyMOL 和 VMD 输入框" id="completionKey"><option value="Space">空格</option><option value="Tab">Tab</option><option value="ArrowRight">→</option><option value="CtrlSpace">Ctrl+Space</option><option value="off">关闭</option></select></label><button hidden id="abortFlow">停止</button><button id="go" class="send" aria-label="发送">↑</button></div></div>
+<small id="note"></small></aside></main><dialog id="preview" style="border:1px solid #444;border-radius:16px;background:#191a25;color:white"><div class="row"><span id="previewTitle">PyMOL · 独立视角</span><a id="download" download="PyMOL.png" class="end" style="color:#b4a2ff">下载 PNG</a><button onclick="this.closest('dialog').close()">关闭</button></div><img id="img" alt="分子结构 PNG 预览" style="max-width:80vw;max-height:72vh"></dialog>
+<dialog id="sampleDesk" aria-labelledby="sampleHeading">
+ <div class="row paletteTitle"><h2 id="sampleHeading">1CRN · 八软件示例</h2><button type="button" id="sampleClose" class="end" aria-label="关闭示例中心">×</button></div>
+ <div class="sampleBody">
+  <div class="row"><strong>Crambin</strong><span>46 个残基 · 327 个原子</span><button id="samplePdb" class="end">下载 PDB</button></div>
+  <div class="sampleActions"><button id="sampleBoth">打开三个窗口</button><button id="sampleLoad">载入 24 帧</button><button id="sampleAll">运行六项后台检查</button></div>
+  <div id="sampleState"></div><p id="sampleWarning"></p>
+  <div id="sampleGrid"></div>
+  <div id="sampleStatus" role="status">程序只在本机运行。可逐项查看结果，无需调用模型。</div>
+ </div>
+</dialog>
+<dialog id="connections" aria-labelledby="projectHeading">
+ <div class="row paletteTitle"><h2 id="projectHeading">视图同步</h2><button id="closeConnections" type="button" aria-label="关闭项目窗口" class="end">×</button></div>
+ <div id="linkBody">
+  <div class="row"><b id="badgeText"></b><small id="linkDetail"></small></div>
+  <p id="syncState" role="status">各个视图独立显示。</p>
+  <div id="peers">
+   <div><label><input type="checkbox" id="syncWeb" value="web">BioDesk 网页</label><small>当前窗口</small></div>
+   <div><label><input type="checkbox" id="syncMol" value="pymol">PyMOL</label><button id="projectMol">打开 PyMOL</button></div>
+   <div><label><input type="checkbox" id="syncVmd" value="vmd">VMD</label><button id="projectVmd">打开 VMD</button></div>
+  </div>
+  <p id="syncHint">勾选至少两个已打开的视图。打开和定位都不会自动开始同步。</p>
+  <div class="syncActions"><button id="stopSync" disabled>停止同步</button><button id="applySync" disabled>开始同步</button></div>
+  <div class="linkHint">只影响当前项目。关闭同步后各窗口保留各自的画面，模型设置仍可跟随网页。</div>
+  <button id="showSample">查看 1CRN 八软件示例　↗</button>
+ </div>
+</dialog>
+<dialog id="commandPalette" aria-labelledby="commandTitle">
+ <div class="row paletteTitle"><h2 id="commandTitle">指令示例</h2><button id="commandClose" class="end" type="button" aria-label="关闭指令示例">×</button></div>
+ <div class="commandSearch"><svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="8" cy="8" r="5.7"/><path d="m12.5 12.5 5 5"/></svg><input id="commandQuery" autocomplete="off" aria-label="搜索指令" placeholder="搜索指令，例如 选区、测距、帧" role="combobox" aria-controls="commandResults" aria-expanded="true" aria-autocomplete="list"></div>
+ <div class="row commandContext"><span id="commandScene"></span><span class="end" id="commandSource">即时推荐</span></div>
+ <div id="commandResults" role="listbox" aria-label="可用指令"></div>
+ <div class="commandFooter">
+  <div class="row"><button type="button" id="suggestOnce">用模型推荐</button><label><input type="checkbox" id="suggestAuto"> 自动更新</label><span class="end">↑ ↓ 选择　↵ 填入　Esc 关闭</span></div>
+  <div role="status" id="suggestNote"></div>
+ </div>
+</dialog>
+<script src="3Dmol-min.js"></script><script src="models.js"></script><script src="app.js"></script><script src="viewer.js"></script><script src="blast.js"></script><script src="desktop.js"></script><script src="analysis.js"></script><script src="workflow.js"></script><script src="recommendations.js"></script><script src="completion.js"></script><script src="palette.js"></script><script src="sample.js"></script><script src="links.js"></script></html>

@@ -1,4 +1,4 @@
-const projectID=crypto.randomUUID()
+let projectID=crypto.randomUUID()
 const $=s=>document.getElementById(s), log=$('log'),field=$('input'),model=$('model')
 const labels=['丝带','球棍','空间填充','线框'],colors={蓝:'#559eff',紫:'#ae8cff',绿:'#4adba3',粉:'#ff8cbc',红:'#fc586f',黄:'#ffc95f',橙:'#ff9544',青:'#59e3db',白:'#eeeeff'}
 let current,mode=0,tint='',atoms=[],spin=false,idx=0
@@ -16,7 +16,7 @@ v.setStyle({},[{cartoon:{color:colors[tint]||'spectrum',thickness:.5}},{stick:{.
 decorate();v.render();Array.from($('styles').children).forEach((b,i)=>b.classList.toggle('active',mode===i))
 window.commandCompletion?.refresh()
 }
-function rotate(on){spin=on;v.spin(on?'y':false,.6);document.querySelector('.float').lastChild.classList.toggle('active',on)}
+function rotate(on){const changed=spin!==on;spin=on;if(changed)window.recommendations?.record(on?'rotate':'stop');v.spin(on?'y':false,.6);document.querySelector('.float').lastChild.classList.toggle('active',on)}
 function reset(){
  window.viewTools?.beforeReset()
  const view=$('view'),aspect=view.clientWidth/Math.max(1,view.clientHeight)
@@ -24,17 +24,29 @@ function reset(){
  v.zoom(Math.min(1.17,Math.max(.5,aspect*1.12)));v.render();window.viewTools?.afterReset()
 }
 const formats={}
-function load(i){
+function load(i,advance=false){
 if(typeof frameSlot!=='undefined'&&i!==frameSlot)stop()
 if(!formats[i]&&!samples[i].match(/^(ATOM  |HETATM)/m))throw Error('未找到 PDB 原子记录。')
 const m=v.addModel(samples[i],formats[i]||'pdb'), a=m.selectedAtoms({})
 if(!a.length||a.some(p=>![p.x,p.y,p.z].every(Number.isFinite))){v.removeModel(m);throw Error('坐标无效。')}
+if(current&&idx!==i){projectID=crypto.randomUUID();window.links?.changed()}
+const sameAtoms=advance&&idx===i&&a.length===atoms.length&&a.every((p,k)=>{
+ const old=atoms[k]
+ return p.serial===old.serial&&p.atom===old.atom&&p.resi===old.resi&&p.chain===old.chain&&p.resn===old.resn&&p.icode===old.icode
+})
 if(current)v.removeModel(current);current=m
-idx=i;model.selectedIndex=i;atoms=a;mode=a.filter(p=>p.atom==='CA').length>=4?0:1;tint=''
-v.removeAllLabels();v.removeAllShapes();initPicking();paint();reset();window.bioBlast?.refresh();window.bioDesktop?.loaded();window.analysisDesk?.loaded()
+idx=i;model.selectedIndex=i;atoms=a
+if(!sameAtoms){mode=a.filter(p=>p.atom==='CA').length>=4?0:1;tint=''}
+v.removeAllLabels();v.removeAllShapes();initPicking(sameAtoms);paint()
+if(!sameAtoms)reset()
+window.bioBlast?.refresh();window.bioDesktop?.loaded();window.analysisDesk?.loaded()
 $('name').textContent=['Crambin','双链甘氨酸示例'][i]||model.options[i].text
 $('info').innerHTML=['<a href="https://www.rcsb.org/structure/1CRN" target="_blank" rel="noopener">PDB · 1CRN ↗</a>　植物蛋白','合成测试结构 · two_chains.pdb','本地 PDB 文件'][i]||('本地文件 · '+(formats[i]||'pdb').toUpperCase())
 $('count').textContent=new Set(a.map(p=>p.chain)).size+' 条链　'+new Set(a.map(p=>p.chain+':'+p.resi+':'+p.icode)).size+' 个残基　'+a.length+' 个原子'
+if(i!==frameSlot)window.recommendations?.record('load')
+else if(window.sampleDesk?.active())window.sampleDesk.restore()
+window.links?.refresh()
+return sameAtoms
 }
 function measure(){
 let [a,b]=['A','B'].map(ch=>atoms.find(p=>p.chain===ch&&p.atom==='CA'))
@@ -50,9 +62,9 @@ if(/双链示例/.test(q)){load(1);out.push('已载入双链示例')}
 if(/1crn/i.test(q)){load(0);out.push('已载入 1CRN')}
 if(/重置|复原/.test(q)){load(idx);out.push('已重置')}
 let style=[/丝带|卡通|飘带/,/球棍|棒状/,/填充|球体/,/线框|线条/].findIndex(re=>re.test(q))
-if(style>=0){if(!style&&atoms.filter(p=>p.atom==='CA').length<4)out.push('此结构太短，建议使用球棍');else{mode=style;out.push('已切换到'+labels[style])}}
+if(style>=0){if(!style&&atoms.filter(p=>p.atom==='CA').length<4)out.push('此结构太短，建议使用球棍');else{mode=style;window.recommendations?.record('style');out.push('已切换到'+labels[style])}}
 let color=Object.keys(colors).find(k=>q.includes(k))
-if(color||/默认配色|彩虹|原色/.test(q)){tint=color||'';out.push(color?'已换成'+color+'色':'已恢复默认配色')}
+if(color||/默认配色|彩虹|原色/.test(q)){tint=color||'';window.recommendations?.record(color?'paint':'colors');out.push(color?'已换成'+color+'色':'已恢复默认配色')}
 if(style>=0||color||/默认配色|彩虹|原色/.test(q))paint()
 if(/旋转|停转|停下/.test(q)){rotate(!/停|关闭|别/.test(q));out.push(spin?'已开始旋转':'已暂停旋转')}
 if(/放大|缩小/.test(q)){v.zoom(q.includes('放大')?1.3:1/1.3);out.push('已调整缩放')}
@@ -61,22 +73,50 @@ msg(out.join('，')||'支持切换丝带、球棍、空间填充、线框，调�
 }
 labels.forEach(s=>{let b=document.createElement('button');b.textContent=s;b.onclick=()=>run(s);$('styles').append(b)})
 document.querySelectorAll('.float button').forEach((b,i)=>b.onclick=()=>[()=>v.zoom(1.25),()=>v.zoom(.8),reset,()=>rotate(!spin)][i]())
-model.onchange=()=>{stop();load(model.selectedIndex)}
+model.onchange=()=>{
+ stop()
+ if(window.sampleDesk?.owns(model.selectedIndex))return window.sampleDesk.loadDemo()
+ load(model.selectedIndex)
+}
 $('clear').onclick=suggestions
-$('help').onclick=()=>{suggestions();field.focus()}
-document.onkeydown=e=>{if((e.metaKey||e.ctrlKey)&&e.key==='k'){e.preventDefault();$('help').click()}}
 $('go').onclick=()=>send(field.value)
 field.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229&&!window.commandCompletion?.composing){e.preventDefault();send(field.value)}}
 $('open').onclick=()=>$('file').click()
-$('save').onclick=()=>{v.render();const a=document.createElement('a');a.href=v.pngURI();a.download='BioDesk.png';a.click()}
+function saveFile(blob,name){
+ const a=document.createElement('a')
+ a.href=URL.createObjectURL(blob);a.download=name;a.hidden=true
+ document.body.append(a);a.click();a.remove()
+ setTimeout(()=>URL.revokeObjectURL(a.href),60000)
+}
+function previewImage(blob,web=false){
+ if($('img').src)URL.revokeObjectURL($('img').src)
+ $('previewTitle').textContent=web?'网页 · 当前视角':'PyMOL · 独立视角'
+ $('download').download=web?'BioDesk.png':'PyMOL.png'
+ $('download').href=$('img').src=URL.createObjectURL(blob)
+ $('preview').showModal()
+}
+$('save').onclick=()=>{
+ const end=window.analysisDesk.begin('网页 · 导出 PNG')
+ const fail=()=>{end('图片生成失败。',null,true);msg('无法生成当前画面，请检查 WebGL。')}
+ try{
+   v.render()
+   const canvas=v.getCanvas(),size=canvas.width+' × '+canvas.height
+   canvas.toBlob(blob=>{
+     if(!blob?.size)return fail()
+     end(size+' · '+Math.ceil(blob.size/1024)+' KB',()=>previewImage(blob,true))
+     saveFile(blob,'BioDesk.png')
+   },'image/png')
+ }catch{fail()}
+}
 const provider=$('provider')
 if(location.protocol==='file:'){provider.value='rules';provider.disabled=true;$('ray').disabled=true}
 provider.onchange=()=>{
- configureModels()
+ const loaded=configureModels()
  const p=provider.value
  $('engine').textContent=p==='rules'?'规则':''
  $('local').hidden=p!=='local'
  $('note').textContent=p==='cloud'?'云端发送输入的指令 · 请使用 HTTPS 接口':p==='local'?'本机接口 · /v1/chat/completions':provider.disabled?'请使用系统对应的启动脚本启用模型':'本地规则 · 不调用模型'
+ return loaded
 }
 async function post(path,body){
  const request=()=>rawPost(path,body)
@@ -93,9 +133,7 @@ async function render(){
  $('ray').disabled=true;$('ray').textContent='渲染中…'
  try{
  const img=await (await post('render',{pdb:samples[idx],mode,color:colors[tint]||'',paint:colorGroups().map(([hex,ids])=>({hex,serials:ids.map(i=>atoms[i].serial)}))})).blob()
- if($('img').src)URL.revokeObjectURL($('img').src)
- $('download').href=$('img').src=URL.createObjectURL(img)
- $('preview').showModal();return true
+ previewImage(img);return true
  }catch{msg('PyMOL 渲染失败，请检查本机环境和文件大小。')}
  finally{$('ray').disabled=false;$('ray').textContent='渲染 PNG'}
 }
@@ -106,7 +144,7 @@ async function send(q){
  const launch=q.replace(/[\s，,。！!]/g,'')
  const pyOnly=/^(?:请|帮我|给我|请帮我)?(?:只|单独|仅)?(?:打开|启动|唤起)(?:我的|本地|桌面)?pymol(?:桌面|窗口)?(?:(?:不用|不要|不必|别)(?:打开|启动)?vmd)?$/i.test(launch)
  const both=/^(?:请|帮我|请帮我)?(?:同时)?(?:打开|启动)(?:pymol(?:和|与|、|以及|\+)?vmd|vmd(?:和|与|、|以及|\+)?pymol)(?:桌面|窗口)?$/i.test(launch)
- if(location.protocol!=='file:'&&(pyOnly||both)){
+ if(location.protocol!=='file:'&&(pyOnly||both||/^(?:显示|定位)pymol$/i.test(launch))){
    field.value='';msg(q,'me')
    try{
      await window.bioDesktop.open()
@@ -114,8 +152,32 @@ async function send(q){
    }catch(e){msg(e.message)}
    return
  }
+ if(location.protocol!=='file:'&&/^(?:打开|启动|显示|定位)vmd(?:桌面|窗口)?$/i.test(launch)){
+   field.value='';msg(q,'me');return execute('VMD',true)
+ }
+ if(['打开八软件示例','打开1CRN八软件示例','查看八软件示例'].includes(launch)){
+   field.value='';return window.sampleDesk.show()
+ }
+ if(['设置同步','视图同步','设置视图同步'].includes(launch)){
+   field.value='';return window.links.openSettings()
+ }
+ if(launch==='重置视角'){
+   field.value='';msg(q,'me');reset();return msg('已重置视角，保留选区和配色。')
+ }
+ if(launch==='撤销上次染色'){
+   field.value='';msg(q,'me')
+   if(!historyColors.length)return msg('当前结构没有可撤销的染色。')
+   undoDye();return msg('已撤销上次染色。')
+ }
+ if(launch==='查看最近的比对结果'&&window.bioBlast.latest()){
+   field.value='';return window.bioBlast.show(window.bioBlast.latest())
+ }
+ if(launch==='查看最近附件的概览'){
+   field.value='';msg(q,'me')
+   try{msg(window.bioFlow.latestSummary());window.recommendations?.record('table')}catch(e){msg(e.message)}
+   return
+ }
  if(window.bioFlow?.enabled)return window.bioFlow.send(q)
- if(location.protocol!=='file:'&&/^(?:打开|启动)\s*vmd(?:桌面)?$/i.test(q.trim())){field.value='';return execute('VMD',true)}
  if(location.protocol!=='file:'&&/blastp|相似序列|相似蛋白|同源序列/i.test(q)){field.value='';return window.bioFlow.send(q,true)}
  q=q.trim();if(!q||$('go').disabled)return
  field.value=''
@@ -151,18 +213,18 @@ function place(el,x,y){
 }
 function clearTips(){tip=null;hint.hidden=true;popup.hidden=true}
 function clearPick(){
- chosen.clear();first=null;ruling=false;lastHit=null;clearTips();v.removeAllShapes();v.removeAllLabels();paint()
+ chosen.clear();first=null;ruling=false;lastHit=null;clearTips();v.removeAllShapes();v.removeAllLabels();paint();window.recommendations?.record('deselect')
 }
 function focusOn(ids){
  rotate(false)
  if(!ids.length)return reset()
- v.zoomTo(selection(ids));v.render()
+ v.zoomTo(selection(ids));v.render();window.recommendations?.record('focus')
 }
 function choose(ids,add=false,toggle=true){
  const all=ids.every(i=>chosen.has(i)),same=all&&chosen.size===ids.length
  if(!add)chosen.clear()
  for(const i of ids)if(toggle&&(add?all:same))chosen.delete(i);else chosen.add(i)
- paint()
+ paint();window.recommendations?.record(chosen.size?'select':'deselect')
 }
 function localStyle(ids,style){
  for(const i of ids){
@@ -170,7 +232,7 @@ function localStyle(ids,style){
   if(style==='reset')overrides.delete(i)
   else overrides.set(i,style)
  }
- paint()
+ paint();window.recommendations?.record('style')
 }
 function menu(ids,title,x,y){
  clearTips();popup.replaceChildren();make('strong',popup,title)
@@ -194,7 +256,7 @@ function palette(ids,x,y){
  place(popup,x,y)
 }
 function hide(ids){
- ids.forEach(i=>{hiddenAtoms.add(i);chosen.delete(i)});first=null;paint()
+ ids.forEach(i=>{hiddenAtoms.add(i);chosen.delete(i)});first=null;paint();window.recommendations?.record('hide')
 }
 function annotate(ids){
  const a=atoms[ids[0]];if(!a)return
@@ -246,7 +308,7 @@ function distance(a,b,announce=true){
  v.removeAllLabels();v.removeAllShapes()
  v.addCylinder({start:a,end:b,radius:.055,color:'#ffe35a',dashed:true})
  v.addLabel(text,{position:{x:(a.x+b.x)/2,y:(a.y+b.y)/2,z:(a.z+b.z)/2},fontSize:16,backgroundColor:'#453879'})
- if(announce)msg(ident(a)+' ↔ '+ident(b)+'　'+text);ruling=false;first=null;paint();return text
+ if(announce)msg(ident(a)+' ↔ '+ident(b)+'　'+text);ruling=false;first=null;paint();window.recommendations?.record('measure');return text
 }
 function pick(a,viewer,e){
  hit=true;rotate(false);clearTips()
@@ -265,24 +327,27 @@ function pick(a,viewer,e){
  }
  lastHit={time:performance.now(),index:a.index};choose(ids,e.shiftKey||e.metaKey)
 }
-function initPicking(){
- dyes.clear();historyColors.length=0
- chosen.clear();hiddenAtoms.clear();overrides.clear();first=null;lastHit=null;ruling=false;clearTips()
- chains=new Map();residues=new Map();seq.replaceChildren()
- for(const a of atoms){
-  if(!chains.has(a.chain)){chains.set(a.chain,[]);make('span',seq,a.chain||'–')}
-  chains.get(a.chain).push(a.index)
-  const key=residueKey(a)
-  if(!residues.has(key)){
-   const ids=[];residues.set(key,ids)
-   const b=make('button',seq,a.resn||a.elem||'MOL',e=>choose(ids,e.shiftKey||e.metaKey));b.ids=ids;b.title=ident(a)
-   make('small',b,(a.resi??'')+(a.icode||'').trim())
-   b.ondblclick=()=>{choose(ids,false,false);focusOn(ids)}
-   b.oncontextmenu=e=>{e.preventDefault();menu(ids,b.title,e.clientX,e.clientY)}
+function initPicking(sameAtoms=false){
+ first=null;lastHit=null;ruling=false;clearTips()
+ if(!sameAtoms){
+  dyes.clear();historyColors.length=0
+  chosen.clear();hiddenAtoms.clear();overrides.clear()
+  chains=new Map();residues=new Map();seq.replaceChildren()
+  for(const a of atoms){
+   if(!chains.has(a.chain)){chains.set(a.chain,[]);make('span',seq,a.chain||'–')}
+   chains.get(a.chain).push(a.index)
+   const key=residueKey(a)
+   if(!residues.has(key)){
+    const ids=[];residues.set(key,ids)
+    const b=make('button',seq,a.resn||a.elem||'MOL',e=>choose(ids,e.shiftKey||e.metaKey));b.ids=ids;b.title=ident(a)
+    make('small',b,(a.resi??'')+(a.icode||'').trim())
+    b.ondblclick=()=>{choose(ids,false,false);focusOn(ids)}
+    b.oncontextmenu=e=>{e.preventDefault();menu(ids,b.title,e.clientX,e.clientY)}
+   }
+   residues.get(key).push(a.index)
   }
-  residues.get(key).push(a.index)
+  seq.scrollLeft=0
  }
- seq.scrollLeft=0
  v.setClickable({},true,pick)
  v.setHoverDuration(110)
  v.setHoverable({},true,(a,viewer,e)=>{
@@ -300,7 +365,7 @@ $('selection').onclick=e=>{if(chosen.size)menu([...chosen],'当前选区',e.clie
 $('deselect').onclick=clearPick
 scope.onchange=()=>{if(scope.value==='atom'&&mode===0)mode=1;clearPick()}
 document.addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&e.key==='z'&&e.target!==field&&e.target.tagName!=='INPUT'){e.preventDefault();undoDye()}
-if(e.key==='Escape'&&!$('preview').open){if(!$('blastReport').hidden)$('blastReport').hidden=true;else clearPick()}})
+if(e.key==='Escape'&&!$('preview').open&&!document.querySelector('dialog[open]')){if(!$('blastReport').hidden)$('blastReport').hidden=true;else clearPick()}})
 document.addEventListener('pointerdown',e=>{if(!popup.contains(e.target))clearTips()})
 $('view').addEventListener('mousedown',e=>{hit=false;down=[e.clientX,e.clientY]})
 $('view').addEventListener('click',e=>{if(!hit&&down&&Math.hypot(e.clientX-down[0],e.clientY-down[1])<3&&!ruling)clearPick()})
@@ -313,14 +378,14 @@ const spaces={
  'Open Babel':['导出 SDF','PDB / SDF / MOL2 / XYZ · 可预览结构，将当前 PDB 转成 SDF。'],
  GROMACS:['导出 GRO','XVG 曲线 / GRO 坐标 / 多帧 PDB · 将当前 PDB 导出为 GRO。'],
  OpenMM:['读取拓扑','StateDataReporter CSV / 多帧 PDB · 读取原子、键和残基数量。'],
- NAMD:['检查引擎','日志 ETITLE / ENERGY 或多帧 PDB · 点击曲线查看数据点。'],
- CHARMM:['读取版本','日志 DYNA 或多帧 PDB · 查看能量随步数的变化。'],
+ NAMD:['读取 PDB','日志 ETITLE / ENERGY 或多帧 PDB · 点击曲线查看数据点。'],
+ CHARMM:['读取残基','日志 DYNA 或多帧 PDB · 查看能量随步数的变化。'],
  'BLAST+':['检查 pdbaa','从 PDB 链搜索本机 pdbaa，或上传标准 12 列 TSV。']
 }
 const software=$('software'),panel=$('workspace'),result=$('result')
 for(const n of Object.keys(spaces))software.add(new Option(n,n))
 let frameStarted=false,inventory={},timer=null,frames=[],frameNo=0,frameSlot,graph=null
-function stop(){clearInterval(timer);timer=null;if($('play'))$('play').textContent='▶ 播放'}
+function stop(){const active=!!timer;clearInterval(timer);timer=null;if(active)window.recommendations?.record('pause');if($('play'))$('play').textContent='▶ 播放'}
 function clearResult(){result.replaceChildren()}
 async function check(){
  try{inventory=await (await post('tool',{tool:'status'})).json()}catch{inventory={}}
@@ -329,13 +394,15 @@ async function check(){
  $('available').textContent=enabled?'可调用本机程序':'本机未检测到引擎'
  if(software.value==='BLAST+')$('available').textContent=(inventory.tools?.BLASTP?'BLASTP 已接入':'未找到 blastp')+(inventory.db?' · pdbaa 已安装':' · pdbaa 未就绪')
  if(software.value==='VMD')$('available').textContent=inventory.vmdDesktop?'桌面可用':'未检测到桌面程序'
- window.bioBlast?.refresh()
+ window.bioBlast?.refresh();window.recommendations?.refresh()
 }
 function workspace(n){
- if(n!==software.value||$('workName').textContent!==n)clearResult()
+ const changed=n!==software.value||$('workName').textContent!==n
+ if(changed)clearResult()
  $('blastControls').hidden=n!=='BLAST+';$('desktop').hidden=n!=='VMD';software.value=n;$('workName').textContent=n
  $('execute').textContent=spaces[n][0];$('toolsHelp').textContent=spaces[n][1]
  panel.hidden=false;check()
+ if(changed)window.recommendations?.record('workspace')
 }
 software.onchange=()=>workspace(software.value)
 $('collapse').onclick=()=>panel.hidden=true
@@ -345,27 +412,16 @@ $('import').onclick=()=>$('file').click()
 $('execute').onclick=()=>execute(software.value)
 $('desktop').onclick=()=>execute('VMD',true)
 async function execute(n,desktop=false,workflow=false){
+ if(desktop&&n==='VMD')return window.analysisDesk.openVMD(workflow)
  workspace(n)
- if(desktop&&window.analysisDesk.hasVMD()){
-   const text=await window.analysisDesk.describe()
-   if(!workflow)msg(text)
-   return text
- }
  if(n==='PyMOL'){panel.hidden=true;return render()}
  if(formats[idx]&&formats[idx]!=='pdb'&&!['NAMD','CHARMM','BLAST+'].includes(n))return msg('请先选择 PDB 结构。')
- const owner=software.value,inputPdb=samples[idx],inputSlot=idx
+ const owner=software.value,inputPdb=samples[idx]
  $('execute').disabled=true
- if(desktop){$('desktop').disabled=true;$('desktop').textContent='正在启动 VMD…'}
  try{
- const r=await (await post('tool',{tool:n,desktop,project:projectID,settings:desktop?webSettings():undefined,frames:desktop&&frameSlot===idx&&frames.length?frames:undefined,pdb:['NAMD','CHARMM','BLAST+'].includes(n)?'':samples[idx]})).json()
- if(owner!==software.value&&!desktop)return
+ const r=await (await post('tool',{tool:n,project:projectID,pdb:n==='BLAST+'||!['pdb',undefined].includes(formats[idx])?'':samples[idx]})).json()
+ if(owner!==software.value)return
  if(r.error){if(workflow)throw Error(r.error);return msg(r.error)}
- if(desktop&&idx!==inputSlot){
-   rawPost('tool',{tool:'VMD',kind:'control',id:r.id,detach:true}).catch(()=>{})
-   return
- }
- if(desktop)await window.analysisDesk.connect(r)
- if(desktop&&owner!==software.value){if(!workflow)msg(r.text);return r.text}
  const old=$('receipt');if(old)old.remove()
  const box=make('div',result,'');box.id='receipt';make('pre',box,r.text)
  if(!workflow)msg(n+' · '+r.text.slice(0,130))
@@ -375,7 +431,7 @@ async function execute(n,desktop=false,workflow=false){
  }
  return r.text
  }catch(error){if(workflow)throw error;msg(n+' 调用失败，请检查引擎和当前文件。')}
- finally{$('execute').disabled=false;if(desktop){$('desktop').disabled=false;$('desktop').textContent='在 VMD 桌面打开'}}
+ finally{$('execute').disabled=false}
 }
 function frame(i,remote=false){
  if(!frames.length)return msg('请先在工作区打开多帧 PDB。')
@@ -383,8 +439,9 @@ function frame(i,remote=false){
  const selection=new Set([...chosen].map(i=>atoms[i].serial))
  const paintById=new Map([...dyes].map(([i,c])=>[atoms[i].serial,c]))
  frameNo=(i+frames.length)%frames.length
- samples[frameSlot]=frames[frameNo];load(frameSlot)
- if(frameStarted){
+ samples[frameSlot]=frames[frameNo]
+ const sameAtoms=load(frameSlot,frameStarted)
+ if(frameStarted&&!sameAtoms){
    for(const atom of atoms){
      if(selection.has(atom.serial))chosen.add(atom.index)
      if(paintById.has(atom.serial))dyes.set(atom.index,paintById.get(atom.serial))
@@ -392,24 +449,27 @@ function frame(i,remote=false){
    mode=previous;tint=shade;paint();v.setView(camera)
  }
  if(!remote)window.analysisDesk?.seek(frameNo+1)
+ if(!remote&&!timer&&frameStarted)window.recommendations?.record('frame')
  $('seek').value=frameNo;$('timecode').textContent=(frameNo+1)+' / '+frames.length
 }
 function play(){
- if(window.analysisDesk?.hasVMD()){window.analysisDesk.playing(true);return}
+ if(window.analysisDesk?.synced()){window.analysisDesk.playing(true);return}
  if(!frames.length)return msg('请先打开多帧 PDB 或轨迹。')
- stop();$('play').textContent='Ⅱ 暂停';timer=setInterval(()=>frame(frameNo+1),300)
+ stop();$('play').textContent='Ⅱ 暂停';timer=setInterval(()=>frame(frameNo+1),300);window.recommendations?.record('play')
 }
-function trajectory(list,name){
+function trajectory(list,name,reuseSlot){
  if(!list.length||list.length>120||list.reduce((n,f)=>n+(f.match(/^(ATOM  |HETATM)/gm)||[]).length,0)>100000)throw Error('轨迹预览最多 120 帧或 10 万个原子坐标。')
  window.analysisDesk?.disconnect()
  $('timeline').replaceChildren();$('timeline').hidden=false
- frameStarted=false;frames=list;frameSlot=samples.push(list[0])-1;model.add(new Option(name))
+ frameStarted=false;frames=list
+ if(reuseSlot!==undefined){frameSlot=reuseSlot;samples[frameSlot]=list[0]}
+ else{frameSlot=samples.push(list[0])-1;model.add(new Option(name))}
  const row=make('div',$('timeline'),'');row.className='row'
  make('button',row,'▶ 播放',()=>window.analysisDesk.toggle()).id='play'
  const bar=make('input',row,'');bar.id='seek';bar.type='range';bar.min=0;bar.max=list.length-1;bar.setAttribute('aria-label','轨迹帧');bar.oninput=()=>{stop();frame(+bar.value)}
  make('small',row,'').id='timecode'
  make('button',row,'连接 VMD',()=>execute('VMD',true)).id='trackVmd'
- frame(0);frameStarted=true;window.analysisDesk?.mapping()
+ frame(0);frameStarted=true;window.analysisDesk?.mapping();window.recommendations?.record('trajectory')
 }
 function chart(txt,n,name='数据曲线',save=true){
  let headers=[],rows=[],legend=[]
@@ -502,7 +562,7 @@ async function dispatch(q,local=false){
  else if(q==='下一帧'||q==='上一帧')frame(frameNo+(q==='下一帧'?1:-1))
  else if(q==='显示曲线'){panel.hidden=false;if(!graph)msg('请先打开曲线文件。')}
  else if(q==='隐藏曲线')panel.hidden=true
- else if(q==='显示全部'){hiddenAtoms.clear();overrides.clear();paint()}
+ else if(q==='显示全部'){hiddenAtoms.clear();overrides.clear();paint();window.recommendations?.record('show')}
  else if(q==='清除选择')clearPick()
  else if(['聚焦选区','隐藏选区','选区球棍','选区着色'].includes(q)){
  if(!chosen.size)msg('请先点击结构选择原子或残基。')
@@ -528,13 +588,13 @@ function dye(ids,hex){
  historyColors.push(ids.map(i=>[i,dyes.get(i)]))
  if(historyColors.length>30)historyColors.shift()
  for(const i of ids){if(hex)dyes.set(i,hex);else dyes.delete(i)}
- chosen.clear();lastHit=null;paint()
+ chosen.clear();lastHit=null;paint();window.recommendations?.record('paint')
 }
 function undoDye(){
  const changes=historyColors.pop()
  if(!changes)return
  for(const [i,old] of changes)if(old)dyes.set(i,old);else dyes.delete(i)
- chosen.clear();paint()
+ chosen.clear();paint();window.recommendations?.record('undo')
 }
 $('undoColor').onclick=undoDye
 $('dropColor').onclick=()=>dye(chosen.size?[...chosen]:[...dyes.keys()],null)
@@ -555,6 +615,7 @@ function remember(){
  save(slot(),list.value);save(slot()+'.id',modelInput.value)
  modelInput.hidden=list.value!==':manual'
  statusText.textContent=list.value===':auto'?'按版本号选择 Astra · 不代表性能排名':'当前模型 · '+(selectedModel()||'请输入 ID')
+ window.recommendations?.changedModel()
 }
 list.onchange=remember;modelInput.onchange=remember
 function astra(ids){
@@ -566,12 +627,13 @@ async function configureModels(){
  const token=++generation
  save('provider',provider.value)
  $('models').hidden=provider.value==='rules'
- if($('models').hidden)return
+ if($('models').hidden){window.recommendations?.changedModel();return}
  const key=slot(),prior=saved(key)
  modelInput.value=saved(key+'.id')
  modelInput.hidden=true;autoID=''
  list.replaceChildren(new Option('获取模型中…',''));list.disabled=true
  statusText.textContent='正在读取接口列表…'
+ window.recommendations?.changedModel()
  let data={}
  try{data=await (await post('models',{provider:provider.value,port:$('port').value})).json()}catch{data.error='接口未连接，可手动输入 ID'}
  if(token!==generation)return
@@ -586,13 +648,14 @@ async function configureModels(){
  else if(!autoID&&provider.value==='cloud')list.value=':manual'
  list.disabled=false;modelInput.hidden=list.value!==':manual'
  statusText.textContent=data.error||(!modelInput.hidden?'手动指定模型 · 不自动切换':list.value===':auto'?'自动选择 Astra 最高版本 · '+ids.length+' 个候选':ids.length+' 个候选 · 手动选择优先')
+ window.recommendations?.changedModel()
 }
 $('sync').onclick=configureModels
 $('port').onchange=()=>{save('port',$('port').value);configureModels()}
 $('port').value=saved('port')||'11434'
 if(!provider.disabled&&!saved('provider'))provider.value='rules'
 if(!provider.disabled&&['rules','cloud','local'].includes(saved('provider')))provider.value=saved('provider')
-if(navigator.platform.includes('Win'))$('help').textContent='Ctrl K　指令示例'
+if(!/Mac|iPhone|iPad/.test(navigator.platform))$('help').textContent='Ctrl K　指令示例'
 provider.onchange()
 check()
 load(0)

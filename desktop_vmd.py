@@ -14,7 +14,7 @@ import time
 _sessions={}
 _lock=threading.Lock()
 
-# The only incoming fields are three validated integers. Never evaluate input as Tcl.
+# Only numeric control messages enter Tcl. A raise-only request preserves playback.
 STARTUP = """
 set bdMol [mol new input.pdb type pdb waitfor all]
 display resetview
@@ -24,6 +24,7 @@ set bdPlay 0
 set bdLast ""
 animate style Loop
 animate speed 0.08
+animate goto 0
 proc bd_sync {} {
     global bdMol bdSeq bdPlay bdLast
     if {[lsearch -exact [molinfo list] $bdMol] < 0} {file delete -force status.txt;return}
@@ -31,12 +32,19 @@ proc bd_sync {} {
         set f [open request.txt r]
         set line [gets $f]
         close $f
-        if {[scan $line "%d %d %d" id seek play] == 3 && $id > $bdSeq} {
-            animate pause
-            mol top $bdMol
-            if {$seek >= 0} {animate goto $seek}
-            if {$play == 1} {animate forward}
-            set bdPlay $play
+        if {[scan $line "%d %d %d %d" id seek play show] == 4 && $id > $bdSeq} {
+            if {$play >= 0} {
+                animate pause
+                mol top $bdMol
+                if {$seek >= 0} {animate goto $seek}
+                if {$play == 1} {animate forward}
+                set bdPlay $play
+            }
+            if {$show == 1} {
+                catch {menu main on}
+                catch {bdShow}
+                display update
+            }
             set bdSeq $id
         }
     }
@@ -115,8 +123,29 @@ def control(d):
     with s['lock']:
         if d.get('detach') is True:
             s['project']=None
+            try:(s['path']/'detached').touch()
+            except OSError:pass
             return {'ok':True}
-        if 'frame' in d or 'playing' in d:
+        if 'selected' in d and s.get('indices'):
+            ids=d['selected']
+            if not isinstance(ids,list) or len(ids)>60000 or any(type(i) is not int or i not in s['indices'] for i in ids):
+                return {'error':'当前结构的原子编号不匹配。'}
+            # A manual pick changes the display without editing highlight.txt.
+            # Starting a new group must be able to reapply even an empty list.
+            try:pick=(s['path']/'picked.txt').read_bytes()
+            except OSError:pick=None
+            if ids!=s['highlight'] or pick!=s.get('highlight_pick'):
+                s['rev']+=1
+                temp=s['path']/'highlight.tmp'
+                try:
+                    temp.write_text(' '.join([str(s['rev']),*(str(s['indices'][i]) for i in ids)])+'\n')
+                    temp.replace(s['path']/'highlight.txt')
+                    s['highlight']=ids
+                    s['highlight_pick']=pick
+                except OSError:return {'error':'VMD 会话已结束。'}
+        show=d.get('raise',False)
+        if type(show) is not bool:return {'error':'无效的窗口控制。'}
+        if 'frame' in d or 'playing' in d or show:
             frame=d.get('frame')
             playing=d.get('playing',False)
             if frame is not None and (type(frame) is not int or not 1<=frame<=s['count']):
@@ -126,10 +155,18 @@ def control(d):
             target=s['path']/'request.txt'
             temp=target.with_suffix('.tmp')
             try:
-                temp.write_text(f"{s['seq']} {frame-1 if frame else -1} {int(playing)}\n")
+                playback=int(playing) if 'playing' in d or frame is not None else -1
+                temp.write_text(f"{s['seq']} {frame-1 if frame else -1} {playback} {int(show)}\n")
                 temp.replace(target)
             except OSError:return {'error':'VMD 会话已结束。'}
-        return _read(s,3)
+        reply=_read(s,3)
+        if s.get('serials'):
+            try:
+                rev,index=map(int,(s['path']/'picked.txt').read_text().split())
+                if rev>0 and 0<=index<len(s['serials']):
+                    reply.update(pick=rev,atom=s['serials'][index])
+            except (OSError,ValueError):pass
+        return reply
 
 
 def multiframe(frames):
@@ -147,10 +184,14 @@ def multiframe(frames):
     return ''.join(blocks)+'END\n'
 
 
-def open_structure(pdb,frames=None,project=None,settings=None):
+def open_structure(pdb,frames=None,project=None,settings=None,label=None):
     shared_project.configure(project,settings)
     binary=find()
     if not binary:return {'error':'未找到 VMD 桌面应用。可用 BIODESK_VMD 指定可执行文件。'}
+    try:
+        serials=[int(l[6:11]) for l in pdb.splitlines() if l.startswith(('ATOM  ','HETATM'))]
+        if len(serials)!=len(set(serials)):serials=[]
+    except ValueError:serials=[]
     if frames is not None:
         try:pdb=multiframe(frames)
         except (ValueError,AttributeError) as exc:return {'error':str(exc)}
@@ -160,6 +201,7 @@ def open_structure(pdb,frames=None,project=None,settings=None):
     path=Path(folder.name)
     try:
         shutil.copyfile(Path(__file__).with_name('vmd_agent.tcl'),path/'agent.tcl')
+        (path/'badge.txt').write_text('\n'.join(shared_project.badge(project,label)),encoding='utf8')
         (path/'input.pdb').write_text(pdb,encoding='utf-8')
         (path/'load.tcl').write_text(STARTUP,encoding='ascii')
         env={k:v for k,v in os.environ.items() if k not in ('BIODESK_API_KEY','BIODESK_BASE_URL','OPENAI_API_KEY')}
@@ -170,7 +212,8 @@ def open_structure(pdb,frames=None,project=None,settings=None):
         folder.cleanup()
         return {'error':'无法启动 VMD，请检查桌面程序的路径与执行权限。'}
     key=secrets.token_urlsafe(24)
-    s=dict(proc=proc,path=path,seq=0,lock=threading.Lock(),project=project)
+    s=dict(proc=proc,path=path,seq=0,lock=threading.Lock(),project=project,
+           serials=serials,indices={n:i for i,n in enumerate(serials)},highlight=None,rev=0)
     with _lock:_sessions[key]=s
     threading.Thread(target=_watch,args=(proc,folder,key),daemon=True).start()
     status=_read(s,18)

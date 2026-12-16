@@ -79,12 +79,12 @@ window.bioFlow = (() => {
       f.hits=lineSplit(txt).filter(l=>!l.startsWith('#')).map(l=>l.split('\t'))
       if(!f.hits.length||f.hits.some(r=>r.length!==12||!r.slice(2).every(x=>x!==''&&Number.isFinite(+x))))fail('需要标准 12 列 BLAST TSV。')
     }
-    files.set(name,f);chips()
+    files.set(name,f);chips();window.recommendations?.record('attach')
   }
   function chips(){
     $('chips').replaceChildren()
     for(const [name,f] of files){
-      const chip=make('button',$('chips'),name+' ×',()=>{if(!busy){files.delete(name);chips()}})
+      const chip=make('button',$('chips'),name+' ×',()=>{if(!busy){files.delete(name);chips();window.recommendations?.record('file')}})
       chip.title=names[f.backend]+' · 点击移除 '+name
     }
   }
@@ -147,6 +147,11 @@ window.bioFlow = (() => {
     return ok({file:id,x:row[0],axis:header[0],column:header[pos],value:row[pos],unit},id+' · '+x+'，'+header[pos]+' '+row[pos]+' '+unit)
   }
 
+  function latestSummary(){
+    const f=[...files.values()].reverse().find(f=>f.kind==='table'||f.kind==='sdf')
+    if(!f)fail('当前没有可读取的表格或 SDF 附件。')
+    return readEvidence(files,f.backend,f.backend==='blast'?'hits':f.kind==='sdf'?'records':'table',[f.name]).text
+  }
   function targetIds(key){
     const ids=key==='selected'?[...chosen]:key==='all'?indices(atoms):chains.get(key)
     if(!ids?.length)fail('选区为空或指定链不存在。当前链为 '+[...chains.keys()].join('、'))
@@ -160,7 +165,7 @@ window.bioFlow = (() => {
   function viewer(tool,args){
     const [key,value]=args
     const scene=()=>({structure:nameOf(),chains:Object.fromEntries([...chains].map(([k,ids])=>[k,ids.length])),
-      atoms:atoms.length,residues:residues.size,selected:chosen.size,style:labels[mode],desktop:window.bioDesktop.context(),frame:frames.length&&idx===frameSlot?frameNo+1:null})
+      atoms:atoms.length,residues:residues.size,selected:chosen.size,style:labels[mode],desktop:window.links?.enabled('pymol')?window.bioDesktop.context():null,frame:frames.length&&idx===frameSlot?frameNo+1:null})
     if(tool==='scene'||tool==='load_sample'){
       if(tool==='load_sample'){
         if(!['two_chains','1CRN'].includes(key))fail('未知样例。')
@@ -191,13 +196,13 @@ window.bioFlow = (() => {
     if(tool==='view'){
       if(labels.includes(key)){
         if(key==='丝带'&&atoms.filter(a=>a.atom==='CA').length<4)fail('结构太短，无法使用丝带。')
-        mode=labels.indexOf(key);paint()
+        mode=labels.indexOf(key);paint();window.recommendations?.record('style')
       }else if(key==='放大'||key==='缩小')v.zoom(key==='放大'?1.3:1/1.3)
       else if(key==='开始旋转'||key==='停止旋转')rotate(key==='开始旋转')
       else if(key==='清除选择')clearPick()
-      else if(key==='默认配色'){tint='';dyes.clear();historyColors.length=0;paint()}
+      else if(key==='默认配色'){tint='';dyes.clear();historyColors.length=0;paint();window.recommendations?.record('colors')}
       else if(key==='重置')load(idx)
-      else if(key==='显示全部'){hiddenAtoms.clear();paint()}
+      else if(key==='显示全部'){hiddenAtoms.clear();paint();window.recommendations?.record('show')}
       else fail('不支持的视图操作。')
       return ok({action:key,style:labels[mode],rotating:spin},'已执行「'+key+'」')
     }
@@ -236,11 +241,11 @@ window.bioFlow = (() => {
       else if(tool==='playback'){
         if(!['暂停','播放'].includes(args[0]))fail('仅支持播放或暂停。')
         await desk.playing(args[0]==='播放')
-      }else if(tool==='trajectory'&&desk.hasVMD())await desk.control()
+      }else if(tool==='trajectory'&&desk.synced())await desk.control()
       else if(tool!=='trajectory')fail('未知的轨迹操作。')
       const active=!!timer||desk.context().vmd_playing
-      return ok({frame:frameNo+1,total:frames.length,playing:active,desktop:desk.hasVMD()},
-        (desk.hasVMD()?'VMD 桌面':'网页预览')+' · 第 '+(frameNo+1)+' / '+frames.length+' 帧'+(active?' · 播放中':' · 已暂停'))
+      return ok({frame:frameNo+1,total:frames.length,playing:active,desktop:desk.synced()},
+        (desk.synced()?'VMD 桌面':'网页预览')+' · 第 '+(frameNo+1)+' / '+frames.length+' 帧'+(active?' · 播放中':' · 已暂停'))
     }
     return readEvidence(source,b,tool,args)
   }
@@ -256,9 +261,10 @@ window.bioFlow = (() => {
       make('span',b,icon)
       const body=make('div',b,title);make('small',body,detail)
     }
+    card('◆','1CRN 八软件示例','PyMOL、VMD 独立视图 · 六项本机检查',()=>window.sampleDesk.show())
     card('↔','双链染色与测距','载入示例 · A 链蓝色，B 链橙色',()=>start('载入双链示例，A 链染成蓝色，B 链染成橙色，测量 A、B 链 1 号残基的 Cα 距离。',true))
     card('≋','查找 Crambin 相似序列','1CRN · A 链 → 本机 BLASTP / pdbaa',()=>start('用 BLASTP 查找 1CRN A 链的相似序列。',true))
-    card('▷','轨迹与曲线联动','7 帧合成示例 · 点击曲线定位 VMD',()=>window.analysisDesk.demo())
+    card('▷','轨迹与曲线联动','7 帧合成示例 · 可选同步至 VMD',()=>window.analysisDesk.demo())
     card('⌁','最高温度时的密度','NAMD → GROMACS · 内置示例数据',()=>start('查询最高温度所在步对应的密度。',true,true))
     card('◎','检查当前结构和选区','读取当前原子、残基和点选数量',()=>start('读取当前结构和选区信息。',true))
     log.scrollTop=0
@@ -289,7 +295,7 @@ window.bioFlow = (() => {
     const saved=sessions.get(enabled)
     field.value=saved?.draft||''
     $('completionHint').hidden=true
-    window.commandCompletion?.refresh()
+    window.recommendations?.refresh()
     if(saved){
       log.replaceChildren(...saved.nodes)
       log.scrollTop=saved.scroll
@@ -298,10 +304,10 @@ window.bioFlow = (() => {
   }
   function lock(value){
     busy=value
-    for(const k of ['go','flowMode','quickMode','attach','stepPs','clear','help','provider','sync','port','llm'])$(k).disabled=value||fileMode&&['flowMode','provider'].includes(k)
+    for(const k of ['go','flowMode','quickMode','attach','stepPs','clear','provider','sync','port','llm'])$(k).disabled=value||fileMode&&['flowMode','provider'].includes(k)
     if(!value||list.value)list.disabled=value
     $('go').hidden=value;$('abortFlow').hidden=!value
-    window.commandCompletion?.refresh()
+    window.recommendations?.refresh()
     $('log').setAttribute('aria-busy',String(value))
     for(const btn of document.querySelectorAll('.flowIntro button'))btn.disabled=value
   }
@@ -332,7 +338,7 @@ window.bioFlow = (() => {
       const context={...window.analysisDesk.context(),
         blastp:!!(inventory.tools?.BLASTP&&inventory.db),pdb_chains:window.bioBlast.pdbChains(),
         vmd_desktop:!!inventory.vmdDesktop,pymol_desktop:!!inventory.pymolDesktop,is_1crn:idx===0,
-        linked_pymol:window.bioDesktop.context(),
+        linked_pymol:window.links?.enabled('pymol')?window.bioDesktop.context():null,
         selected:chosen.size, frames:frameSlot===idx?frames.length:0,step_ps:step,
         native:Object.keys(names).filter(b=>inventory.tools?.[names[b]]&&(b!=='blast'||inventory.db)),
         files:[...source.values()].map(f=>({name:f.name,backend:f.backend,kind:f.kind,columns:f.header?.slice(0,30)}))
@@ -398,7 +404,8 @@ window.bioFlow = (() => {
   window.addEventListener('pagehide',()=>{
     if(job)fetch('/workflow',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json'},body:JSON.stringify({id:job,cancel:true})}).catch(()=>{})
   })
-  const api={filenames:()=>[...files.keys()],get enabled(){return enabled},send:start,include,examples}
+  const api={filenames:()=>[...files.keys()],latestSummary,
+    attachments:()=>[...files.values()].map(({kind,backend,header})=>({kind,backend,hasTemp:header?.includes('TEMP')})),get enabled(){return enabled},send:start,include,examples}
   window.bioFlow=api
   switchMode(!fileMode)
   return api

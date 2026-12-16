@@ -99,15 +99,25 @@ window.viewTools=(()=>{
  window.addEventListener('dragleave',e=>{if(!e.relatedTarget)drop.hidden=true})
  window.addEventListener('drop',e=>{e.preventDefault();drop.hidden=true;importFiles(e.dataTransfer.files)})
 })()
-// Keep the WebGL viewport in the free space above the curve.
+// Keep the model and the color controls accessible above a timeline or tool result.
 ;(()=>{
+ const rack=$('workspace'),view=$('view'),paints=$('paints')
+ function placePalette(){
+   const next=rack.hidden?$('sequence'):$('toolsHelp')
+   if(paints.nextElementSibling!==next)next.before(paints)
+ }
+ new MutationObserver(placePalette).observe(rack,{attributes:true,attributeFilter:['hidden']})
+ placePalette()
+ new ResizeObserver(()=>{
+   view.style.setProperty('--panel-height',rack.offsetHeight+'px')
+ }).observe(rack)
  let width=0,height=0
  new ResizeObserver(([entry])=>{
    const r=entry.contentRect
    if(!r.width||!r.height||r.width===width&&r.height===height)return
    width=r.width;height=r.height
    v.resize()
- }).observe($('view'))
+ }).observe(view)
 })()
 
 // Only resolved IDs and local port numbers cross into the desktop settings.

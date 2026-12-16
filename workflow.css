@@ -116,21 +116,28 @@ aside:has(#flowMode[aria-pressed=true]) #log{padding:13px 17px}
 #workspace #mapping{gap:12px}
 #workspace #mapping input::placeholder{color:transparent}
 #curveBox #mapped{overflow-wrap:anywhere}
-#workspace:not([hidden]):has(#curveBox:not([hidden]))~.label{display:none}
-section:has(#workspace:not([hidden]) #curveBox:not([hidden])) .float{bottom:auto;top:122px}
-section:has(#workspace:not([hidden]) #curveBox:not([hidden])) #view{bottom:calc(108px + min(400px,45%))}
+#workspace:not([hidden])~.label{display:none}
+section:has(#workspace:not([hidden])) .float{bottom:auto;top:122px}
+section:has(#workspace:not([hidden])) #view{bottom:calc(116px + var(--panel-height,0px))}
+#workspace #paints{position:static;background:none;border:0;box-shadow:none;margin:6px 0;padding:5px 0;border-radius:0}
+#workspace #paints:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;gap:5px 18px}
+#workspace #paints button{padding:4px 6px}
+#workspace #paints #swatches{margin:0;gap:6px}
+#workspace #paints input[type=color]{flex:none;min-width:0;padding:0}
+#workspace:has(#paints:not([hidden])) #toolsHelp{display:none}
 section:has(#workspace:not([hidden]) #curveBox:not([hidden])) #workspace{max-height:min(390px,45%)}
 #workspace:has(#curveBox:not([hidden])){padding:11px 14px}
 #workspace:has(#curveBox:not([hidden])) #receipt pre{max-height:40px;overflow:auto}
 @media(max-height:800px){
  section:has(#workspace:not([hidden]) #curveBox:not([hidden])) #workspace{max-height:49%}
- section:has(#workspace:not([hidden]) #curveBox:not([hidden])) #view{bottom:calc(108px + 49%)}
  #workspace:has(#curveBox:not([hidden])) canvas{height:92px}
  #workspace:has(#curveBox:not([hidden])) #timeline,#workspace:has(#curveBox:not([hidden])) #curveBox{margin-top:5px;padding-top:5px}
  #workspace:has(#curveBox:not([hidden])) button{padding:4px 6px}
 }
 @media(max-width:850px){
+ section:has(#workspace:not([hidden])){min-height:720px}
  section:has(#workspace:not([hidden]) #curveBox:not([hidden])){min-height:850px;height:100dvh}
+ section:has(#workspace:not([hidden])) .float{top:170px;right:12px}
 }
 
 #completionLabel{display:flex;align-items:center;gap:4px;font-size:12px;color:var(--dim);white-space:nowrap}
@@ -140,3 +147,127 @@ section:has(#workspace:not([hidden]) #curveBox:not([hidden])) #workspace{max-hei
 #completionHint span{color:#c9bee9;white-space:nowrap;margin-left:auto;font-size:11px}
 #completionHint:hover{background:#443b62}
 #completionKey:focus-visible{outline:2px solid #a89bff}
+
+/* Desktop launchers share the header. Keep the two windows visible on narrow displays. */
+#linkVmd{color:#a2f0dc;background:#1e3636;border-color:#4f9b8d;font-weight:600}
+#linkVmd:hover,#linkVmd.linked:hover{background:#2e514b}
+#linkVmd.linked{color:#a1f0dc;background:#1c3936;border-color:#467c72}
+#linkVmd:disabled{cursor:progress;opacity:.75}
+@media(max-width:1130px){
+ header #native{display:none}
+ header #tasks{margin-left:auto}
+ header{padding-inline:14px;gap:7px}
+ header button,header select{padding-inline:10px}
+}
+@media(max-width:960px){
+ header #native,header i{display:none}
+ header button,header select{padding-inline:7px}
+ header{gap:5px;padding-inline:10px}
+}
+@media(max-width:840px){
+ header{padding-block:9px;gap:6px;flex-wrap:wrap}
+ header #tasks{margin-left:auto}
+}
+@media(max-width:795px){
+ header{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));row-gap:8px}
+ header svg{display:none}
+ header b{display:block;font-size:15px}
+ header #software,header #save,header #open,header #tasks{margin-left:0}
+ header #software,header button,header #linkMol{font-size:12px;padding:8px 4px;min-width:0}
+ header #tasks{overflow:hidden;text-overflow:ellipsis}
+}
+@media(max-width:374px){
+ header{padding-inline:5px;gap:4px}
+ header #software,header button,header #linkMol{font-size:11px;padding-inline:1px}
+}
+#help{color:#c1c5dc;padding:6px 5px;font-size:12px}
+#help:hover,#help[aria-expanded=true]{background:#40385e;color:#fff}
+#commandPalette{width:min(520px,calc(100vw - 28px));max-height:calc(100dvh - 32px);color:#eff0ff;background:#191b29;border:1px solid #484c68;padding:0;border-radius:18px;box-shadow:0 25px 90px #0009;overflow:auto}
+#commandPalette::backdrop{background:#07081799;backdrop-filter:blur(4px)}
+.paletteTitle{padding:15px 20px 8px}
+.paletteTitle h2{font-size:17px;font-weight:600;margin:0}
+#commandClose{padding:2px 7px;font-size:21px;color:#c0c4d5}
+.commandSearch{display:flex;align-items:center;margin:0 20px;padding:0 12px;gap:9px;background:#10121e;border:1px solid #494d67;border-radius:11px;color:#aba6ce}
+.commandSearch:focus-within{border-color:#aa93ef}
+#commandQuery{flex:1;min-width:0;background:none;border:none;outline:none;font:inherit;color:#fff;padding:12px 0}
+#commandQuery::placeholder{color:#9399b2}
+.commandContext{font-size:12px;color:#b1b6cd;padding:14px 20px 8px}
+#commandSource{font-size:11px;color:#8be1cd;white-space:nowrap}
+#commandResults{padding:0 10px 5px;overflow:auto;height:clamp(102px,39dvh,325px);overscroll-behavior:contain}
+#commandResults p{padding:17px 10px;font-size:13px;color:#a7afc7}
+#commandResults button{width:100%;display:flex;align-items:center;min-height:44px;gap:12px;text-align:left;white-space:normal;color:#d9dcee;padding:8px 10px}
+#commandResults small{padding:4px 7px;background:#282a40;color:#bdb8de;font-size:11px;border-radius:6px;white-space:nowrap}
+#commandResults [aria-selected=true]{background:#383451;color:#fff}
+#commandResults [aria-selected=true] small{background:#574b81;color:#ede7ff}
+#commandResults button span:last-child{margin-left:auto;color:#c4b5fa;visibility:hidden}
+#commandResults [aria-selected=true] span:last-child{visibility:visible}
+.commandFooter{border-top:1px solid #ffffff17;padding:12px 18px 14px;font-size:12px;color:#b4b8cf}
+.commandFooter .row{flex-wrap:wrap}
+.commandFooter label{display:inline-flex;align-items:center;gap:3px;cursor:pointer}
+#suggestAuto{accent-color:#b59af9}
+#suggestOnce{padding:7px 11px;background:#373053;color:#d6cbff;font-size:12px}
+#suggestOnce:not(:disabled):hover{background:#4b4079}
+#suggestNote{font-size:11px;line-height:1.6;margin-top:8px;color:#a5abc6;overflow-wrap:anywhere}
+
+/* The same swatch and short label appear in both native panels. */
+#pickbar #projectMark,#badgeText{color:#101826;background:var(--project,#74e5cd);border:0;border-radius:8px;font-weight:650;white-space:nowrap;letter-spacing:.15px;padding:7px 10px;font-size:12px}
+#pickbar #projectMark:hover{filter:brightness(1.13)}
+#pickbar #projectMark.locating{box-shadow:0 0 0 4px #fff,0 0 26px var(--project)}
+#pickbar #sampleEntry{color:#d6ccff;background:#302d49;border-color:#534c75}
+#pickbar #sampleEntry:hover{background:#474263}
+#pickbar{right:10px}
+#connections,#sampleDesk{width:min(490px,calc(100vw - 22px));max-height:calc(100dvh - 28px);padding:0;border-radius:18px;border:1px solid #484c68;color:#e8eafb;background:#191b29;box-shadow:0 24px 100px #0009;overflow:auto;color-scheme:dark}
+#connections::backdrop,#sampleDesk::backdrop{background:#070817af;backdrop-filter:blur(4px)}
+#linkBody,.sampleBody{padding:8px 20px 18px;font-size:13px}
+#linkBody p,#sampleWarning,.linkHint,#linkDetail{color:#afb6d0;font-size:12px;line-height:1.65}
+#peers{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:13px}
+#peers>div{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;padding:12px 14px;background:#222736;border-radius:10px}
+#peers>button,#showSample,.sampleActions button,#samplePdb,#sampleGrid button{background:#38344e;color:#e1dafe;font-size:13px}
+#peers>button.connected,#sampleBoth{background:#90e6d2;color:#10252a;font-weight:600}
+#showSample{margin-top:16px;width:100%}
+#sampleDesk{width:min(620px,calc(100vw - 22px))}
+#sampleDesk .paletteTitle,#connections .paletteTitle{border-bottom:1px solid #ffffff12;padding-bottom:12px;margin-bottom:6px}
+#sampleClose,#closeConnections{color:#c0c5df;font-size:20px;line-height:1;padding:4px}
+#sampleDesk .sampleBody>.row{color:#b4bbd8;flex-wrap:wrap;font-size:12px}
+#sampleDesk .sampleBody strong{font-size:14px;color:#eef0ff}
+#samplePdb{background:none;color:#9ed9f4;padding:5px 0}
+.sampleActions{display:flex;gap:8px;margin:12px 0 10px;flex-wrap:wrap}
+.sampleActions button{padding:10px 12px;flex:auto}
+#sampleState,#sampleStatus{font-size:12px;color:#94e6d0;line-height:1.6}
+#sampleWarning{margin:3px 0 11px}
+#sampleGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-bottom:12px}
+#sampleGrid>div{padding:9px 12px 11px;background:#222535;border:1px solid #ffffff0f;border-radius:12px}
+#sampleGrid button{padding:6px 11px;color:#d9cbff;font-size:12px;border-radius:8px}
+#sampleGrid small{display:block;color:#b8bfd9;line-height:1.55;overflow-wrap:anywhere;margin-top:6px;font-size:12px}
+#sampleGrid .success{color:#93e3d0}
+#sampleGrid .problem{color:#ffacbd}
+#sampleGrid a,#sampleGrid button:not(.end){display:inline-block;color:#acc6fc;font-size:12px;margin-top:6px;background:none;padding:0}
+#sampleDesk button:not([disabled]):hover,#connections button:not([disabled]):hover{filter:brightness(1.18)}
+#commandResults{scrollbar-width:thin;scrollbar-color:#595977 transparent;color-scheme:dark}
+#commandResults button:hover{background:#302e48}
+@media(max-width:1040px){#pickbar>*{padding-inline:7px}#pickbar #projectMark{padding-inline:7px}}
+@media(max-width:540px){
+ #sampleGrid{grid-template-columns:minmax(0,1fr)}
+ .sampleBody{padding-inline:12px}
+ .sampleActions button{font-size:12px;padding:9px}
+ #pickbar{top:94px}
+ #pickbar #projectMark,#pickbar #sampleEntry{padding:6px 9px}
+ #view{top:160px}
+}
+#pickbar #syncViews{color:#d0d5e6}
+#pickbar #syncViews.syncing,#syncState{color:#92e7d2}
+#pickbar #syncViews.syncing{background:#203c37;border-color:#558e80}
+#peers{display:flex;flex-direction:column;gap:6px;margin:10px 0}
+#peers>div{min-height:52px;padding:8px 12px}
+#peers label{display:flex;align-items:center;gap:8px;cursor:pointer;min-height:32px}
+#peers label:has(input:disabled){opacity:.55;cursor:default}
+#peers input{accent-color:#80dac4;width:17px;height:17px;cursor:inherit;margin:0}
+#peers>div:has(input:checked){background:#233737;box-shadow:inset 0 0 0 1px #49776d}
+#peers button,#stopSync,#applySync{color:#d4c8ff;font-size:12px;background:#383453;padding:8px 11px}
+#peers button.connected{color:#91dfce;background:#254542}
+#syncHint{min-height:40px}
+.syncActions{display:flex;gap:10px;margin:12px 0}
+.syncActions button{flex:1}
+#applySync{color:#0d2025;background:#8ee6d0;font-weight:600}
+#linkBody #syncState{color:#94e6cf}
+#showSample{font-size:12px}

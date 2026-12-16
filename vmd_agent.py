@@ -1,5 +1,6 @@
 """Model interface and local file transport for the VMD/Tk desktop panel."""
 import json
+import os
 import threading
 import time
 import shared_project
@@ -44,13 +45,15 @@ def answer(data,complete,resolve):
 
 def watch(s,key):
     import http.client
+    import workbench
     root=s['path']
     def loop():
-        last=''
+        last=last_rank=last_link=''
         previous=None
         while s['proc'].poll() is None:
             time.sleep(.25)
             try:
+                workbench.tick(s['project'],key)
                 config=shared_project.settings(s['project'])
                 if config!=previous:
                     source={'cloud':'云端 API','rules':'本地规则','local':'本地模型'}.get(config.get('provider'),'网页未连接')
@@ -59,12 +62,25 @@ def watch(s,key):
                     tmp.write_text(config.get('shortcut',shared_project.DEFAULT_SHORTCUT)+'\n'+caption,encoding='utf8')
                     tmp.replace(root/'settings.txt')
                     previous=config
+                path=root/'locate.txt'
+                if path.is_file():
+                    seq,target=path.read_text().split()
+                    if seq!=last_link and seq.isascii() and seq.isdecimal():
+                        last_link=seq
+                        threading.Thread(target=_locate,args=(s,key,seq,target),daemon=True).start()
+                path=root/'rank.txt'
+                if path.is_file():
+                    seq,provider,model,port,options=path.read_text(encoding='utf8').split('\n',4)
+                    if seq!=last_rank and seq.isascii() and seq.isdecimal():
+                        last_rank=seq
+                        args=(s,key,seq,provider,model,port,options.split())
+                        threading.Thread(target=_rank,args=args,daemon=True).start()
                 path=root/'question.txt'
                 if not path.is_file():continue
                 seq,provider,model,port,q=path.read_text(encoding='utf8').split('\n',4)
                 if seq==last:continue
                 last=seq
-                host='127.0.0.1:18762'
+                host='127.0.0.1:'+os.environ.get('BIODESK_PORT','18762')
                 conn=http.client.HTTPConnection(host,timeout=180)
                 try:
                     body=dict(id=key,provider=provider,model=model,port=port,query=q.strip())
@@ -80,3 +96,45 @@ def watch(s,key):
             except (OSError,ValueError):
                 if not root.exists():return
     threading.Thread(target=loop,daemon=True).start()
+
+
+def _rank(s,key,seq,provider,model,port,ids):
+    """Handle an explicit suggestion request independently of the chat mailbox."""
+    import desktop_vmd
+    import http.client
+    host='127.0.0.1:'+os.environ.get('BIODESK_PORT','18762')
+    conn=http.client.HTTPConnection(host,timeout=28)
+    rank=[]
+    try:
+        current=desktop_vmd.control({'id':key})
+        playing=current['playing']
+        state=dict(surface='vmd',workspace='VMD',vmd=True,frames=current['total'],
+                   frame=0 if playing else current['frame'],playing=playing,
+                   recent=['play' if playing else 'frame'])
+        body=dict(project=s['project'],provider=provider,model=model,port=port,
+                  state=state,choices=ids)
+        conn.request('POST','/recommend',json.dumps(body).encode(),
+                     {'Content-Type':'application/json','Origin':'http://'+host})
+        result=json.loads(conn.getresponse().read())
+        rank=[i for i in result.get('rank',[]) if i in ids and i.isascii() and i.isalpha()]
+    except Exception:
+        pass
+    finally:
+        conn.close()
+    try:
+        tmp=s['path']/'ranked.tmp'
+        tmp.write_text(seq+'\n'+' '.join(rank)+'\n',encoding='ascii')
+        tmp.replace(s['path']/'ranked.txt')
+    except OSError:
+        pass  # The window was closed while the model was responding.
+
+
+def _locate(s,key,seq,target):
+    import workbench
+    data=dict(project=s['project'],source='vmd',target=target,id=key,op='locate')
+    reply=workbench.handle(data)
+    try:
+        tmp=s['path']/'located.tmp'
+        tmp.write_text(seq+'\n'+(reply.get('text') or reply.get('error','定位失败。')),encoding='utf-8')
+        tmp.replace(s['path']/'located.txt')
+    except OSError:pass

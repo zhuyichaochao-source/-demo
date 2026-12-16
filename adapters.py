@@ -73,11 +73,34 @@ def invoke(d):
             else:out=run([exe,'-dispdev','text','-eofexit','input.pdb'],'puts "VMD: [molinfo top get numatoms] atoms"\nquit\n')
             out=next((line for line in out.splitlines() if line.startswith('VMD:')),out[:250])
         elif n=='NAMD':
-            Path(folder,'ready.namd').write_text('puts "BioDesk ready"\nexit\n')
+            check_pdb=any(l.startswith(('ATOM  ','HETATM')) for l in pdb.splitlines())
+            script='''set f [open input.pdb r]
+set natom 0
+set residues [dict create]
+while {[gets $f line]>=0} {
+  if {[regexp {^(ATOM  |HETATM)} $line]} {
+    incr natom
+    dict set residues [string range $line 21 26] 1
+  }
+}
+close $f
+puts "BD_ATOMS $natom BD_RESIDUES [dict size $residues]"
+''' if check_pdb else ''
+            Path(folder,'ready.namd').write_text(script+'puts "BioDesk ready"\nexit\n')
             out=run([exe,'+p1','ready.namd'])
             if 'BioDesk ready' not in out: raise ValueError()
-            out=next(l for l in out.splitlines() if l.startswith('Info: NAMD ')).replace('Info: ','')+' · 引擎启动成功'
-        elif n=='CHARMM':out=run([exe],'* BioDesk version\n*\nstop\n')
+            version=next(l for l in out.splitlines() if l.startswith('Info: NAMD ')).replace('Info: ','')
+            if check_pdb:
+                values=next(l for l in out.splitlines() if l.startswith('BD_ATOMS ')).split()
+                return dict(text=f'{version} · Tcl 读取 PDB · {int(values[1])} 个原子，{int(values[3])} 个残基。未运行模拟。')
+            out=version+' · 引擎启动成功'
+        elif n=='CHARMM':
+            if any(l.startswith('ATOM  ') for l in pdb.splitlines()):
+                out=run([exe],'* BioDesk PDB\n*\nread sequence pdb name input.pdb\necho BD_RESIDUES ?sqnres\nstop\n')
+                counts=[int(l.split()[1]) for l in out.splitlines() if l.strip().startswith('BD_RESIDUES ')]
+                if not counts or 'NORMAL TERMINATION' not in out:return {'error':'CHARMM 未能读取当前 PDB 序列。'}
+                return dict(text=f'CHARMM · 从 PDB 读取 {counts[-1]} 个残基。未运行模拟。')
+            out=run([exe],'* BioDesk version\n*\nstop\n')
         else:raise ValueError()
         if n=='CHARMM':out=next(l.strip() for l in out.splitlines() if '(CHARMM)' in l)
         return {'text':out[:1400]}

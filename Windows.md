@@ -8,6 +8,8 @@
 - **云端模型**　启动前在当前终端配置 BIODESK_API_KEY 和 BIODESK_BASE_URL，再从同一终端运行 Start-Windows.cmd。推荐使用 HTTPS，仓库没有预设网关。压缩包不含密钥。切换到云端后会访问配置的模型列表。
 - **外部程序**　浏览器功能与原生软件分开安装。按需在启动脚本使用的 Python 环境中提供 pymol2、openmm。将 obabel.exe、gmx.exe、vmd.exe、blastdbcmd.exe、blastp.exe、namd3.exe、charmm.exe 所在目录加入 PATH，需各程序有兼容的 Windows 版本。只安装在 WSL 内的程序不在此检测范围。BLAST+ 数据库可放入 db 子目录，或用 BIODESK_PDBAA 指向数据库绝对路径前缀（如 D:\Data\pdbaa，不加 .pin）。工作区中的「刷新检测」可查看状态。
 
-桌面窗口可分别使用。通过 BIODESK_PYMOL_PYTHON 指定已安装 PyMOL、Qt 和 NumPy 的 python.exe，或使用工作台所在的 Python 环境。载入单帧 PDB 后点网页顶部的「打开 PyMOL」，即可单独启动 PyMOL。无需模型或轨迹。VMD 可用 BIODESK_VMD 指定 vmd.exe，独立 Agent 面板依赖 Tk。两个面板默认跟随网页模型，有推荐时按空格补全、回车发送，Shift + 空格输入普通空格。可在网页输入框下切换补全键。
+桌面窗口默认独立。点击顶部「打开 PyMOL」或「打开 VMD」，也可以在「示例中心」一键打开三个窗口。同色项目编号仅表示属于同一个项目，定位窗口不会同步画面。点「视图同步 · 关」，勾选两个或三个已打开的视图，点「开始同步」。要退出联动，点「停止同步」。Ctrl+K 可搜索指令，回车只填入输入框。
+
+通过 BIODESK_PYMOL_PYTHON 指定已安装 PyMOL、Qt 和 NumPy 的 python.exe，或使用工作台所在的 Python 环境。载入单帧 PDB 后点网页顶部的「打开 PyMOL」，即可单独启动 PyMOL。无需模型或轨迹。VMD 可用 BIODESK_VMD 指定 vmd.exe，独立 Agent 面板依赖 Tk。两个面板默认跟随网页模型，有推荐时按空格补全、回车发送，Shift + 空格输入普通空格。可在网页输入框下切换补全键。
 
 此包不含 Mac 环境、第三方引擎、pdbaa 或注册信息。Windows 启动脚本和原生工具尚未在 Windows 实机上测试。

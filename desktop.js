@@ -3,6 +3,7 @@ window.bioDesktop=(()=>{
  const launch=$('linkMol'),status=$('desktopStatus')
  const openTitle=launch.title
  let slot=null,coordinateFrame=null,session='',owner=null,lastWeb=null,lastRemote=null,meta=null,syncing=null,opening=false,monitor=null
+ const shared=()=>!!window.links?.enabled('pymol')
  const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b)
 
  const send=async body=>{
@@ -35,6 +36,7 @@ window.bioDesktop=(()=>{
  }
  const serial=i=>atoms[i].serial
  function capture(){
+   if(!shared())return {settings:webSettings()}
    const paint={}
    if(tint&&colors[tint]){
      for(const a of atoms)(paint[dyes.get(a.index)||colors[tint]]??=[]).push(a.serial)
@@ -44,36 +46,40 @@ window.bioDesktop=(()=>{
  function apply(data,before){
    const now=capture(),pending={}
    const changed=key=>{
+     if(!shared()||!before.selected)return false
      if(!equal(before[key],now[key])){pending[key]=before[key];return false}
      return lastRemote&&!equal(data[key],lastRemote[key])
    }
    const byID=new Map(atoms.map(a=>[a.serial,a.index]))
-   let redraw=false
+   let redraw=false,activity=''
    if(changed('selected')){
      chosen=new Set(data.selected.filter(id=>byID.has(id)).map(id=>byID.get(id)))
      lastHit=null;redraw=true
+     if(!equal(data.selected,before.selected))activity=chosen.size?'select':'deselect'
    }
    if(changed('paint')&&!equal(data.paint,before.paint)){
      tint='';dyes.clear();historyColors.length=0
      for(const [color,ids] of Object.entries(data.paint))for(const id of ids)if(byID.has(id))dyes.set(byID.get(id),color)
-     redraw=true
+     redraw=true;activity||='paint'
    }
-   if(changed('mode')&&Number.isInteger(data.mode)){mode=data.mode;redraw=true}
+   if(changed('mode')&&Number.isInteger(data.mode)){if(data.mode!==mode)activity||='style';mode=data.mode;redraw=true}
    if(redraw)paint()
    if(changed('camera')&&!spin&&!equal(before.camera,data.camera))cameraFrom(data.camera)
    if(!equal(before.settings,now.settings))pending.settings=before.settings
    meta=data.summary
-   if(data.activity&&data.activity!==lastRemote?.activity)msg('PyMOL 插件 · '+data.activity)
-   $('desktopText').textContent='PyMOL 已连接 · '+meta.atoms+' 个原子 · 选中 '+meta.selected+' · '+meta.style
+   if(activity)window.recommendations?.record(activity)
+   if(shared()&&data.activity&&data.activity!==lastRemote?.activity)msg('PyMOL 插件 · '+data.activity)
+   $('desktopText').textContent=(shared()?'PyMOL 同步中':'PyMOL 已连接')+' · '+meta.atoms+' 个原子 · 选中 '+meta.selected+' · '+meta.style
    $('desktopText').title='对象 '+meta.objects.join('、')+' · 选区 '+(meta.selections.join('、')||'无')+' · 状态 '+meta.state
-   lastRemote=data;lastWeb={...capture(),...pending}
+   lastRemote=data;lastWeb=shared()&&!before.selected?{settings:before.settings}:{...capture(),...pending}
  }
  function detach(tell=true){
    const id=session
    clearInterval(monitor);session='';lastWeb=null;lastRemote=null;meta=null;owner=null
    status.hidden=true;launch.classList.remove('linked');launch.textContent='打开 PyMOL';launch.title=openTitle
-   window.commandCompletion?.refresh()
-   if(tell&&id)send({op:'detach',id}).catch(()=>{})
+   window.recommendations?.refresh()
+   window.links?.refresh()
+   if(tell&&id)send({op:'detach',id,...window.links?.stamp()}).catch(()=>{})
  }
  async function poll(raise=false){
    if(!session)return
@@ -90,14 +96,14 @@ window.bioDesktop=(()=>{
  async function sync(raise){
    const id=session
    try{
-     const snap=capture(),patch={}
+     const snap=capture(),patch={},revision=window.links?.revision()
      for(const key of Object.keys(snap))if(!equal(snap[key],lastWeb[key]))patch[key]=snap[key]
-     if(coordinateFrame!==frameNo&&idx===frameSlot){
+     if(shared()&&coordinateFrame!==frameNo&&idx===frameSlot){
        patch.coords=atoms.map(a=>[a.serial,a.x,a.y,a.z]);coordinateFrame=frameNo
      }
      if(raise)patch.raise=true
-     const data=await send({op:'sync',id,patch})
-     if(id===session)apply(data,snap)
+     const data=await send({op:'sync',id,patch,...window.links?.stamp()})
+     if(id===session&&revision===window.links?.revision())apply(data,snap)
    }catch(err){
      if(id===session){detach();msg(err.message||'与 PyMOL 的连接中断。')}
    }
@@ -112,22 +118,38 @@ window.bioDesktop=(()=>{
      }
      if(formats[idx]&&formats[idx]!=='pdb')throw Error('请先导入 PDB 结构。')
      launch.textContent='启动中…'
-     const target=idx,initialFrame=frameNo
-     const snap=capture()
-     const data=await send({op:'open',project:projectID,pdb:samples[idx],patch:snap})
-     if(idx!==target){send({op:'detach',id:data.id}).catch(()=>{});throw Error('结构已切换，请重新打开 PyMOL。')}
-     owner=current;slot=idx;coordinateFrame=initialFrame;session=data.id;apply(data,snap)
-     status.hidden=false;launch.classList.add('linked')
-     launch.title='将已连接的 PyMOL 窗口带到前台'
-     window.commandCompletion?.refresh()
-     monitor=setInterval(()=>poll(),500)
+     const target=projectID,initialFrame=frameNo
+     const snap={settings:webSettings()}
+     const data=await send({op:'open',project:projectID,pdb:samples[idx],patch:snap,...window.links?.launch(true)})
+     if(projectID!==target){send({op:'detach',id:data.id,...window.links?.stamp()}).catch(()=>{});throw Error('结构已切换，请重新打开 PyMOL。')}
+     start(data,initialFrame,snap,false)
      const text='PyMOL 桌面和 Agent 面板已打开，已连接 '+meta.atoms+' 个原子。'
      if(!fromAgent)msg(text)
      return {ok:true,result:meta,text}
    }finally{launch.textContent=session?'显示 PyMOL':'打开 PyMOL';opening=false;launch.disabled=false}
  }
+ function start(data,initialFrame,snap,joining){
+     owner=current;slot=idx;coordinateFrame=initialFrame;session=data.id
+     if(joining&&shared())lastRemote={}
+     apply(data,snap)
+     status.hidden=false;launch.classList.add('linked')
+     launch.title='将已连接的 PyMOL 窗口带到前台'
+     window.recommendations?.record('openMol')
+     monitor=setInterval(()=>poll(),500)
+     launch.textContent='显示 PyMOL';window.links?.refresh()
+ }
+ async function join(id){
+   if(!id||session||opening)return
+   const group=projectID
+   opening=true
+   try{
+     const snap=capture()
+     const data=await send({op:'sync',id,patch:{}})
+     if(group===projectID&&!session)start(data,frameNo,snap,true)
+   }finally{opening=false}
+ }
  function loaded(){
-   if(owner&&owner!==current&&slot===idx&&idx===frameSlot){
+   if(owner&&owner!==current&&slot===idx){
      owner=current
      return
    }
@@ -137,5 +159,10 @@ window.bioDesktop=(()=>{
    return open().catch(e=>msg(e.message||'PyMOL 启动失败。'))
  }
  $('unlink').onclick=()=>detach()
- return {open,loaded,context:()=>meta}
+ function syncChanged(){
+   if(!session)return
+   coordinateFrame=null;lastWeb={};lastRemote=null
+   if(!syncing)poll()
+ }
+ return {open,loaded,join,detach,syncChanged,context:()=>meta}
 })()

@@ -72,11 +72,12 @@ window.bioBlast=(()=>{
    try{
      const data=await (await post('tool',{tool:'BLASTP',target,chain,pdb:target==='current'?samples[idx]:undefined})).json()
      if(data.error)throw Error(data.error)
-     latest=data;$('blastLast').hidden=false;show(data)
+     remember(data);show(data)
      return data
    }finally{running=false;runBtn.textContent='运行 BLASTP';refresh()}
  }
  runBtn.onclick=async()=>{try{msg((await search(...select.value.split(':'))).text)}catch(e){msg(e.message)}}
  $('blastLast').onclick=()=>{if(latest)show(latest)}
- return {search,pdbChains,refresh,show,latest:()=>latest}
+ function remember(data){latest=data;window.recommendations?.record('result');$('blastLast').hidden=false}
+ return {search,pdbChains,refresh,show,remember,latest:()=>latest}
 })()

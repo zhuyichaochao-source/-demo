@@ -116,3 +116,14 @@ def web(data):
     configure(key,data.get('settings'))
     publish(key,'web',item)
     return {'ok':True}
+
+
+MARK_COLORS=('#74e5cd','#ffad80','#9ac5ff','#dfb6ff','#f5d976','#f9aaca','#b4e88c','#91d9fa')
+
+
+def badge(key,name='PDB'):
+    """A short, non-secret display label. Never use it to address a session."""
+    prefix=key.replace('-','')[:6].upper() if valid(key) else ''
+    if len(prefix)!=6:return ('BioDesk','#74e5cd')
+    label=name if name in ('1CRN','双链','PDB','轨迹') else 'PDB'
+    return (f'◆ {label} · {prefix}',MARK_COLORS[int(prefix[0],16)%len(MARK_COLORS)])

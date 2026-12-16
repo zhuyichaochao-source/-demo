@@ -1,4 +1,4 @@
-// Recommendations are local. Accepting one only edits the draft.
+// Completion and prefix matching run locally. A model can reorder the candidates.
 window.commandCompletion=(()=>{
  const pick=$('completionKey'),hint=$('completionHint')
  // Earlier releases also saved Tab when testing the old default. Migrate it once.
@@ -7,39 +7,16 @@ window.commandCompletion=(()=>{
  pick.value=[...pick.options].some(o=>o.value===choice)?choice:'Space'
  let composing=false,dismissed=false,shown=''
  const normalize=s=>s.normalize('NFKC').toLowerCase().replace(/\s/g,'')
- function commands(){
-   const items=[]
-   const online=location.protocol!=='file:',agent=window.bioFlow?.enabled
-   const pdb=!formats[idx]||formats[idx]==='pdb'
-   const trajectory=idx===frameSlot&&frames.length>1
-   if(chosen.size){
-     items.push('把选中的原子染成蓝色','聚焦选区','清除选择')
-     if(chosen.size===2&&agent)items.push('测量选中原子的距离')
-   }
-   if(online){
-     if(trajectory){
-       if(agent)items.push('当前第几帧')
-       items.push('播放轨迹','暂停轨迹','打开 VMD')
-       if(agent)items.push('跳到第 '+Math.min(4,frames.length)+' 帧')
-       if(!$('curveBox').hidden&&agent)items.push('定位曲线峰值')
-     }
-     if(pdb&&!window.bioDesktop.context())items.push('打开 PyMOL')
-     if(agent)items.push('读取当前结构和选区信息','查看共享数据','用 BLASTP 查找 1CRN A 链的相似序列')
-     if(pdb&&window.bioDesktop.context())items.push('打开 PyMOL')
-   }
-   items.push('切换到球棍模型','切换到丝带','把结构染成紫色','开始旋转','停止旋转','重置视角','默认配色')
-   return items
- }
  function recommend(){
-   if(document.activeElement!==field||pick.value==='off'||composing||dismissed||field.disabled||$('go').disabled)return ''
+   if((document.activeElement!==field&&field.value)||pick.value==='off'||composing||dismissed||field.disabled||$('go').disabled)return ''
    const text=field.value
    if(field.selectionEnd!==text.length||field.selectionStart!==field.selectionEnd||/[\r\n]|\s$/.test(text))return ''
-   const q=normalize(text),items=commands()
+   const q=normalize(text),items=window.recommendations.snapshot().options.map(o=>o.text)
    if(!q)return items[0]
    const match=items.find(s=>normalize(s).startsWith(q)&&normalize(s)!==q)
    if(match)return match
-   if(/^py(?:m(?:o(?:l)?)?)?$/.test(q)&&items.includes('打开 PyMOL'))return '打开 PyMOL'
-   if(/^(?:vm|vmd)$/.test(q)&&items.includes('打开 VMD'))return '打开 VMD'
+   if(/^(?:打开)?py(?:m(?:o(?:l)?)?)?$/.test(q))return items.find(s=>/^(打开|显示) PyMOL$/.test(s)&&normalize(s)!==q)||''
+   if(/^(?:打开)?vm(?:d)?$/.test(q))return items.find(s=>/^(打开|显示) VMD$/.test(s)&&normalize(s)!==q)||''
    return ''
  }
  const keyLabel=()=>pick.selectedOptions[0].text
@@ -55,6 +32,7 @@ window.commandCompletion=(()=>{
  }
  function accept(){
    if(!shown||hint.hidden||shown!==recommend())return false
+   field.focus?.({preventScroll:true})
    field.setRangeText(shown,0,field.value.length,'end')
    field.dispatchEvent(new Event('input',{bubbles:true}))
    return true

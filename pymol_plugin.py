@@ -15,20 +15,22 @@ OBJ = 'BioDesk'
 STYLES = ('cartoon', 'sticks', 'spheres', 'lines')
 LABELS = ('丝带', '球棍', '空间填充', '线框')
 COLORS = dict(zip('蓝紫绿粉红黄橙青白', '#559eff #ae8cff #4adba3 #ff8cbc #fc586f #ffc95f #ff9544 #59e3db #eeeeff'.split()))
-COMPLETIONS = ('读取当前结构和选区信息','把选中的原子染成蓝色','聚焦选区','切换到球棍模型',
-               '测量选中原子的距离','查看共享数据','显示全部','清除选择','默认配色','重置视角')
+COMPLETIONS = dict(scene='读取当前结构和选区信息',dye='把选中的原子染成蓝色',focus='聚焦选区',
+                   sticks='切换到球棍模型',cartoon='切换到丝带',lines='切换到线框',
+                   measure='测量选中原子的距离',shared='查看共享数据',show='显示全部',
+                   clear='清除选择',colors='默认配色',reset='重置视角',rotate='开始旋转',stop='停止旋转')
 KEYS = {'Space':(Q.Qt.Key_Space,Q.Qt.NoModifier,'空格'),
         'Tab':(Q.Qt.Key_Tab,Q.Qt.NoModifier,'Tab'),
         'ArrowRight':(Q.Qt.Key_Right,Q.Qt.NoModifier,'→'),
         'CtrlSpace':(Q.Qt.Key_Space,Q.Qt.ControlModifier,'Ctrl+Space')}
 
 
-def post(data):
-    host='127.0.0.1:18762'
-    conn=http.client.HTTPConnection(host,timeout=15)
+def post(data,path='/ai/pymol'):
+    host='127.0.0.1:'+os.environ.get('BIODESK_PORT','18762')
+    conn=http.client.HTTPConnection(host,timeout=32 if path in ('/recommend','/links') else 15)
     data=dict(data,project=os.getenv('BIODESK_PROJECT') if ROOT.exists() and not (ROOT/'detached').exists() else None)
     try:
-        conn.request('POST','/ai/pymol',json.dumps(data).encode(),
+        conn.request('POST',path,json.dumps(data).encode(),
                      {'Content-Type':'application/json','Origin':'http://'+host})
         return json.loads(conn.getresponse().read())
     finally:
@@ -49,6 +51,8 @@ def hex_color(index):
 class Dock(W.QDockWidget):
     message=Q.Signal(str)
     finished=Q.Signal()
+    ranked=Q.Signal(object)
+    located=Q.Signal(str)
 
     def __init__(self, window):
         super().__init__('BioDesk · 科研 Agent',window)
@@ -58,11 +62,30 @@ class Dock(W.QDockWidget):
         self.linked=True
         self.setMinimumWidth(285)
         self.setMaximumWidth(410)
-        window.setWindowTitle('PyMOL · BioDesk Agent')
+        label=os.environ.get('BIODESK_LABEL','BioDesk')
+        tint=os.environ.get('BIODESK_COLOR','#74e5cd')
+        window.setWindowTitle('PyMOL · '+label+' · BioDesk Agent')
+        self.setWindowTitle('BioDesk · '+label)
+        self.mark=W.QLabel(label)
+        self.mark.setTextFormat(Q.Qt.PlainText)
+        self.mark.setStyleSheet('QLabel{background:'+tint+';color:#111726;border-radius:6px;padding:6px;font-weight:600;}')
+        self.web=W.QPushButton('定位网页')
+        self.peer=W.QPushButton('打开 VMD')
+        self.web.clicked.connect(lambda:self.locate('web'))
+        self.peer.clicked.connect(lambda:self.locate('vmd'))
+        self.located.connect(self.after_locate)
+        self.locating=False
         area=W.QApplication.primaryScreen().availableGeometry()
         window.resize(min(1240,area.width()-50),min(820,area.height()-55))
         body=W.QWidget()
         layout=W.QVBoxLayout(body)
+        links=W.QHBoxLayout()
+        links.setSpacing(4)
+        for control in (self.mark,self.web,self.peer):links.addWidget(control)
+        layout.addLayout(links)
+        self.sync_group=W.QPushButton('独立视图 · 设置同步')
+        self.sync_group.clicked.connect(lambda:self.locate('settings'))
+        layout.addWidget(self.sync_group)
         self.status=W.QLabel('正在连接…')
         self.status.setWordWrap(True)
         self.history=W.QPlainTextEdit()
@@ -75,6 +98,10 @@ class Dock(W.QDockWidget):
         self.shortcut='Space'
         self.preedit=False
         self.dismissed=False
+        self.activity={}
+        self.order=[]
+        self.request_number=0
+        self.follow_model=None
         self.suggestion=W.QLabel()
         self.suggestion.setWordWrap(True)
         self.suggestion.setTextFormat(Q.Qt.PlainText)
@@ -83,7 +110,6 @@ class Dock(W.QDockWidget):
         self.input.cursorPositionChanged.connect(self.suggest)
         self.input.selectionChanged.connect(self.suggest)
         self.input.installEventFilter(self)
-        self.suggest()
         self.provider=W.QComboBox()
         self.provider.setAccessibleName('模型来源')
         for text,value in [('跟随网页','follow'),('本地规则','rules'),('本地模型','local'),('云端 API','cloud')]:
@@ -92,16 +118,22 @@ class Dock(W.QDockWidget):
         self.model.setPlaceholderText('模型 ID（留空自动选择）')
         self.port=W.QLineEdit('11434')
         self.port.setPlaceholderText('本机端口')
+        self.recommend=W.QPushButton('用模型推荐')
+        self.recommend.setToolTip('根据当前选区数量和显示状态排序。云端调用可能计费，草稿不会发送。')
+        self.recommend.clicked.connect(self.request_order)
+        self.ranked.connect(self.apply_order)
         self.provider.currentIndexChanged.connect(self.options)
+        self.model.textChanged.connect(self.options)
+        self.port.textChanged.connect(self.options)
         self.button=W.QPushButton('发送给 Agent')
         self.button.setStyleSheet('QPushButton{background:#6855b6;color:white;border-radius:6px;padding:7px} QPushButton:disabled{background:#9290a5}')
         self.button.clicked.connect(self.send)
         self.input.returnPressed.connect(self.send)
         self.message.connect(self.history.appendPlainText)
         self.finished.connect(self.ready)
-        self.hint=W.QLabel('仅同步 BioDesk 对象 · 云端可见问题、桌面摘要和操作结果')
+        self.hint=W.QLabel('默认独立显示 · 云端可见问题、桌面摘要和操作结果')
         self.hint.setWordWrap(True)
-        for w in (self.status,self.history,self.provider,self.model,self.port,self.suggestion,self.input,self.button,self.hint):
+        for w in (self.status,self.history,self.provider,self.model,self.port,self.suggestion,self.input,self.button,self.recommend,self.hint):
             layout.addWidget(w)
         self.setWidget(body)
         window.addDockWidget(Q.Qt.RightDockWidgetArea,self)
@@ -124,16 +156,87 @@ class Dock(W.QDockWidget):
         window.raise_()
         window.activateWindow()
 
+    def locate(self,target):
+        if not self.linked or self.locating:return
+        self.locating=True
+        self.web.setEnabled(False);self.peer.setEnabled(False)
+        def request():
+            try:
+                response=post(dict(op='locate',source='pymol',target=target,id=os.environ['BIODESK_WINDOW']),'/links')
+                text=response.get('text') or response.get('error','未找到窗口。')
+            except Exception:
+                text='请确认本机 BioDesk 服务仍在运行。'
+            self.located.emit(text)
+        threading.Thread(target=request,daemon=True).start()
+
+    def after_locate(self,text):
+        self.locating=False
+        self.web.setEnabled(self.linked);self.peer.setEnabled(self.linked)
+        self.message.emit(text)
+
     def options(self,*_):
         self.model.setVisible(self.provider.currentData() in ('cloud','local'))
         self.port.setVisible(self.provider.currentData()=='local')
+        self.reset_order()
+
+    def reset_order(self):
+        self.order=[]
+        self.request_number+=1
+        self.recommend.setText('用模型推荐')
+        source=self.provider.currentData()
+        ready=source in ('cloud','local') or (source=='follow' and self.follow_model)
+        self.recommend.setEnabled(bool(ready and self.shortcut in KEYS and self.activity))
+        self.suggest()
+
+    def choices(self):
+        ctx=self.activity
+        selected=ctx.get('selected',0)
+        ids=[]
+        if selected==2:ids.append('measure')
+        if selected:ids.extend(['dye','focus','clear'])
+        if ctx.get('rotating'):ids.append('stop')
+        if ctx.get('painted'):ids.append('colors')
+        ids.extend(['scene','shared'])
+        for label,option in [('球棍','sticks'),('丝带','cartoon'),('线框','lines')]:
+            if ctx.get('mode')!=label:ids.append(option)
+        if not ctx.get('rotating'):ids.append('rotate')
+        return ids+['show','reset']
+
+    def request_order(self):
+        if not self.recommend.isEnabled():return
+        self.request_number+=1
+        token=self.request_number
+        data=dict(provider=self.provider.currentData(),model=self.model.text().strip(),port=self.port.text(),
+                  state=dict(self.activity,surface='pymol',workspace='PyMOL',pymol=True),choices=self.choices())
+        self.recommend.setEnabled(False)
+        self.recommend.setText('推荐中…')
+        def task():
+            try:rank=post(data,'/recommend').get('rank',[])
+            except Exception:rank=[]
+            self.ranked.emit((token,rank))
+        threading.Thread(target=task,daemon=True).start()
+
+    def apply_order(self,reply):
+        token,rank=reply
+        if token!=self.request_number:return
+        allowed=self.choices()
+        self.order=[key for key in rank if key in allowed]
+        self.recommend.setEnabled(True)
+        self.recommend.setText('模型已排序 · 再次推荐' if self.order else '即时推荐 · 重试模型')
+        self.dismissed=False
+        self.suggest()
+        self.input.setFocus()
 
     def completion(self):
         if self.shortcut not in KEYS or self.preedit or self.dismissed or not self.input.isEnabled():return ''
         text=self.input.text()
         if self.input.hasSelectedText() or self.input.cursorPosition()!=len(text) or text[-1:].isspace():return ''
         q=''.join(text.lower().split())
-        return next((t for t in COMPLETIONS if t.lower().startswith(q) and t.lower()!=q),'')
+        for key in self.order+self.choices():
+            title=COMPLETIONS[key]
+            target=''.join(title.lower().split())
+            if target.startswith(q) and target!=q:return title
+        return ''
 
     def draft_changed(self,*_):
         self.dismissed=False
@@ -196,10 +299,11 @@ class Dock(W.QDockWidget):
             source={'cloud':'云端','local':'本地','rules':'本地规则'}[s['provider']]
             self.provider.setItemText(0,('跟随网页 · '+source+' '+s['model']).strip())
             self.shortcut=s.get('shortcut','Space')
-            self.suggest()
+            self.follow_model=s['provider'] in ('local','cloud') and s['model']
+            self.reset_order()
         if patch.get('raise'):
             self.show()
-            gui.window.showNormal()
+            if gui.window.isMinimized():gui.window.showNormal()
             gui.window.raise_()
             gui.window.activateWindow()
         if 'coords' in patch:
@@ -267,7 +371,15 @@ class Dock(W.QDockWidget):
         try:
             if not ROOT.exists() or (ROOT/'detached').exists():
                 self.linked=False
+                self.peer.setEnabled(False);self.web.setEnabled(False);self.sync_group.setEnabled(False)
+                self.mark.setStyleSheet('QLabel{color:#888;padding:6px;}')
             if self.linked:
+                try:
+                    _,active=(ROOT/'peers.txt').read_text().split()
+                    status=(ROOT/'sync.txt').read_text(encoding='utf8').strip()
+                    self.sync_group.setText(status+' · 设置同步')
+                    self.peer.setText('定位 VMD' if active=='1' else '打开 VMD')
+                except (OSError,ValueError):pass
                 req=json.loads((ROOT/'in.json').read_text(encoding='utf8'))
                 if req['seq']>self.seq:
                     self.seq=req['seq']
@@ -275,7 +387,12 @@ class Dock(W.QDockWidget):
             if self.spin:cmd.turn('y',2)
             snap=self.snapshot()
             info=snap['summary']
-            self.status.setText(('已连接 BioDesk' if self.linked else '已断开同步')+' · BioDesk\n'
+            activity=dict(selected=info['selected'],painted=sum(map(len,snap['paint'].values())),
+                          mode=info['style'],rotating=self.spin)
+            if activity!=self.activity:
+                self.activity=activity
+                self.reset_order()
+            self.status.setText(('已连接 BioDesk' if self.linked else '已断开连接')+'\n'
                                 +f"{info['atoms']} 个原子 · 选中 {info['selected']} · {info['style']}")
             event=dict(seq=self.seq,**snap,activity=self.last_note)
             if self.linked and event!=self.last:

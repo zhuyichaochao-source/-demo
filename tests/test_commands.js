@@ -12,7 +12,7 @@ function composer(storage={}){
   const hint={dataset:{},replaceChildren(){this.children=[]},append(...items){this.children=items}}
   const options=[...html.matchAll(/<option value="([^"]+)">([^<]+)<\/option>/g)].map(([,value,text])=>({value,text}))
   const pick={options,get selectedOptions(){return [options.find(o=>o.value===this.value)]}}
-  const controls={completionKey:pick,completionHint:hint,curveBox:{hidden:true},go:{disabled:false}}
+  const controls={commandPalette:{open:false},completionKey:pick,completionHint:hint,curveBox:{hidden:true},go:{disabled:false}}
   const write=(text,start=text.length,end=start)=>{
     Object.assign(field,{value:text,selectionStart:start,selectionEnd:end})
   }
@@ -22,13 +22,19 @@ function composer(storage={}){
   const press=(key=' ',props={})=>fire('keydown',{key,...props})
   const type=(...args)=>{write(...args);fire('input')}
   const context={
-    field,Event,document:{activeElement:field,createElement:()=>({})},$:id=>controls[id],
+    field,Event,document:{addEventListener(){},activeElement:field,createElement:()=>({})},$:id=>controls[id],
     saved:key=>storage[key]||'',save:(key,value)=>{storage[key]=value},
     location:{protocol:'http:'},formats:{},idx:0,frameSlot:undefined,frames:[],chosen:new Set(),
-    window:{bioFlow:{enabled:true},bioDesktop:{context:()=>null}},
+    inventory:{tools:{}},labels:['丝带','球棍','空间填充','线框'],mode:0,software:{value:'PyMOL'},
+    provider:{value:'rules'},webSettings:()=>({provider:context.provider.value,model:'test',port:'11434'}),
+    frameNo:0,timer:null,spin:false,dyes:new Map(),historyColors:[],hiddenAtoms:new Set(),tint:'',
+    residues:{size:46},atoms:{length:327},setTimeout,clearTimeout,
+    window:{bioFlow:{enabled:true,attachments:()=>[]},bioDesktop:{context:()=>null},bioBlast:{latest:()=>null},
+      analysisDesk:{context:()=>({}),hasVMD:()=>false}},
   }
+  vm.runInNewContext(script('recommendations.js'),context)
   vm.runInNewContext(script('completion.js'),context)
-  return {field,hint,pick,press,fire,type,context}
+  return {field,hint,pick,press,fire,type,context,controls}
 }
 
 test('empty and partial drafts fill the visible suggestion only',()=>{
@@ -112,4 +118,103 @@ test('the header opens PyMOL without a model, then raises the same window even d
   await Promise.all([polling,refocus])
   assert.deepEqual(called,[['desktop','open',undefined],['desktop','sync',undefined],['desktop','sync',true]])
   assert.equal(controls.linkMol.disabled,false)
+})
+
+test('the VMD header opens the current PDB or frames once without sending a prompt, then raises it',async()=>{
+  assert.match(html.match(/<header>.*?<\/header>/s)[0],/id="linkMol".*id="linkVmd"[^>]*>打开 VMD/s)
+  for(const total of [1,7]){
+    const el=()=>({classList:{toggle(){}},replaceChildren(){}})
+    const controls=Object.fromEntries(['linkVmd','tasks','taskPanel','tasksClose','tasksClear','desktop','trackVmd','play'].map(k=>[k,el()]))
+    const calls=[],events=[]
+    let frame=1
+    const context={
+      window:{recommendations:{refresh(){},record:a=>events.push(a)}},$:id=>controls[id],
+      location:{protocol:'http:'},formats:{},idx:0,chosen:new Set(),atoms:[],samples:['current'],projectID:'project',
+      timer:null,frameNo:total===1?0:3,frameSlot:total===1?undefined:0,frames:total===1?[]:Array(total).fill('frame'),
+      webSettings:()=>({provider:'cloud',model:'',shortcut:'Space'}),msg(){},stop(){},
+      setInterval:()=>1,clearInterval(){},setTimeout,
+      post:async (route,body)=>{
+        calls.push({route,...body})
+        if(body.frame)frame=body.frame
+        return {json:async()=>({id:'session',text:'ready',frame,total,playing:false})}
+      }
+    }
+    vm.runInNewContext(script('analysis.js'),context)
+    const button=controls.linkVmd
+    await Promise.all([button.onclick(),button.onclick()])
+    assert.equal(button.textContent,'显示 VMD')
+    assert.equal(button.disabled,false)
+    assert.equal(calls[0].desktop,true)
+    assert.equal(calls[0].pdb,'current')
+    assert.equal(calls[0].frames?.length,total===1?undefined:total)
+    assert.equal(calls[1].frame,undefined,'opening must not seek VMD without opt-in')
+    assert.equal(calls[1].selected,undefined)
+    await button.onclick()
+    assert.equal(calls.length,3)
+    assert.ok(calls.every(c=>c.route==='tool'&&c.tool==='VMD'&&!c.query))
+    assert.equal(calls[2].raise,true)
+    assert.equal(calls[2].playing,undefined)
+    assert.equal(calls[2].frame,undefined)
+    assert.deepEqual(events,['openVmd'])
+  }
+})
+
+test('immediate recommendations follow selection, measurement, coloring and playback',()=>{
+  const {context:c,hint,press,type,field}=composer()
+  const r=c.window.recommendations
+  const top=()=>r.snapshot().options[0].id
+  c.chosen=new Set([1,2]);r.record('select')
+  assert.equal(top(),'measure')
+  assert.equal(hint.children[1],'测量选中原子的距离')
+  r.record('measure');assert.equal(top(),'focus')
+  c.chosen.clear();c.dyes.set(1,'red');c.historyColors.push([]);r.record('paint')
+  assert.equal(top(),'undo')
+  c.frameSlot=0;c.frames=Array(7).fill('raw xyz');c.software.value='VMD';r.record('trajectory')
+  assert.equal(top(),'openVmd')
+  c.timer=1;r.record('play');assert.equal(top(),'pause')
+  c.timer=null;c.window.analysisDesk.hasVMD=()=>true;c.frameNo=3;r.record('pause')
+  assert.equal(top(),'current')
+  type('跳到');assert.equal(press(),true);assert.equal(field.value,'跳到第 5 帧')
+  c.window.analysisDesk.context=()=>({curve:{file:'secret',point:{x:12.3}}});r.record('point')
+  assert.equal(top(),'point')
+  c.window.bioFlow.attachments=()=>[{backend:'namd',kind:'table',hasTemp:true}]
+  r.record('attach');assert.equal(top(),'table')
+  assert.ok(r.snapshot().options.some(o=>o.id==='temperature'))
+  c.window.bioFlow.attachments=()=>[];r.record('file')
+  assert.ok(!r.snapshot().options.some(o=>o.id==='temperature'))
+})
+
+test('a pending model rank cannot overwrite a new context or edit the draft',async()=>{
+  const {context:c,type,field}=composer()
+  const r=c.window.recommendations
+  let finish
+  c.provider.value='local'
+  c.window.analysisDesk.context=()=>({curve:{file:'sensitive.csv',point:{x:14}}})
+  c.window.bioFlow.attachments=()=>[{name:'sensitive.csv',backend:'openmm',kind:'table'}]
+  type('private-draft')
+  c.rawPost=(route,body)=>{
+    assert.equal(route,'recommend')
+    assert.equal(body.provider,'local')
+    assert.doesNotMatch(JSON.stringify(body),/sensitive|private-draft/)
+    return new Promise(done=>{finish=rank=>done({json:async()=>({rank})})})
+  }
+  const old=r.ask()
+  assert.equal(r.snapshot().pending,true)
+  c.chosen.add(77);r.record('select')
+  finish(['openVmd']);await old
+  assert.equal(r.snapshot().options[0].id,'dye')
+  const live=r.ask()
+  finish(['malicious-id','focus','measure']);await live
+  assert.equal(r.snapshot().options[0].id,'focus')
+  assert.equal(field.value,'private-draft')
+  c.provider.value='cloud';r.changedModel()
+  assert.equal(r.snapshot().options[0].id,'dye')
+  assert.equal(r.snapshot().auto,false)
+  r.setAuto(true)
+  c.provider.value='local';r.changedModel()
+  assert.equal(r.snapshot().auto,false)
+  c.rawPost=async()=>{throw Error('down')}
+  await r.ask()
+  assert.equal(r.snapshot().options[0].id,'dye')
+  assert.match(r.snapshot().notice,/即时推荐/)
 })
