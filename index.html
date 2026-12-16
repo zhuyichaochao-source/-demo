@@ -70,9 +70,84 @@ button:disabled{opacity:.45;cursor:default}
 @media(max-width:440px){#paints{left:6px}#swatches{gap:4px}}
 </style>
 <link rel="stylesheet" href="workflow.css">
+<link rel="stylesheet" href="geometry.css">
 <header><svg width="32" height="32" viewBox="0 0 32 32" fill="none" stroke-width="3.4" stroke-linecap="round"><path d="M5 25C5 8 27 24 27 6" stroke="#79e4d2"/><path d="M5 6C5 24 27 8 27 25" stroke="#b39aff"/><path d="M10 5H22M10 26H22" stroke="#b39aff"/></svg><b>BioDesk</b><i>/</i><select aria-label="软件工作区" id="software"></select><button id="launch" class="border">工作区</button><small class="end" id="native"></small><button class="border" id="tasks">任务与结果</button><button class="border" id="open">↑ 上传文件</button><button type="button" id="linkMol" class="border" title="直接在本机 PyMOL 窗口打开当前结构，无需模型">打开 PyMOL</button><button type="button" id="linkVmd" class="border" title="用本机 VMD 打开当前结构或轨迹，无需模型">打开 VMD</button><input hidden type="file" multiple id="file" accept=".pdb,.ent,.sdf,.mol2,.xyz,.gro,.dcd,.xtc,.log,.out,.xvg,.csv,.tsv,.m8,.txt,.crd,.xml"><button class="border" id="save">↓ 导出 PNG</button></header><div hidden id="dropTarget">松开以上传文件<small>支持结构、轨迹、日志和数据表</small></div>
 <main><section><div id="view"></div><nav><select id="model" aria-label="示例结构"><option>1CRN · Crambin</option><option>双链示例 · A / B</option></select><div class="tools end" id="styles"></div></nav>
-<div class="row" id="pickbar"><select id="scope" aria-label="选择层级"><option value="res">选择 · 残基</option><option value="atom">选择 · 原子</option><option value="chain">选择 · 链</option></select><button id="ruler">↔ 测距</button><button id="focus">聚焦</button><button id="deselect">清除</button><button type="button" id="projectMark" aria-label="查看关联窗口" title="查看本项目的窗口和样例"></button><button type="button" id="syncViews" aria-haspopup="dialog" aria-controls="connections" title="选择参与同步的窗口">视图同步 · 关</button><button type="button" id="sampleEntry" title="同一份 1CRN 的八个软件示例">示例中心</button><button id="selection"></button></div>
+<div class="row" id="pickbar"><select id="scope" aria-label="选择层级"><option value="res">选择 · 残基</option><option value="atom">选择 · 原子</option><option value="chain">选择 · 链</option></select><button id="ruler">↔ 测距</button><button id="focus">聚焦</button><button id="deselect">清除</button><button id="geometryOpen" type="button" aria-controls="geometryPanel" aria-expanded="false">坐标与轨迹</button><button type="button" id="projectMark" aria-label="查看关联窗口" title="查看本项目的窗口和样例"></button><button type="button" id="syncViews" aria-haspopup="dialog" aria-controls="connections" title="选择参与同步的窗口">视图同步 · 关</button><button type="button" id="sampleEntry" title="同一份 1CRN 的八个软件示例">示例中心</button><button id="selection"></button></div>
+<div id="geometryPanel" role="region" aria-label="坐标与轨迹" hidden>
+  <div class="row geomHead"><strong>坐标与轨迹</strong><small id="geomPosition"></small><button class="end" id="geomClose" aria-label="关闭坐标与轨迹">×</button></div>
+  <div class="geomTabs" role="group" aria-label="几何操作">
+    <button id="geomTransform" aria-pressed="true">坐标变换</button>
+    <button id="geomMeasure" aria-pressed="false">单帧测量</button>
+    <button id="geomSeries" aria-pressed="false">轨迹分析</button>
+  </div>
+  <div class="geomBody">
+    <label id="geoSourceLine" hidden>轨迹来源<select id="geoSource"></select></label>
+    <label>原子范围<select id="geoScope"></select></label>
+    <input hidden id="geoIds" aria-label="按顺序输入原子序号" placeholder="按顺序输入序号，如 2,10">
+    <div id="geoSelected" class="geomCaption"></div>
+    <div id="geoEditBox">
+      <label>操作<select id="geoMethod"><option value="translate">平移</option><option value="rotate">绕轴旋转</option><option value="center_coordinates">移动几何中心</option><option value="align_coordinates">叠合到参考帧</option></select></label>
+      <div id="geoShift"><div class="geomCaption">模型轴位移 · Å</div>
+        <div class="geomGrid">
+          <label>X<input type="number" step="any" id="geoX" value="1"></label>
+          <label>Y<input type="number" step="any" id="geoY" value="0"></label>
+          <label>Z<input type="number" step="any" id="geoZ" value="0"></label>
+        </div>
+      </div>
+      <div id="geoCenter" hidden><div class="geomCaption">将本范围的几何中心移到目标点 · Å</div>
+        <div class="geomGrid">
+          <label>目标 X<input type="number" step="any" id="geoTargetX" value="0"></label>
+          <label>目标 Y<input type="number" step="any" id="geoTargetY" value="0"></label>
+          <label>目标 Z<input type="number" step="any" id="geoTargetZ" value="0"></label>
+        </div>
+      </div>
+      <div id="geoFit" hidden>
+        <label>参考帧<input type="number" min="1" step="1" id="geoFitRef" value="1"></label>
+        <div class="geomCaption">只移动指定范围内的原子，拟合到参考帧中相同原子的位置。至少选择 3 个不共线的原子。</div>
+      </div>
+      <div id="geoRotation" hidden>
+        <div class="geomGrid pair">
+          <label>模型轴<select id="geoAxis"><option value="x">X</option><option value="y">Y</option><option value="z" selected>Z</option><option value="vector">自定义</option></select></label>
+          <label>角度（°）<input type="number" step="any" id="geoAngle" value="90"></label>
+        </div>
+        <input id="geoVector" hidden aria-label="自定义轴向量" placeholder="方向向量，如 1,1,0">
+        <label>旋转中心<select id="geoPivot"><option value="center">本范围的几何中心</option><option value="origin">模型原点</option><option value="custom">原子或指定坐标</option></select></label>
+        <input id="geoOrigin" hidden aria-label="自定义旋转中心" placeholder="输入 #2 或 0,0,1">
+        <div class="geomCaption">正角度遵循右手定则，视角保持不变。</div>
+      </div>
+      <label id="geoRangeLine" hidden>帧范围<select id="geoRange"><option value="current">仅当前帧</option><option value="all">所有帧</option></select></label>
+      <button class="geomPrimary" id="geoApply">应用到预览</button>
+      <div class="geomButtons"><button id="geoUndo">撤销变换</button><button id="geoReset">恢复原始</button></div>
+      <div class="geomButtons"><button id="geoPDB">导出 PDB</button><button id="geoXYZ">导出 XYZ</button></div>
+      <div class="geomCaption">只改网页预览。切换结构或刷新前请导出副本。局部移动可能改变所选范围与其他原子的间距。</div>
+    </div>
+    <div id="geoReadBox" hidden>
+      <label>测量指标<select id="geoMetric"></select></label>
+      <div id="geoSpan" class="geomGrid" hidden>
+        <label>起始帧<input type="number" id="geoStart" min="1" step="1" value="1"></label>
+        <label>终止帧<input type="number" id="geoEnd" min="1" step="1" value="1"></label>
+        <label id="geoRefLine">参考帧<input type="number" id="geoRef" min="1" step="1" value="1"></label>
+      </div>
+      <div id="geoHint" class="geomCaption"></div>
+      <button class="geomPrimary" id="geoCalculate">测量</button>
+      <button id="geoDemo">载入 7 帧合成示例</button>
+    </div>
+    <div id="geoStatus" role="status" hidden></div>
+    <div class="geomButtons" id="geoPages" hidden><button id="geoPrev">上一页坐标</button><button id="geoNext">下一页坐标</button></div>
+    <div id="geoPlot" hidden>
+      <div class="row"><strong id="geoPlotTitle"></strong><button id="geoCSV" class="end">导出 CSV</button></div>
+      <svg id="geoChart" viewBox="0 0 320 116" role="img" aria-label="几何指标随帧号的变化"></svg>
+      <div class="geomNumbers">
+        <button id="geoMinimum" title="定位最小值"></button>
+        <button id="geoMaximum" title="定位最大值"></button>
+        <div id="geoAverage"></div>
+      </div>
+      <div class="row"><input type="range" id="geoSlider" aria-label="查看分析帧" step="1" min="1" max="1"><output id="geoCursor"></output></div>
+      <div id="geoChartHint" class="geomCaption"></div>
+    </div>
+  </div>
+</div>
 <div id="paints" hidden><div class="row"><b id="selectedCount"></b><button id="undoColor">撤销</button><button id="dropColor">恢复原色</button></div><div class="row" id="swatches"></div></div>
 <div id="sequence"></div><div hidden id="hint"></div><div hidden id="popup"></div>
 <div hidden id="workspace"><div class="row"><strong id="workName"></strong><small id="available"></small><button class="end" id="collapse">收起 ×</button></div>
@@ -88,7 +163,7 @@ button:disabled{opacity:.45;cursor:default}
 <div hidden id="desktopStatus" role="status"><span id="desktopText"></span><button id="unlink">断开</button></div>
 <div id="local" hidden style="padding:0 18px 10px"><small>OpenAI 兼容 · 127.0.0.1</small><br><input id="port" type="number" value="11434" style="width:70px" aria-label="端口"> </div>
 <div id="models"><div class="row"><select id="modelList" aria-label="模型选择" style="flex:1;min-width:0"></select><button id="sync" title="重新获取模型" aria-label="刷新模型">↻</button></div><input id="llm" hidden placeholder="输入模型 ID" aria-label="模型名"><small id="modelStatus"></small></div><div id="flowFiles">
-<div class="row"><button id="attach" title="添加 NAMD 日志、XVG、TSV、CSV、CRD、SDF 或 XML">＋ 添加数据</button><input hidden id="attachments" type="file" multiple accept=".log,.out,.xvg,.tsv,.csv,.sdf,.xml,.crd,.m8,.txt"><label class="end" for="stepPs">步长</label><input id="stepPs" type="number" min="0" step="any" placeholder="可选"><small>ps/步</small></div>
+<div class="row"><button id="attach" title="添加 PDB、XYZ、CRD、日志、XVG、表格、SDF 或 XML">＋ 添加数据</button><input hidden id="attachments" type="file" multiple accept=".pdb,.ent,.xyz,.log,.out,.xvg,.tsv,.csv,.sdf,.xml,.crd,.m8,.txt"><label class="end" for="stepPs">步长</label><input id="stepPs" type="number" min="0" step="any" placeholder="可选"><small>ps/步</small></div>
 <div id="chips"></div></div>
 <div id="log" aria-live="polite"></div>
 <div id="pendingAction" hidden role="status"><small>等待确认</small><div id="pendingText"></div><div class="row"><button id="cancelAction">取消</button><button id="confirmAction">确认执行</button></div></div>
@@ -135,4 +210,4 @@ button:disabled{opacity:.45;cursor:default}
   <div role="status" id="suggestNote"></div>
  </div>
 </dialog>
-<script src="3Dmol-min.js"></script><script src="models.js"></script><script src="app.js"></script><script src="viewer.js"></script><script src="blast.js"></script><script src="desktop.js"></script><script src="analysis.js"></script><script src="table_actions.js"></script><script src="session.js"></script><script src="workflow.js"></script><script src="recommendations.js"></script><script src="completion.js"></script><script src="palette.js"></script><script src="sample.js"></script><script src="links.js"></script></html>
+<script src="3Dmol-min.js"></script><script src="models.js"></script><script src="app.js"></script><script src="viewer.js"></script><script src="blast.js"></script><script src="desktop.js"></script><script src="analysis.js"></script><script src="geometry.js"></script><script src="geometry_view.js"></script><script src="geometry_panel.js"></script><script src="table_actions.js"></script><script src="session.js"></script><script src="workflow.js"></script><script src="recommendations.js"></script><script src="completion.js"></script><script src="palette.js"></script><script src="sample.js"></script><script src="links.js"></script></html>

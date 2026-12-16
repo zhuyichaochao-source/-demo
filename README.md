@@ -16,6 +16,20 @@ BioDesk 是一个在浏览器中操作分子结构的工作台。可以点击原
 
 只想离线查看结构时，可直接用支持 WebGL 的浏览器打开 `index.html`，使用手动操作和「快捷指令」。
 
+## 原子坐标与轨迹几何
+
+点主视图上方的「坐标与轨迹」，选择「轨迹分析」并载入 7 帧合成示例。面板按原子序号 #2 和 #10 计算距离。点「最大」会跳到第 4 帧，读数为 7 Å。点「导出 CSV」可核对每帧的数据。
+
+| 面板 | 可以做什么 |
+| --- | --- |
+| 坐标变换 | 平移、绕轴旋转、移动几何中心、刚体叠合到参考帧。可以只改当前帧，或一次改所有帧。支持撤销、恢复原始坐标和导出副本 |
+| 单帧测量 | 按序号或点选顺序读坐标、几何中心、距离、夹角、有符号二面角和等权回转半径 |
+| 轨迹分析 | 选择帧区间，查看坐标分量、形心、距离、角度、回转半径、刚体叠合前后的 RMSD 和逐原子 RMSF。查看极值并导出 CSV |
+
+通过顶部「上传文件」载入结构或多帧 PDB、XYZ 轨迹。右侧「＋ 添加数据」接收只读 PDB、XYZ 和 CRD 附件。网页编辑仅影响当前标签页的预览，切换结构或刷新会结束该预览。请先导出需要保留的副本。
+
+科研工作流通过 `web_api=2` 和 `geometry.api=1` 声明网页几何能力。详见[操作示例和指标定义](使用说明.md#原子坐标与轨迹几何)、[接口参数](geometry_commands.py)、[计算实现](geometry.js)和[网页回执](geometry_view.js)。本地规则覆盖常用指令，自定义多步请求可交给支持工具协议的模型。
+
 ## 选区、历史与附件查询
 
 在右侧选择「科研工作流」和「本地规则」。以下操作可以离线完成。
@@ -32,7 +46,7 @@ BioDesk 是一个在浏览器中操作分子结构的工作台。可以点击原
 | trace.xvg 第 3 帧对应哪一步，再取 run.log 同一步的 TEMPAVG | 先查帧索引，再用实际获得的步号读日志，不需要提供时间提示 |
 | 查看 system.xml 的粒子总质量 | OpenMM System XML 中显式粒子均有有效的 mass 属性 |
 
-新版网页通过工作区中的 \`web_api=2\` 声明扩展接口。选区范围支持 \`selected\`、\`previous\`、\`@名称\`、链名及 \`all\`。表格可用 \`lookup\`、\`column_stats\`、\`range_stats\`，也兼容一组旧版标量查询。详见 [接口与规则](web_commands.py) 和 [表格回执](table_actions.js)。这些接口仅用于网页，桌面窗口保留各自的接口。
+新版网页通过工作区中的 `web_api=2` 声明扩展接口。选区范围支持 `selected`、`previous`、`@名称`、链名及 `all`。表格可用 `lookup`、`column_stats`、`range_stats`，也兼容一组旧版标量查询。详见 [接口与规则](web_commands.py) 和 [表格回执](table_actions.js)。这些接口仅用于网页，桌面窗口保留各自的接口。
 
 ## 三个窗口如何配合
 
@@ -61,7 +75,9 @@ BioDesk 是一个在浏览器中操作分子结构的工作台。可以点击原
 
 运行 `python3 -m unittest discover -s tests -v` 检查原始 skill 与网页宿主的交互。有 Node.js 18 及以上版本时，还可以运行 `node --test tests/*.js` 检查同步分组、播放、窗口启动、示例帧和智能补全。测试使用模拟模型和网页回执，无需联网。
 
-可选浏览器测试需要 Chromium 和 Python 的 websocket-client。运行 \`python3 tests/browser_smoke.py\` 可检查界面、确认操作、附件和模拟模型调用。回放测试默认跳过外部数据。若本地有相应的合成测试集，可分别用 \`BIODESK_V18_CASES\` 和 \`BIODESK_V2_SESSIONS\` 指向对应版本的 gzip JSONL 文件。仓库不包含训练集。
+可选浏览器测试需要 Chromium 和 Python 的 websocket-client。运行 `python3 tests/browser_smoke.py` 可检查界面、确认操作、附件和模拟模型调用。回放测试默认跳过外部数据。若本地有相应的合成测试集，可分别用 `BIODESK_V18_CASES` 和 `BIODESK_V2_SESSIONS` 指向对应版本的 gzip JSONL 文件。仓库不包含训练集。
+
+运行 `python3 tests/browser_geometry.py` 可验证网页预览、跨帧编辑、确认失效和文件导出。安装了 NumPy 和 Node.js 时，运行 `python3 tests/check_geometry_numeric.py` 可用独立的矩阵分解和旋转计算交叉验证几何结果。
 
 ## 连接 Agent 和本机工具
 

@@ -99,7 +99,7 @@ window.bioDesktop=(()=>{
      const snap=capture(),patch={},revision=window.links?.revision()
      for(const key of Object.keys(snap))if(!equal(snap[key],lastWeb[key]))patch[key]=snap[key]
      if(shared()&&coordinateFrame!==frameNo&&idx===frameSlot){
-       patch.coords=atoms.map(a=>[a.serial,a.x,a.y,a.z]);coordinateFrame=frameNo
+       patch.coords=window.bioGeometry?.syncCoords()??atoms.map(a=>[a.serial,a.x,a.y,a.z]);coordinateFrame=frameNo
      }
      if(raise)patch.raise=true
      const data=await send({op:'sync',id,patch,...window.links?.stamp()})
@@ -116,6 +116,7 @@ window.bioDesktop=(()=>{
        await poll(true)
        if(session)return {ok:true,result:meta,text:'已连接 PyMOL 桌面，共 '+meta.atoms+' 个原子。'}
      }
+     if(window.bioGeometry?.dirty)throw Error('网页坐标预览未传至 PyMOL。请先恢复原始坐标，或导出并载入副本。')
      if(formats[idx]&&formats[idx]!=='pdb')throw Error('请先导入 PDB 结构。')
      launch.textContent='启动中…'
      const target=projectID,initialFrame=frameNo

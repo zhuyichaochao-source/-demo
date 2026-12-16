@@ -54,6 +54,10 @@ window.links=(()=>{
    return updateMembers(state.sync)
  }
  async function setSync(views){
+   if(views.includes('web')&&window.bioGeometry?.dirty){
+     $('syncState').textContent='请先恢复网页原始坐标，或将坐标副本另存并重新载入。'
+     return
+   }
    if(configuring)return
    configuring=true;syncHint()
    const group=projectID

@@ -106,6 +106,11 @@ window.analysisDesk=(()=>{
    window.commandCompletion?.refresh();window.links?.refresh()
  }
  async function openVMD(fromAgent=false){
+   if(window.bioGeometry?.dirty){
+     const note='网页坐标预览未传至 VMD。请先恢复原始坐标，或导出并载入副本。'
+     if(fromAgent)throw Error(note)
+     return msg(note)
+   }
    if(launching){
      if(fromAgent)throw Error('VMD 正在启动，请稍候。')
      return
@@ -301,6 +306,8 @@ window.analysisDesk=(()=>{
  }
  function motion(index){
    if(!index)return null
+   const active=window.bioGeometry?.displacement(index)
+   if(active!=null)return active
    const read=txt=>txt.split(/\r?\n/).filter(l=>/^(ATOM  |HETATM)/.test(l))
    const ref=read(frames[0]),other=read(frames[index])
    if(!ref.length||ref.length!==other.length||ref.some((l,i)=>l.slice(6,27)!==other[i].slice(6,27)))return null

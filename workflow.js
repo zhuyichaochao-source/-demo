@@ -2,7 +2,14 @@
 window.bioFlow = (() => {
   const names = {pymol:'PyMOL',vmd:'VMD',namd:'NAMD',gromacs:'GROMACS',
     charmm:'CHARMM',openbabel:'Open Babel',openmm:'OpenMM',blast:'BLAST+'}
-  const captions = {count_atoms:'统计原子',show_as:'局部显示',hide:'隐藏选区',show:'取消隐藏',label:'标注原子',
+  const captions = {center_coordinates:'移动几何中心',align_coordinates:'叠合坐标',atom_rmsf:'逐原子 RMSF',coordinates:'读取坐标',measure_geometry:'几何测量',translate:'平移原子',rotate:'旋转原子',turn:'转动视角',
+    undo_transform:'撤销变换',reset_coordinates:'恢复原坐标',trajectory_stats:'逐帧分析',atom_xyz:'原子坐标',
+    atom_pair_distance:'原子间距',pdb_distance:'指定帧间距',preview_translate:'位移试算',frames:'轨迹帧数',
+    frame_xyz:'指定帧坐标',distance:'轨迹间距',span_last_angstrom:'末帧间距',first_to_last_dx_angstrom:'首末位移',
+    peak_x_frame:'X 峰值帧',rightmost_marker:'最右标记',atom_count:'坐标卡计数',card_distance:'坐标卡间距',
+    x_at_index:'读取 X',y_at_index:'读取 Y',z_at_index:'读取 Z',max_x_index:'最右原子',
+    centroid_x_angstrom:'几何中心 X',centroid_y_angstrom:'几何中心 Y',centroid_z_angstrom:'几何中心 Z',
+    count_atoms:'统计原子',show_as:'局部显示',hide:'隐藏选区',show:'取消隐藏',label:'标注原子',
     save_selection:'保存选区',restore_selection:'恢复选区',drop_selection:'移除选区名称',undo_color:'撤销染色',
     frame_at_time:'按时间查帧',interval_mean_kelvin:'区间平均温度',last_complete_step:'最后完整步号',
     particles:'粒子总数',total_mass_da:'粒子总质量',zero_mass_particles:'零质量粒子数',particle_mass_da:'粒子质量',
@@ -24,7 +31,7 @@ window.bioFlow = (() => {
   const nameOf = () => model.options[idx].text.slice(0,130)
   const scope=()=>JSON.stringify([projectID,idx,provider.value,provider.value==='rules'?'':selectedModel(),provider.value==='local'?$('port').value:''])
   const currentScope=()=>scope()+'/'+frameNo
-  const stamp=()=>JSON.stringify([currentScope(),window.bioSelection.context().revision,fileRevision,$('stepPs').value,window.analysisDesk.context().curve?.point])
+  const stamp=()=>JSON.stringify([currentScope(),window.bioGeometry?.revision,window.links?.revision?.(),window.bioSelection.context().revision,fileRevision,$('stepPs').value,window.analysisDesk.context().curve?.point])
   const journal=window.createDeskSession({scope,stamp,run:q=>start(q),clearFollow:()=>{follow=null}})
   const note = () => {
     if(fileMode) $('note').textContent='离线查看 · 启动本机服务后可运行科研工作流'
@@ -40,20 +47,21 @@ window.bioFlow = (() => {
   function include(name,txt,source){
     if(!enabled||busy)return
     const ext=name.split('.').pop().toLowerCase()
-    let backend=({xvg:'gromacs',xml:'openmm',csv:'openmm',crd:'charmm',sdf:'openbabel',tsv:'blast',m8:'blast'})[ext]
+    let backend=({xyz:'vmd',pdb:'vmd',ent:'vmd',xvg:'gromacs',xml:'openmm',csv:'openmm',crd:'charmm',sdf:'openbabel',tsv:'blast',m8:'blast'})[ext]
     if(!backend)backend=/^\s*ETITLE:/m.test(txt)?'namd':/^\s*DYNA>/m.test(txt)?'charmm':source==='BLAST+'?'blast':null
     if(!backend)fail('无法判断 '+name+' 的格式，请使用带表头的日志或指定格式的文件。')
     if(files.size>=8&&!files.has(name))fail('最多保留 8 个附件，请先移除不用的文件。')
     if(files.get(name)?.txt===txt)return
     if(name.length>160||files.has(name))fail('附件名过长或重复，请先移除同名文件。')
-    const kind=['xml','crd','sdf'].includes(ext)?ext:'table'
+    const kind=backend==='vmd'?'trajectory':['xml','crd','sdf'].includes(ext)?ext:'table'
     const f={name,backend,kind,txt}
-    if(kind==='table'&&backend!=='blast')Object.assign(f,parseTable(name,txt,backend))
+    if(kind==='trajectory')f.geometry=window.bioMath.parse(name,txt)
+    else if(kind==='table'&&backend!=='blast')Object.assign(f,parseTable(name,txt,backend))
     else if(backend==='blast'){
       f.hits=lineSplit(txt).filter(l=>!l.startsWith('#')).map(l=>l.split('\t'))
       if(!f.hits.length||f.hits.some(r=>r.length!==12||!r.slice(2).every(x=>x!==''&&Number.isFinite(+x))))fail('需要标准 12 列 BLAST TSV。')
     }
-    f.version=++fileRevision;files.set(name,f);chips();window.recommendations?.record('attach')
+    f.version=++fileRevision;files.set(name,f);chips();window.geometryUI?.choices();window.recommendations?.record('attach')
   }
   function chips(){
     $('chips').replaceChildren()
@@ -66,10 +74,11 @@ window.bioFlow = (() => {
       })
       chip.title=names[f.backend]+' · 点击切换当前附件'+(f.warning?' · '+f.warning:'')
       chip.setAttribute('aria-pressed',String(activeFile===name))
+      if(f.geometry)chip.title+=' · '+f.geometry.frames.length+' 帧，'+f.geometry.atoms.length+' 个原子'
       const del=make('button',item,'×',()=>{
         if(busy)return
         if(name===activeFile)activeFile=null
-        files.delete(name);fileRevision++;chips();window.recommendations?.record('file')
+        files.delete(name);fileRevision++;window.geometryUI?.removed(name);chips();window.recommendations?.record('file')
       })
       del.setAttribute('aria-label','移除 '+name)
     }
@@ -200,6 +209,8 @@ window.bioFlow = (() => {
     fail('当前视图未提供此操作。')
   }
   async function perform(source,b,{tool,args}){
+    const geometry=window.bioGeometry?.perform(source,b,{tool,args})
+    if(geometry)return geometry
     if(tool==='desktop'){
       if(b==='pymol')return window.bioDesktop.open(true)
       if(b!=='vmd')fail('此软件不支持打开桌面。')
@@ -253,11 +264,12 @@ window.bioFlow = (() => {
       const body=make('div',b,title);make('small',body,detail)
     }
     card('◆','1CRN 八软件示例','PyMOL、VMD 独立视图 · 六项本机检查',()=>window.sampleDesk.show())
+    card('∠','坐标与轨迹几何','平移 · 旋转 · 逐帧曲线 · 导出副本',()=>window.geometryUI.open())
     card('↔','双链染色与测距','载入示例 · A 链蓝色，B 链橙色',()=>start('载入双链示例，A 链染成蓝色，B 链染成橙色，测量 A、B 链 1 号残基的 Cα 距离。',true))
-    card('≋','查找 Crambin 相似序列','1CRN · A 链 → 本机 BLASTP / pdbaa',()=>start('用 BLASTP 查找 1CRN A 链的相似序列。',true))
+    card('≈','查找 Crambin 相似序列','1CRN · A 链 → 本机 BLASTP / pdbaa',()=>start('用 BLASTP 查找 1CRN A 链的相似序列。',true))
     card('▷','轨迹与曲线联动','7 帧合成示例 · 可选同步至 VMD',()=>window.analysisDesk.demo())
     card('⌁','最高温度时的密度','NAMD → GROMACS · 内置示例数据',()=>start('查询最高温度所在步对应的密度。',true,true))
-    card('◎','检查当前结构和选区','读取当前原子、残基和点选数量',()=>start('读取当前结构和选区信息。',true))
+    card('○','检查当前结构和选区','读取当前原子、残基和点选数量',()=>start('读取当前结构和选区信息。',true))
     log.scrollTop=0
   }
   function demoFiles(){
@@ -317,28 +329,30 @@ window.bioFlow = (() => {
     if(step!==null&&(!Number.isFinite(step)||step<=0))return msg('步长应为正数，单位为 ps/步。')
     if(!recipe)field.value=''
     const source=demo?demoFiles():new Map(files)
-    const previous=follow?.scope===currentScope()&&!recipe?follow.details:null
+    const previous=follow?.scope===currentScope()&&!recipe&&
+      (!follow.stamp||follow.stamp===stamp())?follow.details:null
     follow=null;cancelled=false;job=''
     msg(q,'me')
     const trace=make('div',log,'');trace.className='trace'
     const label=make('small',trace,demo?'本地示例 · 步长 0.002 ps/步':recipe?'本地示例 · 当前页面':engine==='rules'?'科研工作流 · 本地规则':modelId)
     const waiting=make('div',trace,'正在选择工具…');waiting.className='pending'
     const selectionKey=()=>[...chosen].join(',')
+    let coordinateRevision=window.bioGeometry?.revision
     let expected=current,expectedScope=scope(),expectedSelection=selectionKey(),lastId,done=false
     lock(true);scroll()
     try{
       if(timer&&!/播放|暂停|帧|轨迹/.test(q))stop()
       await check()
-      if(expectedScope!==scope())fail('工作区已切换，请重新发送。')
+      if(expectedScope!==scope()||coordinateRevision!==window.bioGeometry?.revision||selectionKey()!==expectedSelection)fail('工作区、选区或坐标已变化，请重新发送。')
       const context={...window.analysisDesk.context(),
-        web_api:2,selection:window.bioSelection.context(),
+        web_api:2,selection:window.bioSelection.context(),geometry:window.bioGeometry?.context(),
         ...(recipe?{}:journal.snapshot()),active_file:demo?null:activeFile,
         blastp:!!(inventory.tools?.BLASTP&&inventory.db),pdb_chains:window.bioBlast.pdbChains(),
         vmd_desktop:!!inventory.vmdDesktop,pymol_desktop:!!inventory.pymolDesktop,is_1crn:idx===0,
         linked_pymol:window.links?.enabled('pymol')?window.bioDesktop.context():null,
         selected:chosen.size, frames:frameSlot===idx?frames.length:0,step_ps:step,
         native:Object.keys(names).filter(b=>inventory.tools?.[names[b]]&&(b!=='blast'||inventory.db)),
-        files:[...source.values()].map(f=>({name:f.name,backend:f.backend,kind:f.kind,version:f.version,columns:f.header?.slice(0,30),units:f.units?.slice(0,30),warning:f.warning||undefined}))
+        files:[...source.values()].map(f=>({name:f.name,backend:f.backend,kind:f.kind,version:f.version,frames:f.geometry?.frames.length,atoms:f.geometry?.atoms.length,columns:f.header?.slice(0,30),units:f.units?.slice(0,30),warning:f.warning||undefined}))
       }
       let req={project:projectID,query:q,provider:engine,model:modelId,port:$('port').value,context,previous,archive:recipe?[]:journal.archive()}
       for(;;){
@@ -350,6 +364,7 @@ window.bioFlow = (() => {
         if(event.type==='pending'){req={id:job};continue}
         if(event.type==='call'){
           if(current!==expected&&!(event.backend==='vmd'&&frameSlot===idx))fail('结构已切换，停止本轮。')
+          if(coordinateRevision!==window.bioGeometry?.revision)fail('坐标已变化，停止本轮。')
           if(selectionKey()!==expectedSelection)fail('选区已改变，停止本轮。请确认选区后重新发送。')
           const {backend:b,seq,call}=event
           if(seq!==(lastId||0)+1)fail('回执序号异常，已停止。')
@@ -362,12 +377,21 @@ window.bioFlow = (() => {
           catch(error){receipt={ok:false,error:error.message||'读取失败'}}
           receipts.push({backend:b,call,ok:receipt.ok,text:String(receipt.text||receipt.error||'').slice(0,400),
             result:JSON.stringify(receipt.result??null).length<=600?receipt.result:undefined})
+          if(b==='pymol')coordinateRevision=window.bioGeometry?.revision
           if(call.tool==='load_sample'&&receipt.ok)expectedScope=scope()
           if(b==='vmd'||call.tool==='load_sample'||call.tool==='frame'||call.tool==='view'&&call.args[0]==='重置')expected=current
           if(b==='pymol'&&call.tool!=='native'||call.tool==='frame')expectedSelection=selectionKey()
           block.className=receipt.ok?'success':'failure'
           make('pre',block,JSON.stringify({call,receipt},null,2))
           const line=make('div',trace,receipt.text||receipt.error);line.className='readout'+(receipt.ok?'':' problem')
+          if(['trajectory_stats','atom_rmsf'].includes(call.tool)&&receipt.ok){
+            const id=coordinateRevision,version=fileRevision,selection=selectionKey()
+            make('button',trace,'查看曲线和导出 CSV',()=>{
+              if(id!==window.bioGeometry.revision||version!==fileRevision||selection!==selectionKey())return msg('数据已变化，请重新计算。')
+              try{window.geometryUI.plot(call.tool==='atom_rmsf'?window.bioGeometry.rmsf(files,call.args):receipt.result)}
+              catch(e){msg(e.message)}
+            }).className='reportLink'
+          }
           if(call.tool==='blastp'&&receipt.ok){
             const data=window.bioBlast.latest()
             make('button',trace,'查看比对表',()=>window.bioBlast.show(data)).className='reportLink'
@@ -380,8 +404,9 @@ window.bioFlow = (() => {
         const answer=event.text||'未返回结果。'
         if(!recipe)journal.record(q,answer,receipts,event.type)
         if(event.type==='ask'){
-          follow={scope:currentScope(),details:{query:event.request||q,asked:answer,fields:event.fields||[]}}
-          if(engine==='rules'&&!event.fields?.some(f=>['file','column','color','selection','atoms','step_ps'].includes(f)))field.value=q
+          const bind=event.fields?.some(f=>String(f).startsWith('geo_'))
+          follow={scope:currentScope(),stamp:bind?stamp():null,details:{query:event.request||q,asked:answer,fields:event.fields||[]}}
+          if(engine==='rules'&&!event.fields?.some(f=>String(f).startsWith('geo_')||['file','column','color','selection','atoms','step_ps'].includes(f)))field.value=q
         }
         label.textContent+=' · '+(event.type==='error'?'已停止':event.type==='ask'?'等待补充':(lastId||0)+' 步')
         if(!lastId)trace.remove()
@@ -407,7 +432,10 @@ window.bioFlow = (() => {
   window.addEventListener('pagehide',()=>{
     if(job)fetch('/workflow',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json'},body:JSON.stringify({id:job,cancel:true})}).catch(()=>{})
   })
-  const api={syncSession:journal.sync,intercept:q=>busy||journal.intercept(q),hasHistory:journal.hasHistory,filenames:()=>[...files.keys()],latestSummary,
+  const api={geometrySources:()=>[...files.values()].filter(f=>f.kind==='trajectory').map(f=>({name:f.name,frames:f.geometry.frames.length})),
+    geometryRmsf:args=>window.bioGeometry.rmsf(files,args),
+    geometrySeries:args=>window.bioGeometry.perform(files,'vmd',{tool:'trajectory_stats',args}),
+    get busy(){return busy},syncSession:journal.sync,intercept:q=>busy||journal.intercept(q),hasHistory:journal.hasHistory,filenames:()=>[...files.keys()],latestSummary,
     attachments:()=>[...files.values()].map(({kind,backend,header})=>({kind,backend,hasTemp:header?.includes('TEMP')})),get enabled(){return enabled},send:(q,recipe=false,demo=false)=>{if(!busy&&(recipe||!journal.intercept(q)))return start(q,recipe,demo)},include,examples}
   window.bioFlow=api
   switchMode(!fileMode)

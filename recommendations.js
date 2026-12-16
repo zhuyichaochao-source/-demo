@@ -26,18 +26,20 @@ window.recommendations=(()=>{
  }
  function candidates(s){
    const agent=window.bioFlow.enabled,online=location.protocol!=='file:'
+   const editing=!!window.bioGeometry?.dirty
    const items=[],last=s.recent.at(-1),trajectory=s.frames>1
    const add=(id,text,group)=>{if(!items.some(i=>i.id===id))items.push({id,text,group})}
-   const mol=()=>s.pymol?add('showMol','显示 PyMOL','桌面'):add('openMol','打开 PyMOL','桌面')
-   const vmd=()=>s.vmd?add('showVmd','显示 VMD','桌面'):add('openVmd','打开 VMD','桌面')
+   const mol=()=>editing?null:s.pymol?add('showMol','显示 PyMOL','桌面'):add('openMol','打开 PyMOL','桌面')
+   const vmd=()=>editing?null:s.vmd?add('showVmd','显示 VMD','桌面'):add('openVmd','打开 VMD','桌面')
    const scene=()=>{if(agent)add('scene','读取当前结构和选区信息','结构')}
    const focus=()=>add('focus','聚焦选区','选区')
    const view=()=>add('sticks','切换到球棍模型','显示')
-   const render=()=>{if(online&&s.pdb&&inventory.tools?.PyMOL)add('render','用 PyMOL 渲染 PNG','出图')}
+   const render=()=>{if(!editing&&online&&s.pdb&&inventory.tools?.PyMOL)add('render','用 PyMOL 渲染 PNG','出图')}
    const attachments=window.bioFlow.attachments()
    const table=attachments.findLast(f=>f.kind==='table'||f.kind==='sdf')
    const peak=()=>{if(agent&&s.mapped)add('peak','定位曲线峰值','曲线')}
    const shared=()=>{if(agent)add('shared','查看共享数据','项目')}
+   if(editing&&agent&&window.bioGeometry.context().undo_depth)add('undoGeometry','撤销上次坐标变换','坐标')
    if(s.selected){
      if(s.selected===2&&agent&&last!=='measure')add('measure','测量选中原子的距离','测距')
      if(last==='measure')focus()
@@ -50,6 +52,9 @@ window.recommendations=(()=>{
        add('localSpheres','把选中的原子显示为球体','选区')
        add('localLines','把选中的原子显示为线框','选区')
        add('localReset','恢复选区默认样式','选区')
+       add('coordinates','读取选区坐标和几何中心','坐标')
+       if(s.selected===3)add('geomAngle','测量选区的三点夹角','坐标')
+       if(s.selected===4)add('geomTorsion','测量选区的二面角','坐标')
        const name=window.bioSelection?.nextName?.()
        if(name)add('saveSelection','保存选区为 '+name,'选区')
      }
@@ -111,6 +116,12 @@ window.recommendations=(()=>{
    add('reset','重置视角','显示');add('zoom','放大','显示');add('unzoom','缩小','显示')
    add('examples','打开 1CRN 八软件示例','示例')
    shared()
+   add('geometryDesk','打开坐标与轨迹','坐标')
+   if(agent&&trajectory){
+     add('geomRmsd','分析当前轨迹全部原子相对第 1 帧的叠合 RMSD','轨迹')
+     add('geomRmsf','计算当前轨迹全部原子相对第 1 帧的叠合 RMSF','轨迹')
+     if(s.selected===2)add('geomSeries','计算当前轨迹选区的逐帧距离','轨迹')
+   }
    if(agent&&window.bioFlow.hasHistory?.())add('history','查看历史记录','历史')
    return items
  }

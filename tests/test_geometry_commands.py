@@ -1,0 +1,180 @@
+"""Web-only planning and dispatch tests. All responses come from synthetic points."""
+import json
+import unittest
+from unittest.mock import Mock
+
+import geometry_commands as geo
+import workflow
+
+
+def ctx(**extra):
+    base=dict(web_api=2,geometry=dict(api=1,frame=1,frames=7,selected_serials=[2,10]),
+              files=[],selected=2,frames=7,step_ps=None,native=[])
+    return {**base,**extra}
+
+
+class GeometryRules(unittest.TestCase):
+    def drive(self,q,previous=None,**extra):
+        self.calls=[]
+        def call(b,c):
+            self.calls.append((b,c['tool'],*c['args']))
+            return dict(ok=True,text='成功',result=dict(max_frame=4,min_frame=2))
+        return workflow.run(dict(context=ctx(**extra),query=q,previous=previous),call)
+
+    def test_only_versioned_web_clients_offer_geometry(self):
+        for overrides in (dict(geometry=None),dict(inside_pymol=True),dict(inside_vmd=True),dict(web_api=1)):
+            menu=workflow.interfaces(ctx(**overrides))
+            self.assertNotIn('rotate',menu.get('pymol',{}))
+            self.assertNotIn('trajectory_stats',menu.get('vmd',{}))
+        menu=workflow.interfaces(ctx())
+        self.assertTrue(set(geo.VIEW)<=menu['pymol'].keys())
+        self.assertTrue(set(geo.TRACK)<=menu['vmd'].keys())
+        self.assertNotIn('vmd',workflow.interfaces(ctx(frames=0)))
+        files=[dict(backend='vmd',name='track.xyz',kind='trajectory'),dict(backend='charmm',name='card.crd',kind='crd')]
+        menu=workflow.interfaces(ctx(files=files,frames=0))
+        self.assertIn('trajectory_stats',menu['vmd'])
+        self.assertNotIn('frame',menu['vmd'])
+        self.assertIn('card_distance',menu['charmm'])
+
+    def test_transform_camera_and_numbers(self):
+        rows=[
+            ('把 B 链沿模型 X 轴平移 2 Å，镜头固定',('translate','B',2,0,0,'current')),
+            ('将选区所有帧的原子坐标平移 [1.5,-2,0]',('translate','selected',1.5,-2,0,'all')),
+            ('以原点为中心，把 A 链绕 Z 轴旋转 -90°',('rotate','A','z',-90,'origin','current')),
+            ('以 #2 为中心把 #10 绕 y 轴旋转 45 度',('rotate','#10','y',45,'#2','current')),
+            ('把选区绕 Z 轴旋转 15 度',('rotate','selected','z',15,'center','current')),
+            ('把 A 链绕方向 (1,1,0) 旋转 45 度',('rotate','A','1,1,0',45,'center','current')),
+            ('把镜头绕 Y 轴转 30 度',('turn','y',30)),
+            ('撤销上次坐标变换',('undo_transform',)),
+            ('恢复原始坐标',('reset_coordinates',)),
+            ('读原子 #10 的坐标',('coordinates','#10',0)),
+            ('测量 #1,#2,#3 的夹角',('measure_geometry','angle','#1,#2,#3')),
+            ('查看 #2、#3、#4、#5 的二面角',('measure_geometry','dihedral','#2,#3,#4,#5')),
+            ('试算把 #2 沿 Y 轴平移 -2 Å',('preview_translate','current',2,'y',-2)),
+        ]
+        for q,expect in rows:
+            with self.subTest(q=q):
+                self.drive(q)
+                self.assertEqual(self.calls,[('pymol',*expect)])
+
+    def test_missing_parameters_solicit_one_field_at_a_time(self):
+        previous=None
+        for q,field in [('旋转原子坐标','geo_scope'),('B 链','geo_axis'),('Z 轴','geo_angle')]:
+            event=self.drive(q,previous)
+            self.assertFalse(self.calls)
+            self.assertEqual(event['fields'],[field])
+            previous=dict(query=event['request'],fields=event['fields'])
+        self.drive('45 度',previous)
+        self.assertEqual(self.calls,[('pymol','rotate','B','z',45,'center','current')])
+        e=self.drive('把选区的原子坐标平移')
+        self.drive('(1,2,3)',dict(query=e['request'],fields=e['fields']))
+        self.assertEqual(self.calls,[('pymol','translate','selected',1,2,3,'current')])
+
+    def test_stop_or_missing_target_never_moves_the_whole_model(self):
+        for q in ['先别平移选区','不要旋转 B 链的坐标','选区绕 X 轴旋转，等我确认','当前选区平移 (2,3,0)','只读选区坐标']:
+            self.drive(q,selected=0)
+            self.assertFalse(self.calls,q)
+        exchange=Mock()
+        for q in ['查看选区的几何中心','把镜头绕 Z 轴转动 90 度','撤销上次旋转','把选区坐标绕 Z 轴旋转 90 度']:
+            messages=[]
+            turns=iter([dict(use='pymol'),dict(call=dict(tool='rotate',args=['all','z',90,'origin','all'])),dict(answer='拒绝')])
+            def decide(m):
+                messages.append(json.loads(m[-1]['content']))
+                return next(turns)
+            workflow.run(dict(context=ctx(),query=q),exchange,decide)
+            self.assertFalse(messages[-1]['receipt']['ok'])
+            exchange.assert_not_called()
+
+    def test_a_previous_request_cannot_authorize_an_unrelated_command(self):
+        pending=dict(query='将选区平移',fields=['geo_vector'])
+        move=dict(tool='translate',args=['selected',1,2,3,'current'])
+        for q,op,allowed in [('(1,2,3)',move,True),('换个问题，先看看距离',move,False),
+                             ('把 trace.xyz 里的原子平移',move,False),
+                             ('试算平移选区',move,False),
+                             ('不要转动镜头',dict(tool='turn',args=['z',20]),False)]:
+            exchange=Mock(return_value=dict(ok=True,result=1,text='ok'))
+            actions=iter([dict(use='pymol'),dict(call=op),dict(answer='结束')])
+            workflow.run(dict(context=ctx(),query=q,previous=pending),exchange,lambda m:next(actions))
+            self.assertEqual(exchange.called,allowed,q)
+
+    def test_named_attachments_and_cross_frame_queries_dont_jump(self):
+        files=[dict(backend='vmd',kind='trajectory',name='track.xyz',frames=9),dict(backend='charmm',kind='crd',name='card.crd')]
+        for q,action in [
+            ('track.xyz 第 3 帧原子 2 的坐标',('vmd','frame_xyz','track.xyz',3,2)),
+            ('查 track.xyz 的第 4 帧原子 1 和 2 的距离',('pymol','pdb_distance','track.xyz',1,2,4)),
+            ('track.xyz 第 3 帧最右的原子',('vmd','rightmost_marker','track.xyz',3)),
+            ('track.xyz 中标记 4 的 X 坐标最大在哪一帧',('vmd','peak_x_frame','track.xyz',4)),
+            ('看 card.crd 中标记 3 和 1 的直线距离',('charmm','card_distance','card.crd',3,1)),
+            ('分析选区第 2 到 6 帧的距离',('vmd','trajectory_stats','current','distance','selected',2,6,1)),
+            ('整条轨迹全部原子相对第 2 帧的未叠合 RMSD',('vmd','trajectory_stats','current','raw_rmsd','all',1,0,2)),
+        ]:
+            with self.subTest(q=q):
+                self.drive(q,files=files)
+                self.assertEqual(self.calls,[action])
+        self.drive('查 missing.xyz 的第 3 帧原子 1 和 2 的距离',files=files)
+        self.assertFalse(self.calls)
+        self.drive('查 track.xyz 第 38 帧原子 1 的坐标',files=files)
+        self.assertFalse(self.calls)
+
+    def test_frame_jump_uses_only_the_returned_peak(self):
+        self.drive('计算轨迹中 #2 和 #10 的距离，跳到最大值帧')
+        self.assertEqual(self.calls,[('vmd','trajectory_stats','current','distance','#2,#10',1,0,1),('vmd','frame',4)])
+
+    def test_precise_legacy_migrations(self):
+        self.assertEqual(geo.canonical('pymol',dict(tool='translate',args=[[1,0,-2],'%ui_pick'],kwargs=dict(camera=0))),
+                         dict(tool='translate',args=['selected',1,0,-2,'current']))
+        with self.assertRaises(ValueError):
+            geo.canonical('pymol',dict(tool='rotate',args=['z',30,'%old and chain "A"']))
+        with self.assertRaises(ValueError):
+            geo.canonical('pymol',dict(tool='rotate',args=['z',30,'selected'],kwargs=dict(camera=1)))
+
+    def test_fit_center_rmsf_and_explicit_navigation(self):
+        for q,expect in [
+            ('把 B 链的几何中心移到原点',[('pymol','center_coordinates','B',0,0,0,'current')]),
+            ('把选区所有帧的几何中心移至 (1,2,3)',[('pymol','center_coordinates','selected',1,2,3,'all')]),
+            ('将 A 链所有帧的坐标叠合到第 2 帧',[('pymol','align_coordinates','A',2,'all')]),
+            ('求 A 链未叠合 RMSF',[('vmd','atom_rmsf','current','A',1,0,0,0)]),
+            ('分析全部原子第 2 到 6 帧相对第 3 帧的叠合 RMSF',[('vmd','atom_rmsf','current','all',2,6,3,0)]),
+            ('不切帧，读取第 5 帧 #143 的位置',[('vmd','frame_xyz','current',5,143)]),
+            ('切到第 3 帧然后读 #10 的坐标',[('vmd','frame',3),('pymol','coordinates','#10',0)]),
+            ('撤销上一次坐标变换，查选区几何中心',[('pymol','undo_transform'),('pymol','coordinates','selected',0)]),
+            ('按文件顺序列出第 14 个原子的坐标',[('pymol','coordinates','all',13)]),
+        ]:
+            with self.subTest(q=q):
+                self.drive(q)
+                self.assertEqual(self.calls,expect)
+        for q,tool,args in [
+            ('叠合到第 1 帧后选区的 RMSF','align_coordinates',['selected',1,'current']),
+            ('不要切换帧，看看第 6 帧','frame',[6]),
+            ('只看刚才平移后的坐标','translate',['selected',1,0,0,'current']),
+            ('选区的坐标叠合到第 5 帧','align_coordinates',['selected',1,'current']),
+        ]:
+            with self.assertRaises(ValueError):
+                geo.guard(q,dict(tool=tool,args=args),ctx())
+
+    def test_chained_geometry_uses_received_frame_serial_and_target(self):
+        files=[dict(backend='vmd',name='points.xyz',kind='trajectory',frames=8),
+               dict(backend='gromacs',name='table.xvg',kind='table',columns=['frame','temp_K'])]
+        point=[1.25,-3,0.5]
+        def read(q):
+            calls=[]
+            def exchange(b,c):
+                calls.append((b,c['tool'],*c['args']))
+                values={'peak_x_frame':6,'temp_at_frame':307,'frame_xyz':point,'rightmost_marker':11,'center_coordinates':{}}
+                return dict(ok=True,text='ok',result=values[c['tool']])
+            workflow.run(dict(context=ctx(files=files),query=q),exchange)
+            return calls
+        self.assertEqual(read('points.xyz 的 #5 哪帧 X 最大？按帧号去 table.xvg 查 temp_K'),[
+            ('vmd','peak_x_frame','points.xyz',5),('gromacs','temp_at_frame','table.xvg',6)])
+        self.assertEqual(read('请读 points.xyz 第 2 帧最右点和对应的 XYZ'),[
+            ('vmd','rightmost_marker','points.xyz',2),('vmd','frame_xyz','points.xyz',2,11)])
+        q='先从 points.xyz 读第 3 帧 #5 的位置，再把当前结构选区形心移至这个点'
+        self.assertEqual(read(q),[('vmd','frame_xyz','points.xyz',3,5),('pymol','center_coordinates','selected',*point,'current')])
+        for results in ([],[dict(backend='vmd',call=dict(tool='frame_xyz',args=['points.xyz',3,5]),receipt=dict(ok=True,result=point))]):
+            with self.assertRaisesRegex(ValueError,'目标点'):
+                geo.guard(q,dict(tool='center_coordinates',args=['selected',9,9,9,'current']),ctx(files=files),results)
+        for query,tool,args in [
+                ('平移选区','translate',['selected',3,3,3,'current']),
+                ('旋转 A 链的坐标','rotate',['A','x',90,'origin','current']),
+                ('读取第 3 帧的坐标','frame',[3])]:
+            with self.assertRaises(ValueError):geo.guard(query,dict(tool=tool,args=args),ctx())

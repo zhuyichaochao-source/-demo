@@ -1,0 +1,50 @@
+#pickbar #geometryOpen{background:#1e383d;border:1px solid #4a7479;color:#a0ebd9}
+#pickbar #geometryOpen:hover,#pickbar #geometryOpen[aria-expanded=true]{color:#102723;background:#8be4d2}
+#pickbar #geometryOpen.dirty::after{content:" · 已变换";color:inherit;font-weight:600}
+#geometryPanel{position:absolute;right:18px;top:113px;width:min(336px,calc(100% - 32px));max-height:calc(100% - 221px);overflow:auto;overscroll-behavior:contain;z-index:6;color:#ebebfc;background:#181b29fa;border:1px solid #474960;border-radius:16px;box-shadow:0 14px 40px #03071444;font-size:13px;scrollbar-width:thin;scrollbar-color:#525570 #171925;line-height:1.5}
+#geometryPanel [hidden]{display:none!important}
+#geometryPanel .geomHead{padding:10px 15px 8px;gap:9px}
+.geomHead strong{font-size:15px}
+#geomPosition{font-size:11px;color:#96ddd0}
+#geometryPanel button{font-size:12px;padding:7px 9px;border:1px solid #42465c;background:#24283a;border-radius:8px}
+#geometryPanel button:hover:enabled{background:#373c56;border-color:#787d9b}
+#geometryPanel #geomClose{padding:0 4px;border:0;font-size:19px;background:transparent}
+#geometryPanel .geomTabs{display:grid;grid-template-columns:repeat(3,1fr);margin:0 14px;background:#10121d;border-radius:9px;padding:3px}
+#geometryPanel .geomTabs button{background:transparent;border:0;color:#adafc5;padding:6px 0}
+#geometryPanel .geomTabs [aria-pressed=true]{background:#393456;color:#e0d9ff}
+.geomBody{padding:3px 15px 13px}
+.geomBody label{display:flex;align-items:center;gap:9px;margin:10px 0;color:#c9cce4;white-space:nowrap;font-size:12px}
+#geometryPanel select,#geometryPanel input:not([type=range]){width:100%;min-width:0;padding:7px 8px;font-size:12px;background:#101320;border:1px solid #41465e;border-radius:7px;box-shadow:none;flex:1;font-variant-numeric:tabular-nums;color:white}
+#geometryPanel input:focus-visible{outline:2px solid #9ee5d4}
+.geomGrid,.geomButtons,.geomNumbers{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.geomGrid.pair,.geomButtons{grid-template-columns:repeat(2,minmax(0,1fr))}
+.geomGrid label{display:flex;flex-direction:column;align-items:stretch;gap:3px;margin:5px 0 8px}
+.geomGrid label:first-child{color:#fea4b6}
+.geomGrid label:nth-child(2){color:#92e7d2}
+.geomGrid label:nth-child(3){color:#b6afff}
+#geoSpan label{color:#c6c9e6}
+.geomCaption{color:#afb6d2;font-size:11px;line-height:1.6;overflow-wrap:anywhere}
+.geomButtons{margin:7px 0}
+#geometryPanel .geomPrimary,#geometryPanel #geoDemo{width:100%;margin-top:9px}
+#geometryPanel .geomPrimary{background:#8ce3d1;color:#102723;font-weight:600;border-color:#8ce3d1}
+#geometryPanel .geomPrimary:hover:enabled{background:#aaf6e7}
+#geometryPanel #geoDemo{color:#ccc1ff;margin-top:6px}
+#geoStatus{background:#11272d;color:#96ead6;padding:9px 10px;border-radius:8px;font-size:12px;overflow-wrap:anywhere;white-space:pre-wrap;max-height:140px;overflow:auto;margin-top:10px;font-variant-numeric:tabular-nums}
+#geoStatus.problem{background:#3b222e;color:#ffb3c0}
+#geoPlot{border-top:1px solid var(--line);padding-top:10px;margin-top:12px;font-size:12px}
+#geoPlotTitle{font-size:12px;line-height:1.5}
+#geoCSV{flex-shrink:0;color:#a5ebd8}
+#geoChart{display:block;width:100%;cursor:crosshair;margin:8px 0;touch-action:pan-y;background:#10131f;border-radius:8px}
+.geomNumbers{gap:5px;font-variant-numeric:tabular-nums}
+#geometryPanel .geomNumbers>*{background:#222638;border:1px solid #373b51;border-radius:7px;text-align:left;min-width:0;padding:6px 7px;overflow-wrap:anywhere}
+.geomNumbers small{display:block;font-size:10px;color:#bbc0db}
+.geomNumbers strong{font-size:13px;color:#f1f2ff}
+#geoSlider{min-width:20px;flex:1;accent-color:#8ce3d1;cursor:pointer}
+#geoCursor{font-size:11px;color:#96ead6;font-variant-numeric:tabular-nums}
+#geoPlot .row:has(#geoSlider){margin:9px 0 4px;gap:6px}
+#geometryPanel:not([hidden])~.float{display:none}
+@media(max-width:850px){
+ #geometryPanel{right:9px;top:60px;max-height:calc(100% - 76px);width:min(335px,calc(100% - 18px))}
+}
+section:has(#geometryPanel:not([hidden])){background:#101421}
+#geometryPanel .geomHead{position:sticky;top:0;z-index:2;background:#191b29}

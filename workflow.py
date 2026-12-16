@@ -13,6 +13,7 @@ import re
 import secrets
 import shared_project
 import web_commands as web
+import geometry_commands as geometry
 import threading
 import time
 
@@ -89,6 +90,7 @@ def interfaces(context):
                 menu[b].update(web.LEGACY.get(b,{}))
                 if b=='namd':
                     menu[b]['peak_step']=('ss',TABLES['peak_step'][1]+' 兼容旧版单文件名形式，后者只返回 TEMP 峰值步号。')
+    geometry.extend(menu,context)
     if context['frames']:
         menu.setdefault('vmd', {}).update(TRAJECTORY)
     if context.get('curve'):
@@ -160,6 +162,21 @@ def local_actions(q, ctx):
         yield {'answer':'已暂停，未执行操作。'}
         return
     if web.enabled(ctx) and not ctx.get('pymol_only'):
+        if (yield from geometry.joined_actions(q,ctx,call)):
+            if results:yield {'answer':'\n'.join(results)}
+            return
+        plan = geometry.plan(q,ctx)
+        if isinstance(plan,dict):
+            yield plan
+            return
+        if plan:
+            for op in plan:
+                result=yield from call(*op)
+                if op[1]=='trajectory_stats' and op[2]=='current' and ctx['frames'] and re.search(geometry.JUMP,q,re.I) and not re.search(geometry.NO_JUMP,q,re.I):
+                    if re.search('最小|最低|谷值',q):yield from call('vmd','frame',result['min_frame'])
+                    elif re.search('最大|最高|峰值',q):yield from call('vmd','frame',result['max_frame'])
+            yield {'answer':'\n'.join(results)}
+            return
         if (yield from web.join_actions(q,ctx,call)):
             if results:yield {'answer':'\n'.join(results)}
             return
@@ -207,7 +224,7 @@ def local_actions(q, ctx):
             yield {'ask':'请先上传多帧 PDB 或配套轨迹，或使用曲线联动示例。','fields':['trajectory']}
             return
         dest=re.search(r'(?:第|跳到|定位到|切换到)\s*(\d+)\s*帧',q)
-        if dest:
+        if dest and not (geometry.enabled(ctx) and re.search(geometry.NO_JUMP,q,re.I)):
             yield from call('vmd','frame',int(dest[1]))
         elif re.search('暂停|停止播放|播放|继续',q):
             yield from call('vmd','playback','暂停' if re.search('暂停|停止',q) else '播放')
@@ -336,12 +353,14 @@ inside_vmd 为 true 时，当前窗口只能直接操作 VMD。可以通过 shar
 current 的链名从 pdb_chains 选择，多链未指定时询问。native 只查看数据库。报告命中组数、全长相同条目和有差异的结果，不能推测功能。
 文件和链名须精确匹配。用户未指定文件且同类文件不唯一时先追问。请用中文回答。"""
     if web_mode:prompt += web.GUIDE
+    if geometry.enabled(ctx):prompt += geometry.GUIDE
     turn = [{'role':'system','content':prompt},
             {'role':'user','content':compact({'request':q,'workspace':ctx})}]
     if data.get('previous'):
         turn.insert(1,{'role':'user','content':compact({'previous_question':data['previous']})[:2500]})
     trace = []
-    request = web.followup(q,data.get('previous'),ctx) if web_mode and not infer else q
+    request = web.followup(q,data.get('previous'),ctx) if web_mode else q
+    if geometry.enabled(ctx):request=geometry.followup(request,data.get('previous'))
     rules = local_actions(request,ctx)
     def decide(messages):
         if infer:
@@ -353,8 +372,13 @@ current 的链名从 pdb_chains 选择，多链未指定时询问。native 只�
             raise ValueError('本轮未提供软件 '+b[:50]+'，请检查工作区或导入文件。')
         return {'dispatch':b,'interfaces':{k:v[1] for k,v in menu[b].items()}}
     def execute(b,call):
+        if geometry.enabled(ctx):call=geometry.canonical(b,call)
         if web_mode:call=web.canonical(b,call,ctx)
         validate(menu,b,call)
+        if geometry.enabled(ctx):
+            # Only a validated reply to the outstanding field may carry
+            # forward authorization. A new request stands on its own.
+            geometry.guard(request,call,ctx,trace)
         if call['tool']=='shared_state':
             shared=ctx['shared']
             return dict(ok=True,result=shared,text=shared_project.describe(shared))
@@ -368,7 +392,7 @@ current 的链名从 pdb_chains 选择，多链未指定时询问。native 只�
     event = {'type':'ask' if 'ask' in last else 'answer','text':answer}
     if web_mode and 'ask' in last:
         if isinstance(last.get('fields'),list):event['fields']=last['fields']
-        if not infer:event['request']=request
+        if not infer or request!=q:event['request']=request
     return event
 
 

@@ -12,6 +12,7 @@ suggestions()
 const v=$3Dmol.createViewer($('view'),{backgroundAlpha:0,antialias:true,preserveDrawingBuffer:true})
 function paint(){
 window.bioSelection?.track()
+window.geometryUI?.refresh()
 const c=tint?{color:colors[tint]}:{colorscheme:'Jmol'}
 v.setStyle({},[{cartoon:{color:colors[tint]||'spectrum',thickness:.5}},{stick:{...c,radius:.15},sphere:{...c,scale:.23}},{sphere:c},{line:{...c,linewidth:2}}][mode])
 decorate();v.render();Array.from($('styles').children).forEach((b,i)=>b.classList.toggle('active',mode===i))
@@ -30,6 +31,7 @@ if(typeof frameSlot!=='undefined'&&i!==frameSlot)stop()
 if(!formats[i]&&!samples[i].match(/^(ATOM  |HETATM)/m))throw Error('未找到 PDB 原子记录。')
 const m=v.addModel(samples[i],formats[i]||'pdb'), a=m.selectedAtoms({})
 if(!a.length||a.some(p=>![p.x,p.y,p.z].every(Number.isFinite))){v.removeModel(m);throw Error('坐标无效。')}
+if(formats[i]==='xyz')a.forEach((p,k)=>{p.serial=k+1})
 if(current&&idx!==i){projectID=crypto.randomUUID();window.links?.changed()}
 const sameAtoms=advance&&idx===i&&a.length===atoms.length&&a.every((p,k)=>{
  const old=atoms[k]
@@ -39,7 +41,7 @@ if(current)v.removeModel(current);current=m
 idx=i;model.selectedIndex=i;atoms=a
 window.bioFlow?.syncSession?.()
 if(!sameAtoms){mode=a.filter(p=>p.atom==='CA').length>=4?0:1;tint=''}
-v.removeAllLabels();v.removeAllShapes();initPicking(sameAtoms);paint()
+v.removeAllLabels();v.removeAllShapes();initPicking(sameAtoms);window.bioGeometry?.loaded();paint()
 if(!sameAtoms)reset()
 window.bioBlast?.refresh();window.bioDesktop?.loaded();window.analysisDesk?.loaded()
 $('name').textContent=['Crambin','双链甘氨酸示例'][i]||model.options[i].text
@@ -130,6 +132,7 @@ async function rawPost(path,body){
  if(!r.ok)throw Error();return r
 }
 async function render(){
+ if(window.bioGeometry?.dirty)return msg('当前坐标是网页预览。请用「导出 PNG」保留画面，或导出坐标副本后重新载入，再交给桌面渲染。')
  if(formats[idx]&&formats[idx]!=='pdb')return msg('PyMOL 后台需要 PDB 格式。')
  if($('ray').disabled)return
  $('ray').disabled=true;$('ray').textContent='渲染中…'
@@ -163,6 +166,13 @@ async function send(q){
  }
  if(['设置同步','视图同步','设置视图同步'].includes(launch)){
    field.value='';return window.links.openSettings()
+ }
+ if(['坐标与轨迹','打开坐标与轨迹','打开坐标变换','打开轨迹分析','轨迹几何分析'].includes(launch)){
+   field.value='';window.geometryUI.open(launch.includes('分析')?2:0);return
+ }
+ if(!window.bioFlow?.enabled&&/平移|二面角|几何中心|回转半径|rmsd|(?:原子|坐标|模型轴|选区|链).*旋转|旋转.*(?:坐标|原子|链)/i.test(q)){
+   window.geometryUI.open(/轨迹|rmsd/i.test(q)?2:0)
+   return msg('已打开几何面板。可在面板中直接操作，或通过科研工作流发送几何指令。')
  }
  if(launch==='重置视角'){
    field.value='';msg(q,'me');reset();return msg('已重置视角，保留选区和配色。')
@@ -432,6 +442,11 @@ $('import').onclick=()=>$('file').click()
 $('execute').onclick=()=>execute(software.value)
 $('desktop').onclick=()=>execute('VMD',true)
 async function execute(n,desktop=false,workflow=false){
+ if(window.bioGeometry?.dirty){
+   const notice='网页坐标预览还未另存。请导出并载入副本，或恢复原始坐标后再调用本机工具。'
+   if(workflow)throw Error(notice)
+   return msg(notice)
+ }
  if(desktop&&n==='VMD')return window.analysisDesk.openVMD(workflow)
  workspace(n)
  if(n==='PyMOL'){panel.hidden=true;return render()}
@@ -477,13 +492,15 @@ function play(){
  if(!frames.length)return msg('请先打开多帧 PDB 或轨迹。')
  stop();$('play').textContent='Ⅱ 暂停';timer=setInterval(()=>frame(frameNo+1),300);window.recommendations?.record('play')
 }
-function trajectory(list,name,reuseSlot){
+function trajectory(list,name,reuseSlot,format='pdb'){
  if(!list.length||list.length>120||list.reduce((n,f)=>n+(f.match(/^(ATOM  |HETATM)/gm)||[]).length,0)>100000)throw Error('轨迹预览最多 120 帧或 10 万个原子坐标。')
- window.analysisDesk?.disconnect()
+ stop();window.analysisDesk?.disconnect()
  $('timeline').replaceChildren();$('timeline').hidden=false
  frameStarted=false;frames=list
  if(reuseSlot!==undefined){frameSlot=reuseSlot;samples[frameSlot]=list[0]}
  else{frameSlot=samples.push(list[0])-1;model.add(new Option(name))}
+ if(format==='xyz')formats[frameSlot]='xyz'
+ else delete formats[frameSlot]
  const row=make('div',$('timeline'),'');row.className='row'
  make('button',row,'▶ 播放',()=>window.analysisDesk.toggle()).id='play'
  const bar=make('input',row,'');bar.id='seek';bar.type='range';bar.min=0;bar.max=list.length-1;bar.setAttribute('aria-label','轨迹帧');bar.oninput=()=>{stop();frame(+bar.value)}
@@ -575,8 +592,13 @@ async function readFile(f){
  const txt=await f.text(),ext=f.name.split('.').pop().toLowerCase(),n=software.value
  clearResult()
  if(['pdb','ent','sdf','mol2','xyz','gro'].includes(ext)){
- const list=txt.split(/^ENDMDL.*$/m).filter(x=>/^(ATOM  |HETATM)/m.test(x))
- if(list.length>1)return trajectory(list,f.name)
+ if(ext==='xyz'||(['pdb','ent'].includes(ext)&&/^(?:MODEL\b|ENDMDL\b)/m.test(txt))){
+   const parsed=window.bioMath.parse(f.name,txt)
+   if(parsed.frames.length>1){
+     workspace('VMD')
+     return trajectory(parsed.blocks,f.name,undefined,parsed.format)
+   }
+ }
  const i=samples.push(txt)-1;model.add(new Option(f.name));formats[i]=ext==='ent'?'pdb':ext
  try{load(i);panel.hidden=true}catch(e){samples.pop();model.remove(i);throw Error('无法识别结构。')}
  }else if(n==='BLAST+')hits(txt)

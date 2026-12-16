@@ -104,7 +104,7 @@ def followup(q,previous,ctx):
         if len(names)==1 and q.strip(' 。！') in (names[0],'用 '+names[0],'用'+names[0],'就用 '+names[0]):
             for candidate in named_files(request,ctx['files']):
                 request=request.replace(candidate['name'],' ')
-            request=re.sub(r'[\w.-]+\.(?:log|out|xvg|csv|xml)\b',' ',request,flags=re.I|re.ASCII)
+            request=re.sub(r'[\w.-]+\.(?:log|out|xvg|csv|xml|xyz|pdb|ent|crd)\b',' ',request,flags=re.I|re.ASCII)
             return request+'，用 '+names[0]
     if fields==['color'] and re.fullmatch(r'[蓝紫绿粉红黄橙青白]色?[。！]?',q):return request.rstrip('。')+q
     if fields in (['selection'],['atoms'],['step_ps']) and re.fullmatch('选好了|好了|继续|填好了|继续执行|已选好',q.strip('。！')):
@@ -120,6 +120,8 @@ def viewer_plan(q,ctx):
         return {'answer':'未修改网页。请单独发送需要执行的操作。'}
     if re.search('撤销.*(?:染色|配色|改色|着色)|撤回.*染色',q):return [('undo_color',)]
     if re.search('(?:旋转|转动|平移).*坐标|坐标.*(?:旋转|转动|平移)|按模型轴',q):
+        if (ctx.get('geometry') or {}).get('api')==1:
+            return {'ask':'请指定平移或旋转、目标原子范围及变换参数。','fields':['goal']}
         return {'answer':'当前网页不能直接修改原子坐标，未改变视角或结构。'}
     q=q.strip('。！ ')
     name=r'([\w-]{1,32})'
