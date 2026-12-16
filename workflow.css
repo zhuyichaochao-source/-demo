@@ -1,0 +1,40 @@
+.modebar {display:flex;align-items:center;padding:3px;border:1px solid #ffffff15;background:#10121e;border-radius:10px;gap:3px}
+.modebar button{padding:6px 11px;font-size:13px;color:#a9acc3;border-radius:7px}
+.modebar [aria-pressed="true"]{background:#393454;color:#e1d9ff}
+#flowFiles{padding:8px 17px;color:var(--dim);font-size:12px;border-bottom:1px solid var(--line)}
+#flowFiles .row{gap:6px}
+#attach{color:#c7b8ff;padding:6px 8px;background:#302c46;font-size:12px}
+#stepPs{width:65px;background:#111421;border:1px solid #414556;border-radius:6px;color:#e7e9fa;padding:5px 6px;appearance:textfield}
+#chips{display:flex;flex-wrap:wrap;gap:4px;max-height:76px;overflow:auto}
+#chips button{color:#92dfcb;max-width:100%;overflow:hidden;text-overflow:ellipsis;border:1px solid #72d7c536;padding:4px 7px;font-size:11px;background:#1b3433}
+#chips:not(:empty){margin-top:6px}
+#abortFlow{color:#ffaea8;background:#462939;padding:7px 11px}
+.trace.complete .readout:last-of-type{font-weight:600;color:#a7f3de}
+.flowIntro{padding:1px 0 5px}
+.flowIntro h3{font-size:16px;letter-spacing:.2px;line-height:1.5;margin:5px 0 2px}
+.flowIntro p{font-size:12px;color:#a6adc4;margin:3px 0 12px}
+.flowIntro .card{padding:9px 11px;background:linear-gradient(115deg,#252739,#1d202e);line-height:1.45}
+.flowIntro .card small{display:block;margin-top:3px;font-size:11px;color:#9ca6c3}
+.flowIntro .card span{background:#35304f;color:#c8bbff;min-width:28px;line-height:28px;text-align:center;border-radius:8px}
+.flowIntro .card:nth-of-type(2) span{background:#203b3f;color:#7be4ca}
+.flowIntro .card:hover{border-color:#9385dd}
+.trace{font-size:12px;border-radius:10px;background:#111420;border:1px solid var(--line);margin-top:12px;padding:10px 11px;overflow-wrap:anywhere}
+.trace>small{display:block;font-size:11px;letter-spacing:.35px;color:#bcb3ed}
+.trace details{border-left:1px solid #4d5064;margin:7px 0 0 4px;padding-left:12px}
+.trace summary{list-style:none;cursor:pointer;font-size:12px;color:#c6ccdf}
+.trace summary::-webkit-details-marker{display:none}
+.trace summary:before{content:"";display:inline-block;margin:0 9px 1px -16px;width:7px;height:7px;background:#a392f7;border-radius:50%}
+.trace .success summary:before{background:#64dfbe}
+.trace .failure summary:before{background:#fb988c}
+.trace summary:after{content:"＋";float:right;color:#858da9}
+.trace details[open] summary:after{content:"−"}
+.trace pre{white-space:pre-wrap;color:#a5b0cb;font:11px/1.6 Menlo,monospace;margin:5px 0;max-height:175px;overflow:auto}
+.trace .readout{color:#8ee0ce;margin:1px 0 0 17px;line-height:1.55}
+.trace .problem{color:#ffadac}
+.trace .pending{color:var(--dim);margin:6px 0 0}
+#log .reply{white-space:pre-wrap;line-height:1.7}
+#note{font-size:11px;line-height:1.5;margin:0 12px 10px;color:#a1a6bb}
+aside:has(#flowMode[aria-pressed=true])>.row{padding:8px 17px}
+aside:has(#flowMode[aria-pressed=true]) #log{padding:13px 17px}
+@media(min-width:851px){main{grid-template-columns:minmax(0,1fr) clamp(350px,31%,456px)}}
+@media(max-height:820px){#objects{max-height:118px}#objects summary{padding:2px 0}.composer{margin:7px 16px;padding:8px 12px}.composer textarea{height:40px}#flowFiles{padding:5px 16px}#models{padding-bottom:5px}}

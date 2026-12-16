@@ -3,6 +3,7 @@ const labels=['丝带','球棍','空间填充','线框'],colors={蓝:'#559eff',�
 let current,mode=0,tint='',atoms=[],spin=false,idx=0
 function msg(text,cls='reply'){const el=document.createElement('div');el.className=cls;el.textContent=text;log.append(el);log.scrollTop=log.scrollHeight}
 function suggestions(){
+if(window.bioFlow?.enabled)return window.bioFlow.examples()
 log.scrollTop=0;log.innerHTML='<h3>想怎么看这个结构？</h3><p>选择「原子」后点击结构，按住 Shift 可多选。点左下角色块染色，双击聚焦。</p><small>试试这些指令</small>'
 ;['切换到球棍模型','把结构染成紫色','开始自动旋转','载入双链示例并测量首个 Cα 距离'].forEach((q,i)=>{const b=document.createElement('button');b.className='card';b.innerHTML='<span>'+['◈','◉','⟳','↔'][i]+'</span>'+q;b.onclick=()=>send(q);log.append(b)})
 }
@@ -14,7 +15,11 @@ v.setStyle({},[{cartoon:{color:colors[tint]||'spectrum',thickness:.5}},{stick:{.
 decorate();v.render();Array.from($('styles').children).forEach((b,i)=>b.classList.toggle('active',mode===i))
 }
 function rotate(on){spin=on;v.spin(on?'y':false,.6);document.querySelector('.float').lastChild.classList.toggle('active',on)}
-function reset(){rotate(false);v.setView([0,0,0,0,0,0,0,1]);v.zoomTo();v.zoom(1.17);v.render()}
+function reset(){
+ const view=$('view'),aspect=view.clientWidth/Math.max(1,view.clientHeight)
+ rotate(false);v.setView([0,0,0,0,0,0,0,1]);v.zoomTo()
+ v.zoom(Math.min(1.17,Math.max(.5,aspect*1.12)));v.render()
+}
 const formats={}
 function load(i){
 if(typeof frameSlot!=='undefined'&&i!==frameSlot)stop()
@@ -84,12 +89,13 @@ async function render(){
  const img=await (await post('render',{pdb:samples[idx],mode,color:colors[tint]||'',paint:colorGroups().map(([hex,ids])=>({hex,serials:ids.map(i=>atoms[i].serial)}))})).blob()
  if($('img').src)URL.revokeObjectURL($('img').src)
  $('download').href=$('img').src=URL.createObjectURL(img)
- $('preview').showModal()
+ $('preview').showModal();return true
  }catch{msg('PyMOL 渲染失败，请检查本机环境和文件大小。')}
  finally{$('ray').disabled=false;$('ray').textContent='PyMOL 渲染'}
 }
 $('ray').onclick=render
 async function send(q){
+ if(window.bioFlow?.enabled)return window.bioFlow.send(q)
  q=q.trim();if(!q||$('go').disabled)return
  field.value=''
  const tone=Object.keys(colors).find(k=>q.includes(k))
@@ -214,12 +220,12 @@ function decorate(){
  $('selection').textContent=ruling?(first?'再点一个原子':'点击第一个原子'):chosen.size?(ident(atoms[chosen.values().next().value])+(chosen.size>1?' 等 '+chosen.size+' 原子':'')):''
  hint.hidden=true
 }
-function distance(a,b){
+function distance(a,b,announce=true){
  const text=Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z).toFixed(2)+' Å'
  v.removeAllLabels();v.removeAllShapes()
  v.addCylinder({start:a,end:b,radius:.055,color:'#ffe35a',dashed:true})
  v.addLabel(text,{position:{x:(a.x+b.x)/2,y:(a.y+b.y)/2,z:(a.z+b.z)/2},fontSize:16,backgroundColor:'#453879'})
- msg(ident(a)+' ↔ '+ident(b)+'　'+text);ruling=false;first=null;paint()
+ if(announce)msg(ident(a)+' ↔ '+ident(b)+'　'+text);ruling=false;first=null;paint();return text
 }
 function pick(a,viewer,e){
  hit=true;rotate(false);clearTips()
@@ -315,7 +321,7 @@ $('refresh').onclick=check
 $('import').onclick=()=>$('source').click()
 $('execute').onclick=()=>execute(software.value)
 $('desktop').onclick=()=>execute('VMD',true)
-async function execute(n,desktop=false){
+async function execute(n,desktop=false,workflow=false){
  workspace(n)
  if(n==='PyMOL'){panel.hidden=true;return render()}
  if(formats[idx]&&formats[idx]!=='pdb'&&!['NAMD','CHARMM','BLAST+'].includes(n))return msg('请先选择 PDB 结构。')
@@ -327,10 +333,11 @@ async function execute(n,desktop=false){
  if(r.error)return msg(r.error)
  const old=$('receipt');if(old)old.remove()
  const box=make('div',result,'');box.id='receipt';make('pre',box,r.text)
- msg(n+' · '+r.text.slice(0,130))
+ if(!workflow)msg(n+' · '+r.text.slice(0,130))
  for(const ext of ['sdf','gro'])if(r[ext]){
  const a=make('a',box,'下载 '+ext.toUpperCase());a.download='BioDesk.'+ext;a.href=URL.createObjectURL(new Blob([r[ext]],{type:'text/plain'}))
  }
+ return r.text
  }catch{msg(n+' 调用失败，请检查引擎和当前文件。')}
  finally{$('execute').disabled=false}
 }
@@ -420,6 +427,7 @@ async function readFile(f){
  try{load(i);panel.hidden=true}catch(e){samples.pop();model.remove(i);throw Error('无法识别结构。')}
  }else if(n==='BLAST+')hits(txt)
  else chart(txt,n)
+ if(window.bioFlow && !['pdb','ent','mol2','gro','xyz'].includes(ext))window.bioFlow.include(f.name,txt,n)
 }
 $('source').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(f)try{await readFile(f)}catch(e){msg(e.message)}}
 async function dispatch(q,local=false){

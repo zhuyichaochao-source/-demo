@@ -5,6 +5,7 @@ os.chdir(Path(__file__).resolve().parent)
 host='127.0.0.1:18762'
 actions=['丝带','球棍','空间填充','线框','默认配色','放大','缩小','开始旋转','停止旋转','重置','载入双链示例','载入1CRN','测量首个 Cα 距离','PyMOL渲染']+[x+'色' for x in '蓝紫绿粉红黄橙青白']
 import adapters
+import workflow
 actions+=adapters.actions
 from urllib.parse import urlsplit
 
@@ -36,23 +37,34 @@ def catalog(d):
     except PermissionError:return {'error':'未配置云端地址或 API 密钥，可改用本地模型'}
     except Exception:return {'error':'未读取到模型列表，可手动输入 ID'}
 
+def complete(d, messages):
+    model=str(d.get('model','')).strip()
+    if not model or len(model)>180:raise ValueError('请选择模型或输入模型 ID。')
+    c,headers,base=connection(d)
+    try:
+        payload=json.dumps(dict(model=model,messages=messages)).encode()
+        c.request('POST',base+'/chat/completions',payload,headers)
+        r=c.getresponse()
+        if r.status!=200:raise ValueError('模型接口返回 HTTP '+str(r.status))
+        return json.loads(r.read(1000000))
+    finally:
+        c.close()
+
 def plan(d):
     model=str(d.get('model','')).strip()
     if not model or len(model)>180:return {'error':'请选择模型或输入模型 ID。'}
-    try:c,headers,base=connection(d)
-    except PermissionError:return {'error':'请在启动前设置 BIODESK_BASE_URL 和 BIODESK_API_KEY。'}
     prompt='Convert a molecular viewer request to a JSON array of exact UI actions from this list: '+json.dumps(actions,ensure_ascii=False)+'. Output only JSON. No code. For unrelated or unsupported requests return []. 打开 means switch workspace, 调用 means call native tool. For pdbaa information use 查看数据库. Only switch structures on explicit request. Render last if requested.'
-    c.request('POST',base+'/chat/completions',json.dumps(dict(model=model,messages=[dict(role='system',content=prompt),dict(role='user',content=d['query'][:1500])])).encode(),headers)
-    r=c.getresponse()
-    if r.status!=200:return {'error':'模型接口返回 HTTP '+str(r.status)}
-    response=json.load(r)
+    try:
+        response=complete(d,[dict(role='system',content=prompt),dict(role='user',content=d['query'][:1500])])
+    except PermissionError:return {'error':'请在启动前设置 BIODESK_BASE_URL 和 BIODESK_API_KEY。'}
+    except ValueError as exc:return {'error':str(exc)}
     raw=response['choices'][0]['message']['content']
     a=json.loads(raw.strip().removeprefix('```json').removeprefix('```').strip().removesuffix('```'))
     if not isinstance(a,list) or len(a)>10 or any(x not in actions for x in a):raise ValueError()
     return {'actions':list(dict.fromkeys(a)), 'model':response.get('model',model)}
 class Handler(SimpleHTTPRequestHandler):
     def do_GET(self):
-        if self.headers.get('Host')!=host or self.path.split('?')[0] not in ['/','/index.html','/app.js','/3Dmol-min.js','/models.js']:return self.send_error(404)
+        if self.headers.get('Host')!=host or self.path.split('?')[0] not in ['/','/index.html','/app.js','/workflow.js','/workflow.css','/3Dmol-min.js','/models.js']:return self.send_error(404)
         super().do_GET()
     def end_headers(self):
         self.send_header('X-Frame-Options','DENY')
@@ -72,6 +84,13 @@ class Handler(SimpleHTTPRequestHandler):
                 data=json.dumps(adapters.invoke(json.loads(body))).encode();mime='application/json'
             elif self.path=='/models':
                 data=json.dumps(catalog(json.loads(body))).encode();mime='application/json'
+            elif self.path=='/workflow':
+                try:
+                    event=workflow.step(json.loads(body),complete)
+                except (ValueError,TypeError,KeyError) as exc:
+                    event={'type':'error','text':str(exc)[:260]}
+                data=json.dumps(event).encode()
+                mime='application/json'
             elif self.path=='/plan':
                 data=json.dumps(plan(json.loads(body))).encode();mime='application/json'
             else:return self.send_error(404)
