@@ -12,6 +12,7 @@ import queue
 import re
 import secrets
 import shared_project
+import web_commands as web
 import threading
 import time
 
@@ -69,6 +70,11 @@ def interfaces(context):
     if context.get('inside_pymol'):
         menu['pymol'].pop('load_sample')
         return menu
+    if web.enabled(context):
+        menu['pymol'].update(web.SELECTION)
+        for op in ('color','focus'):
+            schema,desc=menu['pymol'][op]
+            menu['pymol'][op]=(schema,desc+'。范围也可用 previous 或 @已保存名称。')
     if context.get('pymol_desktop'):
         menu['pymol']['desktop']=('', '打开当前结构的独立 PyMOL 窗口或定位已有窗口，不开启同步。参数 []。仅在用户明确要求打开 PyMOL 时使用')
     for f in context['files']:
@@ -76,6 +82,13 @@ def interfaces(context):
         table = FILES if f['kind'] == 'table' else EXTRA
         if b in table:
             menu.setdefault(b, {}).update(table[b])
+            if web.enabled(context) and f['kind']=='xml' and b=='openmm':
+                menu[b].update(web.XML)
+            if web.enabled(context) and table[b] is TABLES:
+                menu[b].update(web.ANALYSIS)
+                menu[b].update(web.LEGACY.get(b,{}))
+                if b=='namd':
+                    menu[b]['peak_step']=('ss',TABLES['peak_step'][1]+' 兼容旧版单文件名形式，后者只返回 TEMP 峰值步号。')
     if context['frames']:
         menu.setdefault('vmd', {}).update(TRAJECTORY)
     if context.get('curve'):
@@ -100,6 +113,8 @@ def validate(menu, backend, call):
     if tool not in menu.get(backend, {}):
         raise ValueError('此工作区没有提供该操作。')
     types = menu[backend][tool][0]
+    if backend=='namd' and tool=='peak_step' and 'last_step' in menu[backend] and isinstance(args,list) and len(args)==1:
+        types='s'
     if not isinstance(args, list) or len(args) != len(types):
         raise ValueError('参数个数不匹配。')
     if tool == 'blastp' and (args[0] not in ('1CRN', 'current') or
@@ -133,7 +148,9 @@ def local_actions(q, ctx):
 
     def file_for(b):
         candidates = [f for f in ctx['files'] if f['backend'] == b and f['kind']=='table']
-        named = [f for f in candidates if f['name'] in q]
+        named = web.named_files(q,candidates)
+        if not named and web.enabled(ctx):
+            named = [f for f in candidates if f['name']==ctx.get('active_file')]
         if len(named or candidates) == 1:
             return (named or candidates)[0]
 
@@ -142,6 +159,22 @@ def local_actions(q, ctx):
     if re.search('暂停执行|等我确认|先别|先不要|不要执行|先不执行|(?:不要|别|不要再|不必)(?:打开|启动|运行)', q):
         yield {'answer':'已暂停，未执行操作。'}
         return
+    if web.enabled(ctx) and not ctx.get('pymol_only'):
+        if (yield from web.join_actions(q,ctx,call)):
+            if results:yield {'answer':'\n'.join(results)}
+            return
+        plan = web.table_plan(q,ctx)
+        viewer = plan is None
+        if viewer:plan = web.viewer_plan(q,ctx)
+        if isinstance(plan,dict):
+            yield plan
+            return
+        if plan:
+            for action in plan:
+                if viewer:yield from call('pymol',*action)
+                else:yield from call(*action)
+            yield {'answer':'\n'.join(results)}
+            return
     wants_search = re.search(r'blastp|相似序列|相似蛋白|同源序列|同源蛋白|序列相似|序列比对|相似的序列|相似的蛋白|类似序列|类似的序列|相似性搜索|同源搜索|similar (?:proteins|sequences)|(?:blast|pdbaa).*(?:比对|搜索|检索)', q, re.I)
     if ctx.get('shared') is not None and (re.search('共享数据|共享状态|项目状态|两个窗口',q) or
             ctx.get('inside_pymol') and re.search('vmd|轨迹|帧|曲线',q,re.I) or
@@ -270,8 +303,11 @@ def run(data, exchange, infer=None):
     dt = ctx['step_ps']
     if dt is not None and (type(dt) not in (int,float) or not 0 < dt <= 1e30):
         raise ValueError('步长应为正数，单位为 ps/步。')
-    if not q or len(q)>2000 or len(compact(ctx))>15000:
+    web_mode = web.enabled(ctx)
+    if not q or len(q)>2000 or len(compact(ctx))>(25000 if web_mode else 15000):
         raise ValueError('指令或工作区信息不符合长度限制。')
+    if web_mode and re.search(r'等我确认|待确认|先别执行|先不要执行|不要执行|暂不执行|先不执行|等待确认|等我同意|暂不动手|先别查|先别动|暂不操作|do nothing until I confirm|wait for (?:my )?confirmation',q,re.I):
+        return {'type':'answer','text':'已暂停，未执行操作。'}
     if ctx.get('shared') is not None and re.fullmatch(r'(?:请)?(?:查看|读取|显示)?(?:共享数据|共享状态|项目状态)[。！]?',q):
         return {'type':'answer','text':shared_project.describe(ctx['shared'])}
     launch=re.search(r'(?:打开|启动|唤起|open)\s*(?:我的|桌面|本机的?|本地的?)*\s*pymol',q,re.I)
@@ -299,12 +335,14 @@ inside_vmd 为 true 时，当前窗口只能直接操作 VMD。可以通过 shar
 相似蛋白和序列检索用 blast 后端的 blastp。仅在 workspace.blastp 为 true 时可用。内置 crambin 用 ["1CRN","A"]，无需切换视图。
 current 的链名从 pdb_chains 选择，多链未指定时询问。native 只查看数据库。报告命中组数、全长相同条目和有差异的结果，不能推测功能。
 文件和链名须精确匹配。用户未指定文件且同类文件不唯一时先追问。请用中文回答。"""
+    if web_mode:prompt += web.GUIDE
     turn = [{'role':'system','content':prompt},
             {'role':'user','content':compact({'request':q,'workspace':ctx})}]
     if data.get('previous'):
         turn.insert(1,{'role':'user','content':compact({'previous_question':data['previous']})[:2500]})
     trace = []
-    rules = local_actions(q,ctx)
+    request = web.followup(q,data.get('previous'),ctx) if web_mode and not infer else q
+    rules = local_actions(request,ctx)
     def decide(messages):
         if infer:
             return infer(messages)
@@ -315,6 +353,7 @@ current 的链名从 pdb_chains 选择，多链未指定时询问。native 只�
             raise ValueError('本轮未提供软件 '+b[:50]+'，请检查工作区或导入文件。')
         return {'dispatch':b,'interfaces':{k:v[1] for k,v in menu[b].items()}}
     def execute(b,call):
+        if web_mode:call=web.canonical(b,call,ctx)
         validate(menu,b,call)
         if call['tool']=='shared_state':
             shared=ctx['shared']
@@ -323,9 +362,14 @@ current 的链名从 pdb_chains 选择，多链未指定时询问。native 只�
         if not isinstance(result,dict) or type(result.get('ok')) is not bool or len(compact(result))>6000:
             raise ValueError('工作区回执无效或过长。')
         return result
-    answer = loop.run_turn(turn,trace,dispatch=dispatch,execute=execute,decide=decide,max_steps=16)
+    recall = web.page_reader(data.get('archive')) if web_mode and infer else None
+    answer = loop.run_turn(turn,trace,dispatch=dispatch,execute=execute,decide=decide,recall=recall,max_steps=16)
     last = json.loads(turn[-1]['content'])
-    return {'type':'ask' if 'ask' in last else 'answer','text':answer}
+    event = {'type':'ask' if 'ask' in last else 'answer','text':answer}
+    if web_mode and 'ask' in last:
+        if isinstance(last.get('fields'),list):event['fields']=last['fields']
+        if not infer:event['request']=request
+    return event
 
 
 class Cancelled(Exception):

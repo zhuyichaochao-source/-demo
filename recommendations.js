@@ -45,6 +45,14 @@ window.recommendations=(()=>{
      focus();scene()
      if(s.selected===2&&agent)add('measure','测量选中原子的距离','测距')
      add('clear','清除选择','选区')
+     if(agent){
+       add('localSticks','把选中的原子显示为球棍','选区')
+       add('localSpheres','把选中的原子显示为球体','选区')
+       add('localLines','把选中的原子显示为线框','选区')
+       add('localReset','恢复选区默认样式','选区')
+       const name=window.bioSelection?.nextName?.()
+       if(name)add('saveSelection','保存选区为 '+name,'选区')
+     }
    }
    if(s.rotating)add('stop','停止旋转','显示')
    if(s.hidden)add('show','显示全部','显示')
@@ -83,8 +91,8 @@ window.recommendations=(()=>{
      if(native[s.workspace]&&inventory.tools?.[s.workspace])add(native[s.workspace],'调用'+s.workspace,'本机工具')
      if(!s.pymol&&!s.vmd)mol()
    }
+   if(historyColors.length&&(agent||s.painted||tint))add('undo','撤销上次染色','染色')
    if(s.painted||tint){
-     if(historyColors.length)add('undo','撤销上次染色','染色')
      render();add('colors','恢复默认配色','染色')
    }
    if(last==='style'||last==='focus')render()
@@ -103,11 +111,12 @@ window.recommendations=(()=>{
    add('reset','重置视角','显示');add('zoom','放大','显示');add('unzoom','缩小','显示')
    add('examples','打开 1CRN 八软件示例','示例')
    shared()
+   if(agent&&window.bioFlow.hasHistory?.())add('history','查看历史记录','历史')
    return items
  }
  function snapshot(){
    const context=state(),options=candidates(context),settings=webSettings()
-   const key=JSON.stringify([idx,version,context,options.map(o=>o.id),settings.provider,settings.model,settings.port])
+   const key=JSON.stringify([idx,version,context,options.map(o=>[o.id,o.text]),settings.provider,settings.model,settings.port])
    const ranked=result?.key===key?result:null
    const ids=ranked?.rank||[]
    const priority=id=>{const i=ids.indexOf(id);return i<0?ids.length:i}

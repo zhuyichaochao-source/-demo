@@ -260,9 +260,9 @@ window.analysisDesk=(()=>{
  function curve(data,save=true){
    curveData=data
    const {txt,n,name,row,rows,headers,pick}=data
-   const label=txt.match(/^@\s*xaxis\s+label\s+"([^"]+)"/im)?.[1]||headers[0]||'X'
+   const label=data.xLabel||txt.match(/^@\s*xaxis\s+label\s+"([^"]+)"/im)?.[1]||headers[0]||'X'
    data.axis=label
-   const unit=label.match(/\b(fs|ps|ns)\b/i)?.[1].toLowerCase()
+   const unit=data.axisUnit||label.match(/\b(fs|ps|ns)\b/i)?.[1].toLowerCase()
    data.toPs=({fs:.001,ps:1,ns:1000})[unit]
    data.steps=/^(step|ts)$/i.test(label)
    data.axisBlocked=/resid|atom|残基|原子/i.test(label)

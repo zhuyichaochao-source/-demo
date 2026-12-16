@@ -11,6 +11,7 @@ log.scrollTop=0;log.innerHTML='<h3>想怎么看这个结构？</h3><p>选择「�
 suggestions()
 const v=$3Dmol.createViewer($('view'),{backgroundAlpha:0,antialias:true,preserveDrawingBuffer:true})
 function paint(){
+window.bioSelection?.track()
 const c=tint?{color:colors[tint]}:{colorscheme:'Jmol'}
 v.setStyle({},[{cartoon:{color:colors[tint]||'spectrum',thickness:.5}},{stick:{...c,radius:.15},sphere:{...c,scale:.23}},{sphere:c},{line:{...c,linewidth:2}}][mode])
 decorate();v.render();Array.from($('styles').children).forEach((b,i)=>b.classList.toggle('active',mode===i))
@@ -36,6 +37,7 @@ const sameAtoms=advance&&idx===i&&a.length===atoms.length&&a.every((p,k)=>{
 })
 if(current)v.removeModel(current);current=m
 idx=i;model.selectedIndex=i;atoms=a
+window.bioFlow?.syncSession?.()
 if(!sameAtoms){mode=a.filter(p=>p.atom==='CA').length>=4?0:1;tint=''}
 v.removeAllLabels();v.removeAllShapes();initPicking(sameAtoms);paint()
 if(!sameAtoms)reset()
@@ -140,6 +142,7 @@ async function render(){
 $('ray').onclick=render
 async function send(q){
  if(!q.trim()||$('go').disabled)return
+ if(window.bioFlow?.enabled&&window.bioFlow.intercept?.(q))return
  $('completionHint').hidden=true
  const launch=q.replace(/[\s，,。！!]/g,'')
  const pyOnly=/^(?:请|帮我|给我|请帮我)?(?:只|单独|仅)?(?:打开|启动|唤起)(?:我的|本地|桌面)?pymol(?:桌面|窗口)?(?:(?:不用|不要|不必|别)(?:打开|启动)?vmd)?$/i.test(launch)
@@ -164,7 +167,7 @@ async function send(q){
  if(launch==='重置视角'){
    field.value='';msg(q,'me');reset();return msg('已重置视角，保留选区和配色。')
  }
- if(launch==='撤销上次染色'){
+ if(launch==='撤销上次染色'&&!window.bioFlow?.enabled){
    field.value='';msg(q,'me')
    if(!historyColors.length)return msg('当前结构没有可撤销的染色。')
    undoDye();return msg('已撤销上次染色。')
@@ -234,14 +237,18 @@ function localStyle(ids,style){
  }
  paint();window.recommendations?.record('style')
 }
-function menu(ids,title,x,y){
+function menu(ids,title,x,y,savedName){
  clearTips();popup.replaceChildren();make('strong',popup,title)
  const item=(s,fn)=>make('button',popup,s,()=>{popup.hidden=true;fn()})
  item('聚焦',()=>focusOn(ids))
  item('选中',()=>choose(ids,false,false))
+ if(savedName)item('删除此选区名称',()=>window.bioSelection.perform('drop_selection',[savedName]))
+ else item('保存选区…',()=>window.bioSelection.namePick(ids,x,y))
  item('显示球棍',()=>localStyle(ids,'stick'))
  item('显示球体',()=>localStyle(ids,'sphere'))
+ item('显示线框',()=>localStyle(ids,'line'))
  item('隐藏',()=>hide(ids))
+ if(ids.some(i=>hiddenAtoms.has(i)))item('取消隐藏',()=>showAtoms(ids))
  item('标注',()=>annotate(ids))
  item('着色…',()=>palette(ids,x,y))
  item('恢复默认显示',()=>localStyle(ids,'reset'))
@@ -258,33 +265,43 @@ function palette(ids,x,y){
 function hide(ids){
  ids.forEach(i=>{hiddenAtoms.add(i);chosen.delete(i)});first=null;paint();window.recommendations?.record('hide')
 }
+function showAtoms(ids){
+ ids.forEach(i=>hiddenAtoms.delete(i));paint();window.recommendations?.record('show')
+}
 function annotate(ids){
  const a=atoms[ids[0]];if(!a)return
  v.addLabel(ident(a),{position:a,fontSize:13,backgroundColor:'#35314d',backgroundOpacity:.9});v.render()
 }
-function row(label,ids,selected=false){
+function row(label,ids,selected=false,savedName){
  const el=make('div',$('rows'),'');el.className='obj'
  const b=make('button',el,label,e=>selected?focusOn(ids):choose(ids,e.shiftKey))
  b.title=label+' · 点击选择';if(selected)b.className='chosen'
  if(ids.every(i=>hiddenAtoms.has(i)))b.style.opacity='.4'
- b.oncontextmenu=e=>{e.preventDefault();menu(ids,label,e.clientX,e.clientY)}
- for(const [letter,desc,fn] of [['A','操作菜单',e=>menu(ids,label,e.clientX,e.clientY)],['S','恢复显示',()=>localStyle(ids,'reset')],['H','隐藏',()=>hide(ids)],['L','标注首个原子',()=>annotate(ids)],['C','着色',e=>palette(ids,e.clientX,e.clientY)]]){
+ const openMenu=e=>menu(ids,label,e.clientX,e.clientY,savedName)
+ b.oncontextmenu=e=>{e.preventDefault();openMenu(e)}
+ for(const [letter,desc,fn] of [['A','操作菜单',openMenu],['S','恢复显示',()=>localStyle(ids,'reset')],['H','隐藏',()=>hide(ids)],['L','标注首个原子',()=>annotate(ids)],['C','着色',e=>palette(ids,e.clientX,e.clientY)]]){
  const control=make('button',el,letter,fn);control.title=desc;control.setAttribute('aria-label',label+' '+desc)
  }
 }
 let chains,residues
 function decorate(){
- const groups=new Map()
- for(const [i,k] of overrides){if(!groups.has(k))groups.set(k,[]);groups.get(k).push(i)}
- for(const [k,ids] of groups){
- const color=colors[k]||colors[tint]||'#84d4eb'
- const style=k==='sphere'||mode===2&&k!=='stick'?{sphere:{color}}:mode===0&&k!=='stick'?{cartoon:{color},stick:{color,radius:.15}}:{stick:{color,radius:.18},sphere:{color,scale:.24}}
- v.setStyle(selection(ids),style)
- }
  for(const [color,ids] of colorGroups()){
  const key=selection(ids)
  const style=mode===0?{cartoon:{color,thickness:.5},sphere:{color,scale:.28}}:mode===1?{stick:{color,radius:.15},sphere:{color,scale:.26}}:mode===2?{sphere:{color}}:{line:{color,linewidth:3},sphere:{color,scale:.16}}
  v.setStyle(key,style)
+ }
+ // Local styles and local colors are independent. Neither the global render
+ // mode nor the pink selection highlight should replace a requested style.
+ const groups=new Map()
+ for(const [i,kind] of overrides){
+   const color=chosen.has(i)?'#ff52bc':dyes.get(i)||colors[tint]||'#84d4eb'
+   const key=kind+color
+   if(!groups.has(key))groups.set(key,{kind,color,ids:[]})
+   groups.get(key).ids.push(i)
+ }
+ for(const {kind,color,ids} of groups.values()){
+   const style=kind==='sphere'?{sphere:{color}}:kind==='line'?{line:{color,linewidth:2}}:{stick:{color,radius:.18},sphere:{color,scale:.24}}
+   v.setStyle(selection(ids),style)
  }
  $('paints').hidden=ruling||(!chosen.size&&!historyColors.length&&!dyes.size)
  $('selectedCount').textContent=chosen.size?'选中 '+chosen.size+' 个原子':'已染色 '+dyes.size+' 个原子'
@@ -292,11 +309,13 @@ function decorate(){
  $('swatches').style.display=chosen.size?'flex':'none'
  $('undoColor').disabled=!historyColors.length
  $('dropColor').disabled=!dyes.size
+ const highlight=[...chosen].filter(i=>!overrides.has(i))
+ if(highlight.length)v.setStyle(selection(highlight),{...(mode===0?{cartoon:{color:'#ff52bc',thickness:.5}}:{}),sphere:{color:'#ff52bc',scale:mode===2?1.035:.36},stick:{color:'#ff74c8',radius:.16}})
  if(hiddenAtoms.size)v.setStyle(selection(hiddenAtoms),{})
- if(chosen.size)v.setStyle(selection(chosen),{...(mode===0?{cartoon:{color:'#ff52bc',thickness:.5}}:{}),sphere:{color:'#ff52bc',scale:mode===2?1.035:.36},stick:{color:'#ff74c8',radius:.16}})
  $('rows').replaceChildren()
  row(model.options[idx].text,indices(atoms))
  for(const [k,ids] of chains)row('　链 '+(k||'–'),ids)
+ window.bioSelection?.renderRows()
  if(chosen.size)row('(sele) · '+chosen.size+' 原子',[...chosen],true)
  for(const b of seq.querySelectorAll('button'))b.classList.toggle('chosen',b.ids.some(i=>chosen.has(i)))
  $('ruler').classList.toggle('active',ruling)
@@ -330,6 +349,7 @@ function pick(a,viewer,e){
 function initPicking(sameAtoms=false){
  first=null;lastHit=null;ruling=false;clearTips()
  if(!sameAtoms){
+  window.bioSelection?.reset()
   dyes.clear();historyColors.length=0
   chosen.clear();hiddenAtoms.clear();overrides.clear()
   chains=new Map();residues=new Map();seq.replaceChildren()
@@ -471,13 +491,20 @@ function trajectory(list,name,reuseSlot){
  make('button',row,'连接 VMD',()=>execute('VMD',true)).id='trackVmd'
  frame(0);frameStarted=true;window.analysisDesk?.mapping();window.recommendations?.record('trajectory')
 }
-function chart(txt,n,name='数据曲线',save=true){
+function readCurve(txt,n,name){
+ // Use the attachment reader before changing the plot. A rejected segment must
+ // never be plotted by the permissive generic text reader.
+ const xvg=/\.xvg$/i.test(name)
+ const namd=n==='NAMD'||/^\s*ETITLE:/m.test(txt)
+ if(xvg||namd||(n==='GROMACS'&&!/\.csv$/i.test(name))){
+   const backend=namd&&!xvg?'namd':'gromacs'
+   return window.bioTables.parseTable(name,txt,backend)
+ }
  let headers=[],rows=[],legend=[]
  const split=l=>l.trim().split(/[\s,]+/).map(Number)
  for(let l of txt.split(/\r?\n/)){
  l=l.trim()
  if(!l)continue
- if(n==='NAMD'){if(l.startsWith('ETITLE:'))headers=l.split(/\s+/).slice(1);if(!l.startsWith('ENERGY:'))continue;l=l.slice(7)}
  if(n==='CHARMM'){if(/^DYNA\s+\w+>/.test(l)&&l.includes('Step'))headers=l.split('>')[1].trim().split(/\s+/);if(!/^DYNA>/.test(l))continue;l=l.slice(5)}
  if(/^@\s+s\d+\s+legend/.test(l)){legend.push(l.split('"')[1]);continue}
  if(l.includes(',')&&/^[#"]|^[A-Za-z]/.test(l)){headers=l.replace(/[#"]/g,'').split(',');continue}
@@ -486,7 +513,13 @@ function chart(txt,n,name='数据曲线',save=true){
  }
  if(!rows.length)throw Error('未找到有效曲线数据。')
  const size=rows[0].length;rows=rows.filter(r=>r.length===size)
+ return {header:headers,rows,legend}
+}
+function chart(txt,n,name='数据曲线',save=true){
+ const {header:headers,rows,legend=[],units,warning}=readCurve(txt,n,name)
+ const size=rows[0].length
  $('curveBox').hidden=false;$('curveBox').replaceChildren()
+ if(warning)make('small',$('curveBox'),warning).className='problem'
  const row=make('div',$('curveBox'),'');row.className='row'
  const pick=make('select',row,'');for(let i=1;i<size;i++)pick.add(new Option(headers[i]||legend[i-1]||'列 '+(i+1),i))
  const readout=make('small',row,''),cv=make('canvas',$('curveBox'),'');cv.width=960;cv.height=300
@@ -499,7 +532,8 @@ function chart(txt,n,name='数据曲线',save=true){
  c.strokeStyle='#75e6c8';c.lineWidth=3;c.beginPath();for(const r of rows)c.lineTo(x(r),y(r));c.stroke()
  c.fillStyle='#ffa6da';c.beginPath();c.arc(x(rows[at]),y(rows[at]),7,0,Math.PI*2);c.fill()
  c.beginPath();c.moveTo(x(rows[at]),40);c.lineTo(x(rows[at]),250);c.setLineDash([5,5]);c.strokeStyle='#ffa6da';c.stroke();c.setLineDash([])
- readout.textContent=(headers[0]||'X')+' '+rows[at][0]+' · '+rows[at][j]+'　共 '+rows.length+' 点'
+ const unit=units?.[j]
+ readout.textContent=(headers[0]||'X')+' '+rows[at][0]+' · '+rows[at][j]+(unit?' '+unit:'')+'　共 '+rows.length+' 点'
  cv.onclick=e=>{
    const target=e.offsetX*960/cv.clientWidth
    const at=rows.reduce((best,r,i)=>Math.abs(x(r)-target)<Math.abs(x(rows[best])-target)?i:best,0)
@@ -508,7 +542,7 @@ function chart(txt,n,name='数据曲线',save=true){
  }
  graph=cv;pick.setAttribute('aria-label','曲线指标')
  pick.onchange=()=>{draw();window.analysisDesk.clearPoint()};draw()
- window.analysisDesk.curve({txt,n,name,rows,pick,headers,legend,draw,row},save)
+ window.analysisDesk.curve({txt,n,name,rows,pick,headers,legend,draw,row,xLabel:units&&headers[0],axisUnit:units?.[0]},save)
 
 }
 function hits(txt){
@@ -585,6 +619,7 @@ function colorGroups(){
 function dye(ids,hex){
  if(!ids.length)return
  if(hex&&!new Set(dyes.values()).has(hex)&&new Set(dyes.values()).size>=256)return msg('单个结构最多使用 256 种局部颜色。')
+ window.bioSelection?.track()
  historyColors.push(ids.map(i=>[i,dyes.get(i)]))
  if(historyColors.length>30)historyColors.shift()
  for(const i of ids){if(hex)dyes.set(i,hex);else dyes.delete(i)}
@@ -596,6 +631,123 @@ function undoDye(){
  for(const [i,old] of changes)if(old)dyes.set(i,old);else dyes.delete(i)
  chosen.clear();paint();window.recommendations?.record('undo')
 }
+// BioDesk selection API. Atom indices stay in this tab and are valid only
+// while the model and atom ordering are unchanged. The agent gets summaries.
+window.bioSelection=(()=>{
+ const named=new Map()
+ let revision=0,current=[],previous=[]
+ function reset(){
+   current=[];previous=[];named.clear();revision++
+ }
+ function track(){
+   const next=[...chosen]
+   if(next.length===current.length&&next.every((n,i)=>n===current[i]))return
+   if(current.length)previous=current
+   current=next;revision++
+ }
+ function ids(key){
+   track()
+   if(typeof key!=='string'||!key)throw Error('请指定选区、链名或全部原子。')
+   if(key==='all')return indices(atoms)
+   if(key==='selected'){
+     if(!current.length)throw Error('请先点选原子、残基或链。')
+     return current.slice()
+   }
+   if(key==='previous'){
+     if(!previous.length)throw Error('当前结构没有可用的上一个选区。')
+     return previous.slice()
+   }
+   if(key.startsWith('@')){
+     const pick=named.get(key.slice(1))
+     if(!pick)throw Error('找不到已保存选区 '+key+'。')
+     return pick.slice()
+   }
+   if(!chains.has(key))throw Error('指定链不存在。当前链为 '+[...chains.keys()].join('、'))
+   return chains.get(key).slice()
+ }
+ function context(){
+   track()
+   const brief=list=>({count:list.length,sample:list.slice(0,4).map(i=>ident(atoms[i]).slice(0,80))})
+   return {revision,current:brief(current),previous:brief(previous),
+     saved:Array.from(named,([name,list])=>({name,count:list.length})),undo_color:!!historyColors.length}
+ }
+ function nextName(){
+   if(named.size>=16)return ''
+   let n=1
+   while(named.has('site'+n))n++
+   return 'site'+n
+ }
+ function savePick(name,list){
+   if(typeof name!=='string'||!/^[\p{L}\p{N}_-]{1,32}$/u.test(name))throw Error('名称限 1 至 32 个字母、汉字、数字、下划线或短横线。')
+   if(named.has(name))throw Error('选区名称已存在，请使用其他名称。')
+   if(named.size>=16)throw Error('当前结构已保存 16 个选区，请先删除不用的名称。')
+   if(!list.length)throw Error('不能保存空选区。')
+   named.set(name,list.slice());revision++;paint();window.recommendations?.record('saveSelection')
+ }
+ function namePick(list,x,y){
+   clearTips();popup.replaceChildren()
+   make('strong',popup,'保存选区 · '+list.length+' 个原子')
+   const input=make('input',popup,''),error=make('small',popup,'')
+   input.placeholder='输入选区名称';input.setAttribute('aria-label','选区名称');input.style.width='100%'
+   const submit=()=>{
+     try{savePick(input.value.trim(),list);popup.hidden=true}
+     catch(e){error.textContent=e.message}
+   }
+   make('button',popup,'保存',submit)
+   input.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();submit()}}
+   place(popup,x,y);input.focus()
+ }
+ function renderRows(){
+   for(const [name,list] of named)row('@'+name+' · '+list.length+' 原子',list,false,name)
+ }
+ const styles={sticks:'stick',spheres:'sphere',lines:'line',reset:'reset'}
+ function perform(tool,args){
+   const [key,value]=args
+   const ok=(result,text)=>({ok:true,result,text})
+   if(tool==='undo_color'){
+     const changes=historyColors.at(-1)
+     if(!changes)throw Error('当前结构没有可撤销的染色。')
+     undoDye()
+     return ok({count:changes.length},'已撤销上次染色，恢复了 '+changes.length+' 个原子的配色。')
+   }
+   if(tool==='drop_selection'){
+     if(!named.delete(key))throw Error('找不到已保存选区 @'+key+'。')
+     revision++;paint();window.recommendations?.refresh()
+     return ok({name:key},'已删除选区名称 @'+key+'，未删除原子。')
+   }
+   if(!['count_atoms','show_as','hide','show','label','save_selection','restore_selection'].includes(tool))return
+   const list=tool==='count_atoms'&&key==='selected'&&!chosen.size?[]:ids(key)
+   const result={scope:key,count:list.length}
+   if(tool==='count_atoms')return ok(result,'共 '+list.length+' 个原子。')
+   if(tool==='save_selection'){
+     savePick(value,list)
+     return ok({...result,name:value},'已保存 @'+value+'，共 '+list.length+' 个原子。')
+   }
+   if(tool==='restore_selection'){
+     ruling=false;first=null;lastHit=null
+     choose(list,false,false)
+     return ok(result,'已选中 '+list.length+' 个原子。')
+   }
+   if(tool==='show_as'){
+     if(!Object.hasOwn(styles,value))throw Error('局部样式仅支持 sticks、spheres、lines 或 reset。')
+     localStyle(list,styles[value])
+     const display={sticks:'球棍',spheres:'球体',lines:'线框',reset:'默认样式'}
+     return ok({...result,style:value},list.length+' 个原子已切换到'+display[value]+'。')
+   }
+   if(tool==='label'){
+     if(hiddenAtoms.has(list[0]))throw Error('首个原子已隐藏，请先取消隐藏。')
+     const label=ident(atoms[list[0]])
+     annotate(list)
+     return ok({scope:key,count:1,label},'已标注首个原子 '+label+'。')
+   }
+   const hiding=tool==='hide'
+   const changed=list.filter(i=>hiddenAtoms.has(i)!==hiding)
+   if(hiding)hide(changed)
+   else showAtoms(changed)
+   return ok({...result,changed:changed.length},(hiding?'已隐藏':'已取消隐藏')+' '+changed.length+' 个原子。')
+ }
+ return {track,reset,ids,context,perform,namePick,renderRows,nextName}
+})()
 $('undoColor').onclick=undoDye
 $('dropColor').onclick=()=>dye(chosen.size?[...chosen]:[...dyes.keys()],null)
 for(const [name,hex] of Object.entries(colors)){

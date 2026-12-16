@@ -184,6 +184,45 @@ test('immediate recommendations follow selection, measurement, coloring and play
   assert.ok(!r.snapshot().options.some(o=>o.id==='temperature'))
 })
 
+test('agent selection, undo and history suggestions respect mode, capacity and local data',async()=>{
+  const {context:c,type,press,field}=composer()
+  const r=c.window.recommendations
+  const ids=()=>r.snapshot().options.map(o=>o.id)
+  const local=['localSticks','localSpheres','localLines','localReset','saveSelection']
+  let name='site2'
+  c.window.bioSelection={nextName:()=>name,context:()=>({saved:[{name:'private-pick'}]})}
+  c.window.bioFlow.hasHistory=()=>false
+  assert.ok(!ids().some(id=>[...local,'undo','history'].includes(id)))
+  c.chosen.add(1);c.chosen.add(2);r.record('select')
+  assert.deepEqual([...ids().slice(0,5)],['measure','dye','focus','scene','clear'])
+  assert.ok(local.every(id=>ids().includes(id)))
+  type('保存选区')
+  name='site3'
+  assert.equal(press(),false,'a displayed but now occupied name cannot be accepted')
+  r.refresh()
+  assert.equal(press(),true)
+  assert.equal(field.value,'保存选区为 site3')
+  c.historyColors.push([]);c.window.bioFlow.hasHistory=()=>true
+  assert.equal(ids().filter(id=>id==='undo').length,1)
+  assert.ok(ids().includes('history'))
+  c.provider.value='cloud'
+  let payload
+  c.rawPost=async(route,body)=>{
+    payload=body
+    return {json:async()=>({rank:['saveSelection','localSticks','history']})}
+  }
+  await r.ask()
+  assert.ok(payload.choices.includes('saveSelection'))
+  assert.doesNotMatch(JSON.stringify(payload),/site3|private-pick|保存选区/)
+  assert.equal(ids()[0],'saveSelection')
+  name=''
+  assert.ok(!ids().includes('saveSelection'))
+  c.window.bioFlow.enabled=false
+  assert.ok(!ids().some(id=>[...local,'history'].includes(id)))
+  c.dyes.set(1,'red');r.record('paint')
+  assert.ok(ids().includes('undo'),'quick-mode color undo remains available')
+})
+
 test('a pending model rank cannot overwrite a new context or edit the draft',async()=>{
   const {context:c,type,field}=composer()
   const r=c.window.recommendations

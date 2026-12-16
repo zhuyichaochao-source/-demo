@@ -25,6 +25,18 @@ def serving(handler):
 
 
 class RankingTest(unittest.TestCase):
+    def test_viewer_candidates_send_fixed_descriptions_without_selection_names_or_turns(self):
+        choices=['localSticks','localSpheres','localLines','localReset','saveSelection','undo','history']
+        state=dict(selected=2,recent=['saveSelection','private'],saved=['private'],history=['private'])
+        def complete(config,messages):
+            body=json.loads(messages[-1]['content'])
+            self.assertEqual(body['state'],dict(selected=2,recent=['saveSelection']))
+            self.assertEqual(set(body['choices']),set(choices))
+            self.assertNotIn('private',str(messages))
+            return {'choices':[{'message':{'content':'{"rank":["localLines","saveSelection","private","history"]}'}}]}
+        result=recommendations.suggest(dict(provider='cloud',choices=choices+['private'],state=state),complete)
+        self.assertEqual(result['rank'],['localLines','saveSelection','history'])
+
     def test_candidates_are_fixed_ids_and_private_fields_are_removed(self):
         state=dict(surface='web',workspace='VMD',mode='secret-title',frame=2,
                    playing=False,selected=True,curve={'name':'private.csv'},

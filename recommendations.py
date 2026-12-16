@@ -8,6 +8,8 @@ COMMANDS = {
     'openMol':'打开 PyMOL', 'openVmd':'打开 VMD', 'showMol':'显示已连接的 PyMOL', 'showVmd':'显示已连接的 VMD',
     'scene':'读取结构和选区信息', 'shared':'查看项目共享摘要', 'otherSelection':'查看 PyMOL 选区',
     'dye':'将选中原子染成蓝色', 'focus':'聚焦选区', 'clear':'清除选择', 'measure':'测量选中的两个原子间距',
+    'localSticks':'选区显示为球棍', 'localSpheres':'选区显示为球体', 'localLines':'选区显示为线框',
+    'localReset':'恢复选区默认样式', 'saveSelection':'保存当前选区', 'history':'查看会话历史记录',
     'undo':'撤销上次染色', 'colors':'恢复默认配色', 'wholeColor':'将整个结构染成紫色',
     'play':'播放轨迹', 'pause':'暂停轨迹', 'current':'读取当前帧', 'next':'查看下一帧', 'previous':'查看上一帧',
     'jump':'定位到指定帧', 'peak':'查看曲线峰值', 'point':'解读已选曲线点', 'plot':'显示曲线',
