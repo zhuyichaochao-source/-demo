@@ -56,6 +56,7 @@ window.viewTools=(()=>{
    if(uploading||$('go').disabled)return msg('请等待当前操作完成后再上传。')
    const files=[...items].sort((a,b)=>Number(/\.(xtc|dcd)$/i.test(a.name))-Number(/\.(xtc|dcd)$/i.test(b.name)))
    if(!files.length)return
+   if(window.mdStudio?.handles(files))return window.mdStudio.importFiles(files)
    uploading=true;$('open').disabled=true;$('open').textContent='读取中…'
    $('blastReport').hidden=true
    let failedPdb=false
@@ -91,7 +92,7 @@ window.viewTools=(()=>{
    }finally{uploading=false;$('open').disabled=false;$('open').textContent='↑ 上传文件'}
  }
  input.onchange=()=>{const files=[...input.files];input.value='';importFiles(files)}
- $('open').title='点击或拖放文件 · PDB、DCD、XTC、SDF、GRO、日志、CSV、TSV 等'
+ $('open').title='点击或拖放结构、模拟输入、轨迹、结果包或数据表'
  window.addEventListener('dragover',e=>{
    if(!e.dataTransfer.types.includes('Files'))return
    e.preventDefault();drop.hidden=false

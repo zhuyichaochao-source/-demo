@@ -1,4 +1,4 @@
-"""Fixed read-only operations for BioDesk. No model-provided commands or paths."""
+"""Fixed native operations for BioDesk. No model-provided commands or paths."""
 import os,sys,subprocess,tempfile,shutil,json,importlib.util
 from pathlib import Path
 import protein_search
@@ -21,11 +21,33 @@ def binaries():
     return {'VMD':str(work/'vmd/bin/python') if (work/'vmd/conda-meta').exists() and list((work/'vmd/conda-meta').glob('vmd-python-*.json')) else desktop_vmd.find(),
             'PyMOL':bool(importlib.util.find_spec('pymol2')),'Open Babel':find('obabel'),'GROMACS':find('gmx') or find('gmx_mpi'),'OpenMM':bool(importlib.util.find_spec('openmm')),
             'NAMD':find('namd3') or find('namd2'),'CHARMM':find('charmm'),'BLAST+':find('blastdbcmd'),'BLASTP':find('blastp')}
+def launch_native(name, bins):
+    """Start a CLI or load the Python engine and return its own startup receipt."""
+    if name not in names[2:]:
+        raise ValueError('请通过桌面入口打开 PyMOL 或 VMD。')
+    if not bins.get(name):
+        raise ValueError(name+' 未安装。')
+    if name in ('NAMD','CHARMM'):
+        return invoke({'tool':name})
+    args={'Open Babel':[bins[name],'-V'], 'BLAST+':[bins[name],'-version'],
+          'GROMACS':[bins[name],'--version'],
+          'OpenMM':[sys.executable,'-I','-c',
+              'import openmm as mm; P=mm.Platform; print("OpenMM",mm.__version__," / ".join(P.getPlatform(i).getName() for i in range(P.getNumPlatforms())))']}[name]
+    with tempfile.TemporaryDirectory() as folder:
+        p=subprocess.run(args,cwd=folder,stdin=subprocess.DEVNULL,capture_output=True,timeout=25,
+                         text=True,errors='replace')
+    lines=[line.strip() for line in (p.stdout+'\n'+p.stderr).splitlines() if line.strip()]
+    if p.returncode or not lines: raise ValueError(name+' 未返回有效的启动信息。')
+    version=next((x for x in lines if x.lower().startswith('gromacs version')),lines[0])
+    return {'text':version[:180]+' · 本机引擎可用'}
+
 def invoke(d):
     n=d.get('tool')
     if n=='VMD' and d.get('kind')=='control':
         return desktop_vmd.control(d)
     bins=binaries()
+    if d.get('kind')=='open':
+        return launch_native(n,bins)
     if n=='status':return {'pymolDesktop':pymol_bridge.available(),'vmdDesktop':bool(desktop_vmd.find()),'tools':{k:bool(v) for k,v in bins.items()},'db':db.with_suffix('.pin').exists()}
     if n=='BLASTP' or (n=='BLAST+' and d.get('kind')=='blastp'):
         return protein_search.search(bins['BLASTP'],db,d)

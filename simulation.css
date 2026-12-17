@@ -1,0 +1,159 @@
+/* Simulation studio. Keep main viewer state and independent desktop sessions intact. */
+#mdOpen,#mdSetup{color:#b4f5e6;border-color:#42776e;background:#203834;font-weight:600;white-space:nowrap}
+#mdOpen:hover,#mdSetup:hover{background:#2a4945}
+#mdOpen.active:after{content:"";display:inline-block;background:#8bf2cf;width:6px;height:6px;border-radius:100%;margin-left:6px;vertical-align:middle}
+#mdLaunch{color:#c8baff}
+#mdAllJobs{margin-left:8px;color:#99e8d4}
+@media(min-width:851px) and (max-width:1380px){header #native{display:none}header #tasks{margin-left:auto}header{gap:7px;padding-inline:12px}header button,header select{padding-inline:9px;white-space:nowrap}}
+@media(max-width:1150px){header #native,header i{display:none}header #mdOpen span{display:none}header button,header select{font-size:12px;padding-inline:6px}}
+@media(max-width:970px){header{flex-wrap:wrap;height:auto;min-height:64px;gap:6px;padding-block:9px}header #save{margin-left:auto}}
+@media(max-width:650px){header{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));height:auto}header svg,header #native,header i{display:none}header #tasks,header #save{margin:0}header #mdOpen{padding-inline:2px}header #launch{display:none}}
+#mdStudio{--ink:#f4f6ff;--muted:#a9b4cb;--edge:#333c52;--mint:#8ee6d0;--tile:#1c2333;color:var(--ink);background:#121826;border:1px solid #3c465e;box-shadow:0 24px 110px #000b;border-radius:20px;padding:0;width:min(1100px,calc(100vw - 42px));max-width:100%;max-height:calc(100dvh - 34px);overflow:auto;overscroll-behavior:contain;color-scheme:dark;line-height:1.55;font-variant-numeric:tabular-nums}
+#mdStudio::backdrop{background:#050811c9;backdrop-filter:blur(5px)}
+#mdStudio [hidden]{display:none!important}
+#mdStudio :is(h2,h3,p,strong,fieldset,legend){margin:0;letter-spacing:normal}
+#mdStudio h2{font-size:20px;line-height:1.4;overflow-wrap:anywhere}
+#mdStudio h3{font-size:15px}
+#mdStudio p{color:var(--muted);font-size:13px;margin-top:5px}
+#mdStudio small,#mdCounts{color:var(--muted);font-size:12px}
+#mdStudio button,#mdStudio input:not([type=range]),#mdStudio select{font:inherit;font-size:13px;font-weight:500;line-height:1.4;border-radius:9px;padding:8px 13px;color:inherit;transition:background .15s,border-color .15s}
+#mdStudio button{background:transparent;white-space:nowrap}
+#mdStudio button:not(:disabled):hover{background:#ffffff11;color:white}
+#mdStudio :is(button,input,select):focus-visible{outline:2px solid #90e7dd;outline-offset:3px}
+#mdStudio .mdLine,#mdStudio select,#mdStudio input:not([type=range]){background:#ffffff06;border:1px solid #44516a}
+#mdStudio select option{background:#1b2333}
+#mdStudio .mdPrimary{background:var(--mint);color:#112f30;font-weight:650;border:1px solid transparent;padding:9px 18px}
+#mdStudio .mdPrimary:hover:not(:disabled){background:#aaf3e3;color:#0b2527}
+#mdStudio button:disabled{opacity:.42}
+.mdTop,.mdFlex,.mdTabs,.mdActions,.mdSystem,.mdTrack,.mdTop>strong{display:flex;align-items:center;gap:10px}
+.mdTop{padding:15px 24px;gap:14px;background:#171e2e;border-bottom:1px solid var(--edge);position:sticky;top:0;z-index:5}
+.mdTop>strong{font-size:17px}
+.mdTop svg{color:var(--mint)}
+.mdTabs{border-radius:11px;background:#0e1420;gap:2px;padding:4px;margin:auto}
+#mdStudio .mdTabs button{color:var(--muted);padding:7px 18px;font-weight:600}
+#mdStudio .mdTabs button[aria-pressed=true]{background:#2c374d;color:#eef6ff}
+#mdStudio #mdClose{font-size:25px;padding:1px 9px;color:#aab8cf}
+.mdBody{padding:24px}
+.mdFlex{justify-content:space-between}
+.mdActions{gap:7px;flex-wrap:wrap}
+#mdNotice{background:#213d3d;color:#adf2dd;padding:10px 15px;border-radius:10px;font-size:13px;overflow-wrap:anywhere;margin-bottom:16px}
+#mdNotice.error{background:#492937;color:#ffc9c6}
+.mdIntro,.mdReplayHead{margin-bottom:20px}
+#mdAppList{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.mdApp,.mdHistory,.mdConfig,.mdMetric{border:1px solid var(--edge);border-radius:16px;background:var(--tile);min-width:0}
+.mdApp{display:flex;flex-direction:column;gap:9px;padding:18px}
+.mdApp h3{color:#ecf0ff}
+#mdStudio .mdApp p{margin:0 0 10px;flex:1}
+#mdStudio .mdApp button{font-size:12px;padding:7px 10px}
+.mdApp .mdAvail{color:#86e1c4;font-size:12px}
+.mdGrid{display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,1fr);gap:18px}
+.mdConfig,.mdHistory{padding:24px}
+#mdStudio fieldset{border:0;padding:0;min-width:0;margin:20px 0}
+#mdStudio :is(legend,label,.mdLabel){font-size:13px;color:#d0d9eb;font-weight:500;padding:0}
+#mdEngines{margin-top:8px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+#mdStudio #mdEngines button{padding:11px 1px;text-align:center;border:1px solid #404b63;color:#c5cfe3;background:#171e2e;font-weight:600}
+#mdStudio #mdEngines button[aria-pressed=true],#mdStudio #mdLoop[aria-pressed=true]{background:#173e40;color:#a0f3db;border-color:#50bba7}
+.mdSystem{border:1px solid #36425b;border-radius:12px;padding:12px 14px;gap:14px;margin:8px 0 19px;background:linear-gradient(112deg,#25344a,#1a2539)}
+.mdAr{font-size:20px;display:grid;place-items:center;aspect-ratio:1;width:42px;border-radius:11px;background:#334f68;border:1px solid #547690;color:#b5edfd;font-weight:650;flex-shrink:0}
+.mdSystem small,.mdSceneTop small{display:block;margin-top:3px}
+.mdParams{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:15px}
+#mdStudio .mdParams :is(input,select){display:block;width:100%;margin-top:8px;background:#131a2a;color:var(--ink);padding:10px 12px;height:41px}
+.mdStartRow{margin-top:23px}
+#mdStudio .mdFootnote{margin-top:16px;color:#96a5bf;font-size:12px}
+#mdJobs{max-height:440px;overflow:auto;scrollbar-width:thin;padding-right:3px}
+.mdJob{padding:16px 0;border-bottom:1px solid var(--edge)}
+.mdJob:last-child{padding-bottom:0;border-bottom:none}
+.mdJob>small{display:block;margin:4px 0 9px;overflow-wrap:anywhere}
+.mdJob .mdActions{gap:6px;margin-top:10px}
+#mdStudio .mdJob button{padding:5px 12px;font-size:12px}
+.mdJob .mdState{font-size:12px;color:#88e8ca;padding:3px 8px;background:#20403f;border-radius:7px}
+.mdJob[data-state=failed] .mdState,#mdStudio .mdCancel{background:#492b36;color:#ffbbb1}
+.mdJob[data-state=cancelled] .mdState{background:#33394b;color:#c9cde0}
+.mdJob progress{accent-color:var(--mint);display:block;height:6px;width:100%;margin:12px 0}
+#mdLog{margin:14px 0 0;background:#0b1120;border:1px solid var(--edge);padding:14px;border-radius:12px}
+#mdLog summary{cursor:pointer;color:#afdfeb}
+#mdLog pre{font:12px/1.6 Menlo,monospace;overflow:auto;max-height:265px;color:#cee1ef}
+#mdEmptyJobs,#mdEmptyReplay{text-align:center;border-radius:12px;border:1px dashed #46526a;padding:clamp(34px,10vh,110px) 20px;margin-top:20px}
+#mdEmptyReplay{margin:0;background:#1a2131}
+#mdEmptyReplay button,#mdEmptyJobs button{margin:18px 4px}
+.mdLayout{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:16px}
+.mdStage{border-radius:16px;overflow:hidden;border:1px solid #2e485f;background:radial-gradient(ellipse at 42% 42%,#183955,#091b2f 80%);display:flex;flex-direction:column;justify-content:space-between;min-width:0}
+.mdSceneTop{padding:16px 20px 0}
+.mdSceneTop strong,.mdMetric strong{font-size:24px;line-height:1.2}
+#mdScene{display:block;width:100%;height:clamp(260px,43vh,448px);touch-action:none;cursor:grab}
+#mdScene:active{cursor:grabbing}
+.mdHelp{font-size:12px;color:#abc8dc;text-align:center}
+.mdTrack{padding:8px 20px 12px;color:#bcd3e4;font-size:12px}
+#mdSeek{flex:1;accent-color:var(--mint);min-width:10px;cursor:pointer;margin:0;height:20px}
+.mdPlayRow{padding:0 20px 18px;flex-wrap:wrap}
+#mdStudio #mdPlay{min-width:84px;font-weight:650;padding:8px 10px}
+#mdStudio #mdLoop{padding:8px;border:1px solid transparent;color:var(--muted)}
+.mdStats{display:grid;grid-auto-rows:1fr;gap:14px;min-width:0}
+.mdMetric{padding:15px 17px;display:flex;flex-direction:column;justify-content:space-between}
+.mdMetric span{font-size:12px;white-space:nowrap;color:var(--muted)}
+.mdMetric canvas{width:100%;height:clamp(125px,18vh,194px);display:block;cursor:crosshair;touch-action:pan-y}
+#mdStudio #mdQ{padding:6px 10px}
+#mdStudio .mdMetric button{color:#b1d1ff;font-size:12px;padding:6px 8px}
+#mdK{color:#8debd0}
+#mdE{color:#a7c8ff}
+#mdNoMetrics{justify-content:center;align-items:flex-start;gap:14px}
+#mdDrop{position:absolute;inset:0;z-index:6;pointer-events:none;background:#0c2436ea;border:2px dashed #8de5cc;border-radius:18px;display:grid;place-items:center;font-size:18px;font-weight:600}
+@media(max-width:1060px){#mdAppList{grid-template-columns:repeat(2,minmax(0,1fr))}.mdBody{padding:16px}.mdHistory,.mdConfig{padding:17px}.mdGrid{gap:12px}.mdMetric{padding:12px}.mdReplayHead{flex-wrap:wrap}.mdLayout{gap:12px}}
+@media(max-width:880px){.mdLayout,.mdGrid{grid-template-columns:1fr}.mdTop{padding:12px;gap:8px}#mdStudio .mdTabs button{padding:7px 11px}.mdStats{grid-template-columns:repeat(2,minmax(0,1fr))}#mdNoMetrics{grid-column:1/-1}.mdMetric:only-child{grid-column:1/-1}#mdStudio{width:calc(100vw - 24px);max-height:calc(100dvh - 24px)}#mdScene{height:clamp(260px,54vw,420px)}#mdJobs{max-height:340px}}
+@media(max-width:700px){.mdTop{flex-wrap:wrap}.mdTop>strong{font-size:15px}.mdTabs{order:5;width:100%}.mdTabs button{flex:1}#mdImport{margin-left:auto}.mdStats{grid-template-columns:1fr}#mdAppList{grid-template-columns:1fr 1fr}.mdApp{padding:12px}.mdApp .mdFlex{flex-wrap:wrap;gap:4px}.mdParams{gap:9px}.mdMetric canvas{height:160px}.mdPlayRow{padding-inline:12px}#mdStudio .mdActions button,#mdStudio .mdActions select{padding:7px 10px;font-size:12px}}
+@media(max-width:500px){#mdStudio{width:calc(100vw - 12px);max-height:calc(100dvh - 12px);border-radius:14px}.mdBody{padding:10px}.mdConfig,.mdHistory{padding:14px}#mdStudio #mdEngines button{font-size:12px}#mdStudio .mdParams :is(input,select){font-size:12px;padding:7px}.mdSystem{padding:10px;gap:9px}.mdActions{gap:5px}.mdStartRow,.mdPlayRow,.mdIntro{flex-wrap:wrap}#mdStudio #mdStart{width:100%}.mdPlayRow{gap:3px}.mdTrack{padding-inline:12px}.mdSceneTop{padding:12px 12px 0}#mdStudio #mdPlay{min-width:67px}#mdStudio .mdReplayHead button{padding:7px 8px}#mdStudio #mdLoop{padding-inline:4px}#mdStudio #mdSpeed{padding-inline:4px}.mdSceneTop strong,.mdMetric strong{font-size:21px}}
+
+/* Keep the most used actions together and let the studio carry advanced controls. */
+header #launch{display:inline-block;margin-left:auto}
+header #open,header #tasks,header #save{margin-left:0}
+header #open{font-weight:600;background:#826ce9;color:white;border-color:#9784f4}
+header #open:hover{background:#927df2}
+header #linkMol,header #linkVmd{background:transparent;color:#cbeee7;border:1px solid #3c5a5d;font-weight:500}
+header #linkMol:hover,header #linkVmd:hover{background:#254441;color:white}
+header #mdOpen{font-weight:650;background:#90e7d0;color:#122d2d;border-color:#90e7d0}
+header #mdOpen:hover{background:#b3f5e4}
+header #mdOpen.active:after{background:#076c60}
+.mdDetails{margin-top:16px;font-size:12px;color:#aab8cf}
+.mdDetails summary{cursor:pointer;width:fit-content}
+.mdDetails button{margin-top:10px}
+#mdStudio #mdSaveInput{font-size:12px}
+@media(max-width:970px){header #launch{margin-left:0}header #save{margin-left:0}}
+@media(max-width:760px){header{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));height:auto}header svg,header i{display:none}header button,header #linkVmd,header #linkMol{padding:8px 3px;font-size:12px;min-width:0}header #launch{margin-left:0}header b{font-size:15px;display:block}}
+@media(max-width:420px){header button,header #linkVmd,header #linkMol{font-size:11px}}
+
+/* Native MD input selection */
+.mdSourceRow{flex-wrap:wrap}
+.mdSourceRow .mdTabs{margin:0;width:auto;order:0}
+#mdStudio .mdSourceRow .mdTabs button{padding:7px 12px;font-size:12px}
+#mdStudio .mdSourceRow button[aria-pressed=true]{color:var(--mint);background:#253f48}
+#mdStudio #mdPickFiles{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:110px;width:100%;padding:17px 12px;background:#172b38;border:1px dashed #548c91;white-space:normal;line-height:1.55;border-radius:12px}
+#mdStudio #mdPickFiles:hover{background:#1b3441;border-color:var(--mint)}
+#mdStudio #mdPickLabel{font-size:15px;color:var(--mint)}
+#mdRequired{font-size:12px;color:#bdcfe0;overflow-wrap:anywhere}
+#mdUploadBox.filled #mdPickFiles{flex-direction:row;flex-wrap:wrap;text-align:center;min-height:56px;padding:10px}
+#mdUploadBox.filled #mdPickLabel{font-size:13px}
+#mdFileList{padding:10px 0 16px}
+#mdFileNames,#mdDetected{overflow-wrap:anywhere;white-space:normal;display:block}
+#mdDetected{font-size:13px;color:var(--mint)}
+#mdDetected.error{color:#ffbdbb}
+#mdStudio #mdClearFiles{padding:4px 7px;font-size:12px;color:var(--muted)}
+#mdStudio #mdNativeParams{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+#mdStudio #mdNativeParams input:disabled{color:#b4c5df;opacity:1}
+#mdStudio #mdNativeParams input::placeholder{color:#b4c5df}
+.mdJob .mdFlex strong{overflow-wrap:anywhere;min-width:0;font-size:14px}
+.mdJob .mdState{flex-shrink:0}
+.mdJob .mdSystemName{color:var(--mint);font-size:12px;margin:6px 0 0;overflow-wrap:anywhere}
+.mdReplayHead{flex-wrap:wrap;gap:12px}
+.mdReplayHead>div:first-child{min-width:0}
+#mdStudio .mdReplayHead .mdActions{gap:5px}
+#mdStudio .mdReplayHead button{padding:7px 10px;font-size:12px}
+#mdStudio #mdDcd{border-color:#407971;color:#a6f2e0}
+#mdStudio #mdToVmd{background:#244248;color:#b1f5e4;border-color:#487b79}
+#mdStudio #mdToVmd:not(:disabled):hover{background:#2c5359}
+@media(max-width:500px){
+ #mdStudio .mdSourceRow h2{font-size:17px}
+ #mdStudio .mdSourceRow .mdTabs button{padding:6px 8px}
+ #mdStudio #mdNativeParams{gap:6px}
+ #mdStudio #mdNativeParams label{font-size:12px}
+ #mdStudio .mdJob button{padding:6px 9px}
+}

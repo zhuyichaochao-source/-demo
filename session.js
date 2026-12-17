@@ -55,7 +55,7 @@ window.createDeskSession=({scope,stamp,run,clearFollow,geometryStamp})=>{
     }
     return state
   }
-  function show(){
+  function show(operations=false){
     sync()
     const root=$('historyList')
     root.replaceChildren()
@@ -72,6 +72,7 @@ window.createDeskSession=({scope,stamp,run,clearFollow,geometryStamp})=>{
       }
       item.open=t===turns.at(-1)
     }
+    window.deskActivity?.show(operations||!turns.length)
     $('historyPanel').showModal()
   }
   function stage(query,action,question){
@@ -114,8 +115,8 @@ window.createDeskSession=({scope,stamp,run,clearFollow,geometryStamp})=>{
       return true
     }
     sync()
-    if(/^(?:打开|查看|显示)?(?:历史记录|对话历史|操作历史|历史回执)$/.test(clean)){
-      field.value='';show();return true
+    if(/^(?:打开|查看|显示)?(?:历史记录|对话历史|操作记录|操作历史|历史回执)$/.test(clean)){
+      field.value='';show(clean.includes('操作'));return true
     }
     if(/^(?:查看|重复|复述|显示|再说一次)?(?:上次|刚才|上一轮)的?(?:结果|回答|读数|回执)(?:是多少)?$/.test(clean)){
       field.value='';msg(q,'me')
@@ -142,7 +143,7 @@ window.createDeskSession=({scope,stamp,run,clearFollow,geometryStamp})=>{
     if(pending){dismiss();clearFollow();msg('已取消上一条待确认操作。')}
     return false
   }
-  $('historyBtn').onclick=show
+  $('historyBtn').onclick=()=>show(!!window.deskActivity?.archive().length)
   $('historyClose').onclick=()=>$('historyPanel').close()
   $('confirmAction').onclick=()=>resolve(true)
   $('cancelAction').onclick=()=>resolve(false)

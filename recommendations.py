@@ -12,6 +12,8 @@ COMMANDS = {
     'geomAngle':'测量三点夹角', 'geomTorsion':'测量二面角', 'geomSeries':'计算选区逐帧距离', 'geomRmsd':'计算轨迹叠合 RMSD', 'geomRmsf':'计算逐原子 RMSF',
     'localSticks':'选区显示为球棍', 'localSpheres':'选区显示为球体', 'localLines':'选区显示为线框',
     'localReset':'恢复选区默认样式', 'saveSelection':'保存当前选区', 'history':'查看会话历史记录',
+    'operations':'查看近期操作','followColor':'聚焦刚才染色的原子','followHide':'显示刚才隐藏的原子',
+    'followMol':'聚焦最近在 PyMOL 选中的原子','followVmd':'聚焦最近在 VMD 点选的原子','readPlayer':'查看当前独立回放帧',
     'undo':'撤销上次染色', 'colors':'恢复默认配色', 'wholeColor':'将整个结构染成紫色',
     'play':'播放轨迹', 'pause':'暂停轨迹', 'current':'读取当前帧', 'next':'查看下一帧', 'previous':'查看上一帧',
     'jump':'定位到指定帧', 'peak':'查看曲线峰值', 'point':'解读已选曲线点', 'plot':'显示曲线',

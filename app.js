@@ -41,6 +41,7 @@ if(current)v.removeModel(current);current=m
 idx=i;model.selectedIndex=i;atoms=a
 window.bioFlow?.syncSession?.()
 if(!sameAtoms){mode=a.filter(p=>p.atom==='CA').length>=4?0:1;tint=''}
+if(!sameAtoms)window.deskActivity?.clear()
 v.removeAllLabels();v.removeAllShapes();initPicking(sameAtoms);window.bioGeometry?.loaded();paint()
 if(!sameAtoms)reset()
 window.bioBlast?.refresh();window.bioDesktop?.loaded();window.analysisDesk?.loaded()
@@ -56,6 +57,7 @@ function measure(){
 let [a,b]=['A','B'].map(ch=>atoms.find(p=>p.chain===ch&&p.atom==='CA'))
 if(!a||!b)return '当前结构缺少 A 链或 B 链的 Cα。请切换到双链示例。'
 let d=Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z).toFixed(2)+' Å'
+window.deskActivity?.atom('measure',[a.index,b.index],{detail:d})
 v.removeAllShapes();v.removeAllLabels();v.addLine({start:a,end:b,dashed:true,color:'yellow',linewidth:3});v.addLabel(d,{position:{x:(a.x+b.x)/2,y:(a.y+b.y)/2,z:(a.z+b.z)/2},backgroundColor:'#453879',fontSize:15});v.render();return 'A、B 两条链的首个 Cα 之间相距 '+d
 }
 function run(q,silent=false){
@@ -66,9 +68,9 @@ if(/双链示例/.test(q)){load(1);out.push('已载入双链示例')}
 if(/1crn/i.test(q)){load(0);out.push('已载入 1CRN')}
 if(/重置|复原/.test(q)){load(idx);out.push('已重置')}
 let style=[/丝带|卡通|飘带/,/球棍|棒状/,/填充|球体/,/线框|线条/].findIndex(re=>re.test(q))
-if(style>=0){if(!style&&atoms.filter(p=>p.atom==='CA').length<4)out.push('此结构太短，建议使用球棍');else{mode=style;window.recommendations?.record('style');out.push('已切换到'+labels[style])}}
+if(style>=0){if(!style&&atoms.filter(p=>p.atom==='CA').length<4)out.push('此结构太短，建议使用球棍');else{mode=style;window.recommendations?.record('style');window.deskActivity?.add('view',{detail:labels[style]});out.push('已切换到'+labels[style])}}
 let color=Object.keys(colors).find(k=>q.includes(k))
-if(color||/默认配色|彩虹|原色/.test(q)){tint=color||'';window.recommendations?.record(color?'paint':'colors');out.push(color?'已换成'+color+'色':'已恢复默认配色')}
+if(color||/默认配色|彩虹|原色/.test(q)){tint=color||'';window.recommendations?.record(color?'paint':'colors');window.deskActivity?.color(indices(atoms).filter(i=>!dyes.has(i)),colors[color]);out.push(color?'已换成'+color+'色':'已恢复默认配色')}
 if(style>=0||color||/默认配色|彩虹|原色/.test(q))paint()
 if(/旋转|停转|停下/.test(q)){rotate(!/停|关闭|别/.test(q));out.push(spin?'已开始旋转':'已暂停旋转')}
 if(/放大|缩小/.test(q)){v.zoom(q.includes('放大')?1.3:1/1.3);out.push('已调整缩放')}
@@ -145,9 +147,12 @@ async function render(){
 $('ray').onclick=render
 async function send(q){
  if(!q.trim()||$('go').disabled)return
+ if(!window.bioFlow?.enabled&&/(?:操作|记录)\s*[#＃]\d+|(?:刚才|之前|上次).*(?:染|隐藏|聚焦|选中|样式|帧)/.test(q)&&q!=='撤销上次染色')
+   return msg('请切换到「科研工作流」再发送这条历史指令。')
  if(window.bioFlow?.enabled&&window.bioFlow.intercept?.(q))return
  $('completionHint').hidden=true
  const launch=q.replace(/[\s，,。！!]/g,'')
+ if(window.mdStudio?.command(q,launch))return
  const pyOnly=/^(?:请|帮我|给我|请帮我)?(?:只|单独|仅)?(?:打开|启动|唤起)(?:我的|本地|桌面)?pymol(?:桌面|窗口)?(?:(?:不用|不要|不必|别)(?:打开|启动)?vmd)?$/i.test(launch)
  const both=/^(?:请|帮我|请帮我)?(?:同时)?(?:打开|启动)(?:pymol(?:和|与|、|以及|\+)?vmd|vmd(?:和|与|、|以及|\+)?pymol)(?:桌面|窗口)?$/i.test(launch)
  if(location.protocol!=='file:'&&(pyOnly||both||/^(?:显示|定位)pymol$/i.test(launch))){
@@ -226,18 +231,24 @@ function place(el,x,y){
 }
 function clearTips(){tip=null;hint.hidden=true;popup.hidden=true}
 function clearPick(){
+ if(chosen.size)window.deskActivity?.add('clear')
  chosen.clear();first=null;ruling=false;lastHit=null;clearTips();v.removeAllShapes();v.removeAllLabels();paint();window.recommendations?.record('deselect')
 }
 function focusOn(ids){
  rotate(false)
  if(!ids.length)return reset()
  v.zoomTo(selection(ids));v.render();window.recommendations?.record('focus')
+ window.deskActivity?.atom('focus',ids)
 }
-function choose(ids,add=false,toggle=true){
+function choose(ids,add=false,toggle=true,record=true){
  const all=ids.every(i=>chosen.has(i)),same=all&&chosen.size===ids.length
  if(!add)chosen.clear()
  for(const i of ids)if(toggle&&(add?all:same))chosen.delete(i);else chosen.add(i)
  paint();window.recommendations?.record(chosen.size?'select':'deselect')
+ if(record&&window.deskActivity){
+  if(chosen.size)window.deskActivity.atom('select',[...chosen])
+  else window.deskActivity.add('clear')
+ }
 }
 function localStyle(ids,style){
  for(const i of ids){
@@ -246,6 +257,7 @@ function localStyle(ids,style){
   else overrides.set(i,style)
  }
  paint();window.recommendations?.record('style')
+ window.deskActivity?.localStyle(ids,style)
 }
 function menu(ids,title,x,y,savedName){
  clearTips();popup.replaceChildren();make('strong',popup,title)
@@ -274,13 +286,16 @@ function palette(ids,x,y){
 }
 function hide(ids){
  ids.forEach(i=>{hiddenAtoms.add(i);chosen.delete(i)});first=null;paint();window.recommendations?.record('hide')
+ window.deskActivity?.atom('hide',ids)
 }
 function showAtoms(ids){
  ids.forEach(i=>hiddenAtoms.delete(i));paint();window.recommendations?.record('show')
+ window.deskActivity?.atom('show',ids)
 }
 function annotate(ids){
  const a=atoms[ids[0]];if(!a)return
  v.addLabel(ident(a),{position:a,fontSize:13,backgroundColor:'#35314d',backgroundOpacity:.9});v.render()
+ window.deskActivity?.atom('label',[a.index])
 }
 function row(label,ids,selected=false,savedName){
  const el=make('div',$('rows'),'');el.className='obj'
@@ -337,6 +352,7 @@ function distance(a,b,announce=true){
  v.removeAllLabels();v.removeAllShapes()
  v.addCylinder({start:a,end:b,radius:.055,color:'#ffe35a',dashed:true})
  v.addLabel(text,{position:{x:(a.x+b.x)/2,y:(a.y+b.y)/2,z:(a.z+b.z)/2},fontSize:16,backgroundColor:'#453879'})
+ window.deskActivity?.atom('measure',[a.index,b.index],{detail:text})
  if(announce)msg(ident(a)+' ↔ '+ident(b)+'　'+text);ruling=false;first=null;paint();window.recommendations?.record('measure');return text
 }
 function pick(a,viewer,e){
@@ -415,7 +431,7 @@ const spaces={
 const software=$('software'),panel=$('workspace'),result=$('result')
 for(const n of Object.keys(spaces))software.add(new Option(n,n))
 let frameStarted=false,inventory={},timer=null,frames=[],frameNo=0,frameSlot,graph=null
-function stop(){const active=!!timer;clearInterval(timer);timer=null;if(active)window.recommendations?.record('pause');if($('play'))$('play').textContent='▶ 播放'}
+function stop(){const active=!!timer;clearInterval(timer);timer=null;if(active){window.recommendations?.record('pause');window.deskActivity?.mainFrame('pause')}if($('play'))$('play').textContent='▶ 播放'}
 function clearResult(){result.replaceChildren()}
 async function check(){
  try{inventory=await (await post('tool',{tool:'status'})).json()}catch{inventory={}}
@@ -431,12 +447,13 @@ function workspace(n){
  if(changed)clearResult()
  $('blastControls').hidden=n!=='BLAST+';$('desktop').hidden=n!=='VMD';software.value=n;$('workName').textContent=n
  $('execute').textContent=spaces[n][0];$('toolsHelp').textContent=spaces[n][1]
+ window.mdStudio?.workspace(n)
  panel.hidden=false;check()
  if(changed)window.recommendations?.record('workspace')
 }
 software.onchange=()=>workspace(software.value)
 $('collapse').onclick=()=>panel.hidden=true
-$('launch').onclick=()=>panel.hidden?workspace(software.value):panel.hidden=true
+$('launch').onclick=()=>window.mdStudio?window.mdStudio.show('Apps'):workspace(software.value)
 $('refresh').onclick=check
 $('import').onclick=()=>$('file').click()
 $('execute').onclick=()=>execute(software.value)
@@ -484,13 +501,15 @@ function frame(i,remote=false){
    mode=previous;tint=shade;paint();v.setView(camera)
  }
  if(!remote)window.analysisDesk?.seek(frameNo+1)
- if(!remote&&!timer&&frameStarted)window.recommendations?.record('frame')
+ if(!remote&&!timer&&frameStarted){window.recommendations?.record('frame');window.deskActivity?.mainFrame('frame')}
  $('seek').value=frameNo;$('timecode').textContent=(frameNo+1)+' / '+frames.length
+ window.analysisDesk?.markFrame?.(frameNo)
 }
 function play(){
  if(window.analysisDesk?.synced()){window.analysisDesk.playing(true);return}
  if(!frames.length)return msg('请先打开多帧 PDB 或轨迹。')
  stop();$('play').textContent='Ⅱ 暂停';timer=setInterval(()=>frame(frameNo+1),300);window.recommendations?.record('play')
+ window.deskActivity?.mainFrame('play')
 }
 function trajectory(list,name,reuseSlot,format='pdb'){
  if(!list.length||list.length>120||list.reduce((n,f)=>n+(f.match(/^(ATOM  |HETATM)/gm)||[]).length,0)>100000)throw Error('轨迹预览最多 120 帧或 10 万个原子坐标。')
@@ -506,7 +525,9 @@ function trajectory(list,name,reuseSlot,format='pdb'){
  const bar=make('input',row,'');bar.id='seek';bar.type='range';bar.min=0;bar.max=list.length-1;bar.setAttribute('aria-label','轨迹帧');bar.oninput=()=>{stop();frame(+bar.value)}
  make('small',row,'').id='timecode'
  make('button',row,'连接 VMD',()=>execute('VMD',true)).id='trackVmd'
+ if(window.mdStudio)make('button',row,'轨迹回放',()=>window.mdStudio.fromViewer()).className='border'
  frame(0);frameStarted=true;window.analysisDesk?.mapping();window.recommendations?.record('trajectory')
+ window.deskActivity?.mainFrame('load')
 }
 function readCurve(txt,n,name){
  // Use the attachment reader before changing the plot. A rejected segment must
@@ -558,7 +579,7 @@ function chart(txt,n,name='数据曲线',save=true){
  }
  }
  graph=cv;pick.setAttribute('aria-label','曲线指标')
- pick.onchange=()=>{draw();window.analysisDesk.clearPoint()};draw()
+ pick.onchange=()=>{draw($('rowMatch')?.checked&&rows.length===frames.length?frameNo:undefined);window.analysisDesk.clearPoint()};draw()
  window.analysisDesk.curve({txt,n,name,rows,pick,headers,legend,draw,row,xLabel:units&&headers[0],axisUnit:units?.[0]},save)
 
 }
@@ -638,19 +659,22 @@ function colorGroups(){
  }
  return [...groups]
 }
-function dye(ids,hex){
+function dye(ids,hex,keepSelection=false){
  if(!ids.length)return
  if(hex&&!new Set(dyes.values()).has(hex)&&new Set(dyes.values()).size>=256)return msg('单个结构最多使用 256 种局部颜色。')
  window.bioSelection?.track()
  historyColors.push(ids.map(i=>[i,dyes.get(i)]))
  if(historyColors.length>30)historyColors.shift()
  for(const i of ids){if(hex)dyes.set(i,hex);else dyes.delete(i)}
- chosen.clear();lastHit=null;paint();window.recommendations?.record('paint')
+ window.deskActivity?.color(ids,hex)
+ if(!keepSelection)chosen.clear()
+ lastHit=null;paint();window.recommendations?.record('paint')
 }
 function undoDye(){
  const changes=historyColors.pop()
  if(!changes)return
  for(const [i,old] of changes)if(old)dyes.set(i,old);else dyes.delete(i)
+ window.deskActivity?.atom('undo',changes.map(([i])=>i))
  chosen.clear();paint();window.recommendations?.record('undo')
 }
 // BioDesk selection API. Atom indices stay in this tab and are valid only
@@ -670,6 +694,10 @@ window.bioSelection=(()=>{
  function ids(key){
    track()
    if(typeof key!=='string'||!key)throw Error('请指定选区、链名或全部原子。')
+   // Geometry resolves serial numbers against this structure, including filtered PDB atoms.
+   if(/^serial:#\d+(?:,#\d+)*$/.test(key)&&window.bioGeometry)
+     return indices(window.bioGeometry.endpoints(key.slice(7)))
+   if(/^#\d+$/.test(key)&&window.deskActivity)return window.deskActivity.resolve(key)
    if(key==='all')return indices(atoms)
    if(key==='selected'){
      if(!current.length)throw Error('请先点选原子、残基或链。')
@@ -705,6 +733,7 @@ window.bioSelection=(()=>{
    if(named.size>=16)throw Error('当前结构已保存 16 个选区，请先删除不用的名称。')
    if(!list.length)throw Error('不能保存空选区。')
    named.set(name,list.slice());revision++;paint();window.recommendations?.record('saveSelection')
+   window.deskActivity?.atom('save',list,{detail:'@'+name})
  }
  function namePick(list,x,y){
    clearTips();popup.replaceChildren()
@@ -734,6 +763,7 @@ window.bioSelection=(()=>{
    }
    if(tool==='drop_selection'){
      if(!named.delete(key))throw Error('找不到已保存选区 @'+key+'。')
+     window.deskActivity?.add('remove',{detail:'@'+key})
      revision++;paint();window.recommendations?.refresh()
      return ok({name:key},'已删除选区名称 @'+key+'，未删除原子。')
    }

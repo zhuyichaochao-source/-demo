@@ -71,7 +71,17 @@ button:disabled{opacity:.45;cursor:default}
 </style>
 <link rel="stylesheet" href="workflow.css">
 <link rel="stylesheet" href="geometry.css">
-<header><svg width="32" height="32" viewBox="0 0 32 32" fill="none" stroke-width="3.4" stroke-linecap="round"><path d="M5 25C5 8 27 24 27 6" stroke="#79e4d2"/><path d="M5 6C5 24 27 8 27 25" stroke="#b39aff"/><path d="M10 5H22M10 26H22" stroke="#b39aff"/></svg><b>BioDesk</b><i>/</i><select aria-label="软件工作区" id="software"></select><button id="launch" class="border">工作区</button><small class="end" id="native"></small><button class="border" id="tasks">任务与结果</button><button class="border" id="open">↑ 上传文件</button><button type="button" id="linkMol" class="border" title="直接在本机 PyMOL 窗口打开当前结构，无需模型">打开 PyMOL</button><button type="button" id="linkVmd" class="border" title="用本机 VMD 打开当前结构或轨迹，无需模型">打开 VMD</button><input hidden type="file" multiple id="file" accept=".pdb,.ent,.sdf,.mol2,.xyz,.gro,.dcd,.xtc,.log,.out,.xvg,.csv,.tsv,.m8,.txt,.crd,.xml"><button class="border" id="save">↓ 导出 PNG</button></header><div hidden id="dropTarget">松开以上传文件<small>支持结构、轨迹、日志和数据表</small></div>
+<link rel="stylesheet" href="simulation.css">
+<header><svg width="32" height="32" viewBox="0 0 32 32" fill="none" stroke-width="3.4" stroke-linecap="round"><path d="M5 25C5 8 27 24 27 6" stroke="#79e4d2"/><path d="M5 6C5 24 27 8 27 25" stroke="#b39aff"/><path d="M10 5H22M10 26H22" stroke="#b39aff"/></svg><b>BioDesk</b>
+<i>/</i>
+<button class="border" id="open">↑ 上传文件</button>
+<button class="border" id="mdOpen" type="button" aria-controls="mdStudio" aria-haspopup="dialog" title="启动八个软件、提交模拟、播放轨迹"><span aria-hidden="true">▷ </span>模拟与回放</button>
+<button type="button" id="linkMol" class="border" title="直接在本机 PyMOL 窗口打开当前结构，无需模型">打开 PyMOL</button>
+<button type="button" id="linkVmd" class="border" title="用本机 VMD 打开当前结构或轨迹，无需模型">打开 VMD</button>
+<button id="launch" class="border end" aria-haspopup="dialog" aria-controls="mdStudio">软件中心</button>
+<button class="border" id="tasks">任务与结果</button>
+<button class="border" id="save">↓ 导出 PNG</button>
+<input hidden type="file" multiple id="file" accept=".bdrun,.namd,.conf,.inp,.prm,.par,.psf,.rtf,.mdp,.top,.itp,.ndx,.tpr,.json,.bdsim,.zip,.pdb,.ent,.sdf,.mol2,.xyz,.gro,.dcd,.xtc,.log,.out,.xvg,.csv,.tsv,.m8,.txt,.crd,.xml"></header><div hidden id="dropTarget">松开以上传文件<small>支持模拟输入、结构、轨迹、日志和数据表</small></div>
 <main><section><div id="view"></div><nav><select id="model" aria-label="示例结构"><option>1CRN · Crambin</option><option>双链示例 · A / B</option></select><div class="tools end" id="styles"></div></nav>
 <div class="row" id="pickbar"><select id="scope" aria-label="选择层级"><option value="res">选择 · 残基</option><option value="atom">选择 · 原子</option><option value="chain">选择 · 链</option></select><button id="ruler">↔ 测距</button><button id="focus">聚焦</button><button id="deselect">清除</button><button id="geometryOpen" type="button" aria-controls="geometryPanel" aria-expanded="false">坐标与轨迹</button><button type="button" id="projectMark" aria-label="查看关联窗口" title="查看本项目的窗口和样例"></button><button type="button" id="syncViews" aria-haspopup="dialog" aria-controls="connections" title="选择参与同步的窗口">视图同步 · 关</button><button type="button" id="sampleEntry" title="同一份 1CRN 的八个软件示例">示例中心</button><button id="selection"></button></div>
 <div id="geometryPanel" role="region" aria-label="坐标与轨迹" hidden>
@@ -150,10 +160,10 @@ button:disabled{opacity:.45;cursor:default}
 </div>
 <div id="paints" hidden><div class="row"><b id="selectedCount"></b><button id="undoColor">撤销</button><button id="dropColor">恢复原色</button></div><div class="row" id="swatches"></div></div>
 <div id="sequence"></div><div hidden id="hint"></div><div hidden id="popup"></div>
-<div hidden id="workspace"><div class="row"><strong id="workName"></strong><small id="available"></small><button class="end" id="collapse">收起 ×</button></div>
-<p class="muted" id="toolsHelp"></p><div class="row"><button id="execute" class="border"></button><button hidden id="desktop" class="border">在 VMD 桌面打开</button><button id="import" class="border">上传文件</button><input type="file" hidden id="source" style="display:none"><button id="refresh">刷新检测</button></div>
+<div hidden id="workspace"><div class="row"><select aria-label="软件工作区" id="software"></select><strong id="workName" hidden></strong><small id="native" hidden></small><small id="available"></small><button class="end" id="collapse">收起 ×</button></div>
+<p class="muted" id="toolsHelp"></p><div class="row"><button class="border" id="mdLaunch"></button><button class="border" id="mdSetup" hidden>运行模拟</button><button id="execute" class="border"></button><button hidden id="desktop" class="border">在 VMD 桌面打开</button><button id="import" class="border">上传文件</button><input type="file" hidden id="source" style="display:none"><button id="refresh">刷新检测</button></div>
 <div hidden id="blastControls"><div class="row"><select id="blastChain" aria-label="BLASTP 查询链"></select><button id="blastRun">运行 BLASTP</button><button id="blastLast" hidden>查看结果</button></div></div>
-<div id="timeline" hidden></div><div id="curveBox" hidden></div><div id="result"></div></div><div id="taskPanel" hidden><div class="row"><strong>任务与结果</strong><button class="end" id="tasksClear">清理已结束</button><button id="tasksClose">关闭 ×</button></div><p>本页最近 30 项任务 · 点击任务查看日志和结果</p><div id="jobs"></div></div><div id="blastReport" hidden></div><div class="float"><button title="放大">＋</button><output id="zoomPct" title="相对初始视角的缩放"></output><button title="缩小">−</button><button title="重置视角" aria-label="重置视角"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"><path d="M19 12a7 7 0 1 1-14 0 7 7 0 1 1 14 0M12 2v5M12 17v5M2 12h5M17 12h5"/></svg></button><button title="自动旋转" aria-label="自动旋转"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"><path d="M20 5v5h-5 M20 10a8 8 0 1 0-2 8"/></svg></button></div>
+<div id="timeline" hidden></div><div id="curveBox" hidden></div><div id="result"></div></div><div id="taskPanel" hidden><div class="row"><strong>任务与结果</strong><button id="mdAllJobs" class="border">模拟记录</button><button class="end" id="tasksClear">清理已结束</button><button id="tasksClose">关闭 ×</button></div><p>本页最近 30 项任务 · 点击任务查看日志和结果</p><div id="jobs"></div></div><div id="blastReport" hidden></div><div class="float"><button title="放大">＋</button><output id="zoomPct" title="相对初始视角的缩放"></output><button title="缩小">−</button><button title="重置视角" aria-label="重置视角"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"><path d="M19 12a7 7 0 1 1-14 0 7 7 0 1 1 14 0M12 2v5M12 17v5M2 12h5M17 12h5"/></svg></button><button title="自动旋转" aria-label="自动旋转"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"><path d="M20 5v5h-5 M20 10a8 8 0 1 0-2 8"/></svg></button></div>
 <div class="label"><strong id="name"></strong><small id="info"></small></div>
 <footer><span class="status">本地渲染</span><i>|</i><span id="count"></span><span class="end">左拖旋转　滚轮或右拖缩放　Ctrl 拖动平移</span></footer></section>
 <aside><details open id="objects"><summary>对象与选区　<small>右键查看操作</small></summary><div id="rows"></div></details><div class="row"><span class="spark" aria-hidden="true"></span><div class="modebar"><button id="flowMode" aria-pressed="true">科研工作流</button><button id="quickMode" aria-pressed="false">快捷指令</button></div><small hidden id="engine"></small><button id="historyBtn" class="end" title="查看对话与回执" aria-haspopup="dialog">历史</button><button class="icon" id="clear" title="清空对话" aria-label="清空对话"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"><path d="M4 5v5h5 M4 10a8 8 0 1 1 2 8"/></svg></button></div>
@@ -170,8 +180,15 @@ button:disabled{opacity:.45;cursor:default}
 <div class="composer"><button type="button" id="completionHint" tabindex="-1" title="点击填入推荐，回车发送。Shift + 空格可输入普通空格" hidden></button><textarea id="input" aria-autocomplete="inline" aria-describedby="completionHint" placeholder="输入指令，例如「换成蓝色球棍模型」"></textarea><div><button id="help" type="button" aria-haspopup="dialog" aria-controls="commandPalette" aria-expanded="false" aria-keyshortcuts="Meta+K Control+K" class="muted" title="搜索指令示例和当前推荐">⌘ K　指令示例</button><label class="end" id="completionLabel">补全<select aria-label="推荐指令补全快捷键" title="同步至 PyMOL 和 VMD 输入框" id="completionKey"><option value="Space">空格</option><option value="Tab">Tab</option><option value="ArrowRight">→</option><option value="CtrlSpace">Ctrl+Space</option><option value="off">关闭</option></select></label><button hidden id="abortFlow">停止</button><button id="go" class="send" aria-label="发送">↑</button></div></div>
 <small id="note"></small></aside></main><dialog id="preview" style="border:1px solid #444;border-radius:16px;background:#191a25;color:white"><div class="row"><span id="previewTitle">PyMOL · 独立视角</span><a id="download" download="PyMOL.png" class="end" style="color:#b4a2ff">下载 PNG</a><button onclick="this.closest('dialog').close()">关闭</button></div><img id="img" alt="分子结构 PNG 预览" style="max-width:80vw;max-height:72vh"></dialog>
 <dialog id="historyPanel" aria-labelledby="historyTitle">
- <div class="row paletteTitle"><h2 id="historyTitle">对话与回执</h2><button class="end" id="historyClose" aria-label="关闭历史记录">×</button></div>
- <p>仅在此标签页保留最近 32 轮。切换项目或模型、清空对话、刷新网页后重置。</p>
+ <div class="row paletteTitle"><h2 id="historyTitle">工作历史</h2><button class="end" id="historyClose" aria-label="关闭历史记录">×</button></div>
+ <div class="row historySwitch"><button id="operationTab" aria-pressed="true" aria-controls="operationPane">操作记录</button><button id="turnTab" aria-pressed="false" aria-controls="historyList">对话与回执</button></div>
+ <div id="operationPane">
+  <div class="row"><label><input id="operationEnabled" type="checkbox" checked> 让 Agent 参考之前的操作</label><button id="clearOperations" class="end">清空操作</button></div>
+  <p>本页保留最近 64 条。模型可读摘要，完整选区仅在本机使用。引用后可编辑指令，发送才执行。</p>
+  <p>切换项目或模型、刷新、清空对话或关闭记录会清除操作记忆。</p>
+  <div id="operationList"></div>
+ </div>
+ <p id="turnInfo">仅在此标签页保留最近 32 轮。切换项目或模型、清空对话、刷新网页后重置。</p>
  <div id="historyList"></div>
 </dialog>
 <dialog id="sampleDesk" aria-labelledby="sampleHeading">
@@ -210,4 +227,120 @@ button:disabled{opacity:.45;cursor:default}
   <div role="status" id="suggestNote"></div>
  </div>
 </dialog>
-<script src="3Dmol-min.js"></script><script src="models.js"></script><script src="app.js"></script><script src="viewer.js"></script><script src="blast.js"></script><script src="desktop.js"></script><script src="analysis.js"></script><script src="geometry.js"></script><script src="geometry_view.js"></script><script src="geometry_panel.js"></script><script src="table_actions.js"></script><script src="session.js"></script><script src="workflow.js"></script><script src="recommendations.js"></script><script src="completion.js"></script><script src="palette.js"></script><script src="sample.js"></script><script src="links.js"></script></html>
+<dialog id="mdStudio" aria-labelledby="mdHeading">
+  <div class="mdTop">
+    <strong id="mdHeading"><svg viewBox="0 0 32 32" width="25" height="25" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 10 16 4l11 6v12l-11 6-11-6zM5 10l11 6 11-6m-11 6v12"/><circle cx="16" cy="16" r="3" fill="currentColor"/></svg>模拟与回放</strong>
+    <div class="mdTabs" role="group" aria-label="模拟工作区">
+      <button id="mdAppsTab" aria-pressed="false">软件中心</button>
+      <button id="mdRunTab" aria-pressed="true">运行模拟</button>
+      <button id="mdReplayTab" aria-pressed="false">轨迹回放</button>
+    </div>
+    <button id="mdImport" class="mdLine" title="选择模拟输入文件或已有的轨迹">↑ 上传文件</button>
+    <input id="mdInput" type="file" hidden multiple accept=".bdrun,.namd,.conf,.inp,.prm,.par,.psf,.rtf,.mdp,.top,.itp,.ndx,.tpr,.json,.gro,.crd,.xml,.bdsim,.zip,.dcd,.xtc,.pdb,.ent,.xyz,.csv,.log,.out,.xvg">
+    <button id="mdClose" aria-label="关闭模拟与回放" title="关闭，后台任务继续运行">×</button>
+  </div>
+  <div class="mdBody">
+    <div id="mdNotice" role="status" hidden></div>
+    <div id="mdApps" hidden>
+      <div class="mdFlex mdIntro"><div><h2>本机软件</h2><p>PyMOL 和 VMD 打开独立窗口。其余软件在后台启动，结果显示在工作区。</p></div><div class="mdActions"><button id="mdReturn" class="mdLine">当前工作区</button><button id="mdRefresh" class="mdLine">重新检测</button></div></div>
+      <div id="mdAppList"></div>
+    </div>
+    <div id="mdRun">
+      <div class="mdGrid">
+        <div class="mdConfig">
+          <div class="mdFlex mdSourceRow">
+            <h2>新建模拟</h2>
+            <div class="mdTabs" role="group" aria-label="输入来源">
+              <button id="mdCustom" aria-pressed="true">我的文件</button>
+              <button id="mdDemo" aria-pressed="false">氩原子示例</button>
+            </div>
+          </div>
+          <fieldset><legend>计算引擎</legend><div id="mdEngines"></div></fieldset>
+          <div id="mdUploadBox">
+            <input id="mdUserFiles" type="file" hidden multiple accept=".namd,.conf,.inp,.prm,.par,.psf,.rtf,.mdp,.top,.itp,.ndx,.tpr,.json,.gro,.crd,.xml,.pdb,.ent">
+            <button type="button" id="mdPickFiles">
+              <strong id="mdPickLabel">↑ 选择输入文件</strong>
+              <span id="mdRequired"></span>
+            </button>
+            <div id="mdFileList" hidden>
+              <div class="mdFlex"><strong id="mdDetected" role="status"></strong><button id="mdClearFiles" type="button">清空</button></div>
+              <small id="mdFileNames"></small>
+            </div>
+          </div>
+          <div class="mdSystem" id="mdPreset" hidden>
+            <div class="mdAr" aria-hidden="true">Ar</div><div><strong>500 个氩原子</strong><small>周期盒 28.5 Å · Langevin 控温 · 步长 2 fs</small></div>
+          </div>
+          <form id="mdForm">
+            <div class="mdParams" id="mdPresetParams" hidden>
+              <label>模拟时长<select id="mdSteps"><option value="1000">2 ps · 1,000 步</option><option value="5000">10 ps · 5,000 步</option><option value="10000" selected>20 ps · 10,000 步</option><option value="20000">40 ps · 20,000 步</option></select></label>
+              <label>目标温度（K）<input id="mdTemp" type="number" step="1" min="80" max="160" value="100" required></label>
+            </div>
+            <div class="mdParams" id="mdNativeParams" hidden>
+              <label>模拟步数<input id="mdNativeSteps" type="number" step="1" min="1" max="1000000" required disabled></label>
+              <label>步长（fs）<input id="mdNativeDt" type="number" step="any" min="0.001" max="10" required disabled></label>
+              <label>温度（K）<input id="mdNativeTemp" type="number" step="any" min="0.01" max="10000" placeholder="按文件" required disabled></label>
+            </div>
+            <div class="mdFlex mdStartRow"><small id="mdEstimate"></small><button class="mdPrimary" id="mdStart" type="submit">运行模拟</button></div>
+          </form>
+          <details class="mdDetails" id="mdNativeHelp"><summary>文件要求与运行方式</summary><p id="mdNativeNote"></p><p>请一次多选同一套输入文件，合计最多 24 MB、40 个文件、3 万个原子。本机 CPU 最长运行 60 分钟，最多 100 万步。只读取支持的参数和数据，不执行自行编写的脚本。</p></details>
+          <details class="mdDetails" id="mdDemoHelp" hidden><summary>输入文件与说明</summary><p>可直接运行，或上传 .bdrun 载入参数。本示例包含初始弛豫，不会修改主视图里的分子。</p><button id="mdSaveInput" class="mdLine">保存运行文件</button></details>
+        </div>
+        <div class="mdHistory">
+          <div class="mdFlex"><h2>本机任务</h2><span id="mdCounts"></span></div>
+          <div id="mdJobs" aria-label="模拟任务列表"></div>
+          <div id="mdEmptyJobs" hidden><strong>还没有模拟记录</strong><p>提交第一项模拟任务，或导入已有的模拟文件。</p><button class="mdLine" id="mdFirstImport">导入文件</button></div>
+        </div>
+      </div>
+      <details id="mdLog" hidden><summary id="mdLogName">运行日志</summary><pre id="mdLogText"></pre></details>
+    </div>
+    <div id="mdReplay" hidden>
+      <div id="mdEmptyReplay"><h2>打开模拟轨迹</h2><p>拖入 BioDesk 结果包或 .bdsim 文件，也可以同时选择轨迹、PDB 和能量表。</p>
+        <button id="mdChoose" class="mdPrimary">选择文件</button>
+        <button id="mdPickHistory" class="mdLine">查看本机任务</button>
+        <p>支持 DCD、XTC + PDB、多帧 PDB、XYZ，以及配套的 LOG、CSV、XVG。</p>
+      </div>
+      <div id="mdPlayback" hidden>
+        <div class="mdFlex mdReplayHead">
+          <div><h2 id="mdTitle"></h2><p id="mdSummary"></p></div>
+          <div class="mdActions">
+            <button id="mdToMain" class="mdLine" title="将轨迹载入主视图并保留原来的结构选项">载入主视图</button>
+            <button id="mdToVmd" class="mdLine" title="载入主视图并打开 VMD，保持默认独立">打开 VMD</button>
+            <button id="mdDcd" class="mdLine" title="保存当前任务的 DCD 坐标轨迹">下载 DCD</button>
+            <button id="mdPdb" class="mdLine" title="保存原子顺序一致的 PDB 结构">配套 PDB</button>
+            <button id="mdPortable" class="mdLine">保存回放</button>
+            <button id="mdZip" class="mdLine">下载结果包</button>
+          </div>
+        </div>
+        <div class="mdLayout">
+          <div class="mdStage">
+            <div class="mdFlex mdSceneTop"><div><strong id="mdTime"></strong><small id="mdStep"></small></div><button id="mdReset" class="mdLine">重置视角</button></div>
+            <canvas id="mdScene" role="img" aria-label="三维原子坐标，拖动旋转，滚轮缩放"></canvas>
+            <div class="mdHelp">拖动旋转 · 滚轮缩放 · <span id="mdFrame"></span></div>
+            <div class="mdTrack"><span id="mdFrom"></span><input id="mdSeek" aria-label="模拟轨迹帧" type="range" min="0" max="100" step="1" value="100"><span id="mdTo"></span></div>
+            <div class="mdFlex mdPlayRow">
+              <div class="mdActions"><button id="mdPlay" class="mdPrimary">▶ 播放</button><button id="mdPrev" class="mdLine" aria-label="上一帧" title="上一帧">←</button><button id="mdNext" class="mdLine" aria-label="下一帧" title="下一帧">→</button></div>
+              <div class="mdActions"><button id="mdLoop" aria-pressed="false" title="循环播放">循环</button><select id="mdSpeed" aria-label="播放速度"><option value="4">4 帧/秒</option><option value="10" selected>10 帧/秒</option><option value="20">20 帧/秒</option><option value="30">30 帧/秒</option></select></div>
+            </div>
+          </div>
+          <div class="mdStats">
+            <div id="mdThermal" class="mdMetric">
+              <div class="mdFlex"><h3>瞬时温度</h3><span><strong id="mdK"></strong> K</span></div>
+              <canvas id="mdTC" role="img" aria-label="温度曲线，点击定位"></canvas>
+              <div class="mdFlex"><small id="mdAverage"></small><button id="mdPeak">定位温峰</button></div>
+            </div>
+            <div id="mdEnergy" class="mdMetric">
+              <div class="mdFlex"><select id="mdQ" aria-label="能量类型"><option value="5">总能量</option><option value="3">势能</option><option value="4">动能</option></select><span><strong id="mdE"></strong> kcal/mol</span></div>
+              <canvas id="mdEC" role="img" aria-label="能量曲线，点击定位"></canvas>
+              <div class="mdFlex"><small>点击曲线定位构象</small><button id="mdLow">定位最低点</button></div>
+            </div>
+            <div id="mdNoMetrics" class="mdMetric" hidden><h3>轨迹文件</h3><p>此文件没有温度或能量数据。可同时选择配套的能量表和轨迹，按步号或时间对齐。</p><button class="mdLine" id="mdAddPair">重新选择文件</button></div>
+          </div>
+        </div>
+        <p class="mdFootnote" id="mdCaption"></p>
+      </div>
+    </div>
+  </div>
+  <div id="mdDrop" hidden>松开以导入模拟文件</div>
+</dialog>
+<script src="3Dmol-min.js"></script><script src="models.js"></script><script src="app.js"></script><script src="viewer.js"></script><script src="blast.js"></script><script src="desktop.js"></script><script src="analysis.js"></script><script src="geometry.js"></script><script src="geometry_view.js"></script><script src="geometry_panel.js"></script><script src="table_actions.js"></script><script src="session.js"></script><script src="activity.js"></script><script src="workflow.js"></script><script src="recommendations.js"></script><script src="completion.js"></script><script src="palette.js"></script><script src="sample.js"></script><script src="links.js"></script>
+<script src="md_files.js"></script><script src="md_player.js"></script><script src="simulation.js"></script></html>

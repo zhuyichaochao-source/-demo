@@ -40,6 +40,12 @@ window.recommendations=(()=>{
    const peak=()=>{if(agent&&s.mapped)add('peak','定位曲线峰值','曲线')}
    const shared=()=>{if(agent)add('shared','查看共享数据','项目')}
    if(editing&&agent&&window.bioGeometry.context().undo_depth)add('undoGeometry','撤销上次坐标变换','坐标')
+   const previous=agent?window.deskActivity?.archive().at(-1):null
+   if(previous?.action==='color'&&previous.target&&!s.selected)add('followColor','聚焦刚才染色的原子','继续操作')
+   if(previous?.action==='hide'&&previous.target)add('followHide','把刚才隐藏的原子显示出来','继续操作')
+   if(previous?.source==='player'&&window.deskActivity.player())add('readPlayer','查看独立回放的当前帧','继续操作')
+   if(previous?.action==='select'&&previous.source==='pymol')add('followMol','聚焦刚才在 PyMOL 选中的原子','继续操作')
+   if(previous?.action==='select'&&previous.source==='vmd')add('followVmd','聚焦刚才在 VMD 点选的原子','继续操作')
    if(s.selected){
      if(s.selected===2&&agent&&last!=='measure')add('measure','测量选中原子的距离','测距')
      if(last==='measure')focus()
@@ -122,6 +128,7 @@ window.recommendations=(()=>{
      add('geomRmsf','计算当前轨迹全部原子相对第 1 帧的叠合 RMSF','轨迹')
      if(s.selected===2)add('geomSeries','计算当前轨迹选区的逐帧距离','轨迹')
    }
+   if(previous)add('operations','查看操作记录','继续操作')
    if(agent&&window.bioFlow.hasHistory?.())add('history','查看历史记录','历史')
    return items
  }

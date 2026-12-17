@@ -9,6 +9,7 @@ import workflow
 
 def answer(data,complete,resolve):
     import desktop_vmd
+    import workbench
     key=data.get('id')
     if not isinstance(key,str) or not key:raise ValueError('VMD 连接不可用。')
     with desktop_vmd._lock:s=desktop_vmd._sessions.get(key)
@@ -21,6 +22,7 @@ def answer(data,complete,resolve):
     ctx=dict(inside_vmd=True,files=[],native=[],frames=current['total'],selected=0,
              step_ps=None,vmd_frame=current['frame'],shared=project)
     data=dict(data,context=ctx)
+    workbench.agent_history(data,s['project'],'vmd',key)
     def execute(backend,call):
         args=call['args']
         if backend!='vmd':raise ValueError('此窗口仅可直接控制 VMD。')
@@ -46,6 +48,8 @@ def answer(data,complete,resolve):
 def watch(s,key):
     import http.client
     import workbench
+    import vmd_simulation
+    vmd_simulation.watch(s)
     root=s['path']
     def loop():
         last=last_rank=last_link=''

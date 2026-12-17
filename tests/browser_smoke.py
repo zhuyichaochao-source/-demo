@@ -105,6 +105,9 @@ def browser():
                 "--remote-debugging-address=127.0.0.1", "--remote-debugging-port=0",
                 "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader",
                 "--disable-dev-shm-usage", "--user-data-dir=" + tmp]
+        if sys.platform == "darwin":
+            # The disposable HOME has no login keychain. Keep Chrome's test keys local.
+            args.append("--use-mock-keychain")
         if getattr(os, "geteuid", lambda: -1)() == 0:
             args.append("--no-sandbox")  # isolated CI container running as root
         with subprocess.Popen(args + ["about:blank"], env=env) as proc:
@@ -125,12 +128,19 @@ def browser():
                 yield tab
             finally:
                 if tab:
+                    # Let Chrome flush the disposable profile before removing it.
+                    try:
+                        tab.call("Browser.close")
+                    except (websocket.WebSocketException, OSError):
+                        pass
                     tab.socket.close()
-                proc.terminate()
+                else:
+                    proc.terminate()
                 try:
                     proc.wait(5)
                 except subprocess.TimeoutExpired:
                     proc.kill()
+                    proc.wait(5)
 
 
 def model_stub(data, messages, **_):

@@ -417,19 +417,53 @@ class Dock(W.QDockWidget):
         if tool=='scene':
             text=f"BioDesk · {meta['atoms']} 个原子，{meta['residues']} 个残基，选中 {meta['selected']} 个原子，{meta['style']}"
             if meta['examples']:text+=' · '+', '.join(meta['examples'])
-        elif tool in ('color','focus'):
+        elif tool in ('color','focus','show_as','count_atoms','restore_selection','hide','show','label'):
             scope=args[0]
-            ids=state['selected'] if scope=='selected' else [a[0] for a in rows if scope=='all' or a[1]==scope]
+            if scope.startswith('#'):
+                ids=event.get('atom_serials')
+                available={a[0] for a in rows}
+                if (not self.linked or not ids or len(available)!=len(rows) or len(set(ids))!=len(ids)
+                        or any(type(i) is not int or i not in available for i in ids)):
+                    raise ValueError('历史原子与当前 PyMOL 对象不匹配。')
+            else:
+                ids=state['selected'] if scope=='selected' else [a[0] for a in rows if scope=='all' or a[1]==scope]
+            if not ids and tool!='count_atoms':raise ValueError('没有匹配到原子。')
+            result={'count':len(ids),'scope':scope}
             if tool=='color':
                 if args[1] not in COLORS:raise ValueError('颜色不在可用色板内。')
                 self.recolor(ids,COLORS[args[1]])
                 if scope=='selected':self.apply({'selected':[]})
                 text=f'已将 {len(ids)} 个原子染成{args[1]}色。'
-            else:
+            elif tool=='focus':
                 cmd.zoom(self.selection(ids),buffer=3)
                 cmd.delete('_bd_target')
                 text=f'已聚焦 {len(ids)} 个原子。'
-            result={'count':len(ids),'scope':scope}
+            elif tool=='count_atoms':text=f'共 {len(ids)} 个原子。'
+            elif tool=='restore_selection':
+                self.apply({'selected':ids})
+                text=f'已选中 {len(ids)} 个原子。'
+            else:
+                name=self.selection(ids[:1] if tool=='label' else ids)
+                try:
+                    if tool=='label':
+                        cmd.label(name,'"%s/%s/%s" % (chain, resi, name)')
+                        result['count']=1
+                        text='已标注首个原子。'
+                    elif tool=='hide':
+                        cmd.hide('everything',name)
+                        text=f'已隐藏 {len(ids)} 个原子。'
+                    else:
+                        style=args[1] if tool=='show_as' else 'reset'
+                        if style not in ('sticks','spheres','lines','reset'):raise ValueError('不支持这个局部样式。')
+                        if style=='reset':style=STYLES[state['mode']] if state['mode'] is not None else 'sticks'
+                        cmd.show_as(style,name)
+                        if style=='sticks':
+                            cmd.set('sphere_scale',.23,name)
+                            cmd.show('spheres',name)
+                        elif style=='spheres':cmd.set('sphere_scale',1,name)
+                        result['style']=style
+                        text=f'已调整 {len(ids)} 个原子的局部显示。'
+                finally:cmd.delete('_bd_target')
         elif tool=='view':
             key=args[0]
             if key in LABELS:self.style(LABELS.index(key))
@@ -480,7 +514,7 @@ class Dock(W.QDockWidget):
         snap=self.snapshot()['summary']
         ctx=dict(selected=snap['selected'],frames=0,files=[],native=[],step_ps=None,
                  inside_pymol=True,linked_pymol=snap)
-        data=dict(query=q,context=ctx,model=model,provider=provider,port=self.port.text())
+        data=dict(query=q,context=ctx,model=model,provider=provider,port=self.port.text(),window=os.getenv('BIODESK_WINDOW'))
         self.button.setEnabled(False)
         self.input.setEnabled(False)
         self.input.clear()

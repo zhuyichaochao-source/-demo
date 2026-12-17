@@ -39,6 +39,7 @@ CARD = {
 }
 GUIDE = """
 网页几何接口。geometry 是当前网页状态，selected_serials 最多列出 8 个按点击顺序的序号。
+对用户直接指定的原子进行配色、聚焦或局部显示时，范围原样传入 serial_target（如 "serial:#2"）。读取坐标或进行几何操作时仍用 "#2"。操作记录编号只用于历史选区，不能当作原子序号。
 来源用 current 表示网页当前结构及其预览，或写 PDB/XYZ 附件全名。附件只读，范围仅 all 或 "#1,#3"。XYZ 的序号按行从 1 起。
 网页范围也可用 selected、previous、@名称、链名或有序原子序号串。帧号从 1 起。单帧编辑默认 current，整轨迹必须明确授权。范围、轴、角度、位移等缺失时先追问。
 平移、旋转、中心归位及实际叠合只改网页预览的指定范围。测量 RMSD 或 RMSF 不得调用坐标变换。逐原子 RMSF 是相对各自时间平均位置的均方根波动。叠合 RMSF 和实际叠合坐标至少需要 3 个不共线原子。
@@ -67,6 +68,15 @@ ANGLE=rf'({NUMBER})\s*(?:度|°|degrees?|deg\b)'
 
 def enabled(ctx):
     return web_enabled(ctx) and (ctx.get('geometry') or {}).get('api')==1
+
+
+def viewer_serials(q):
+    """Keep explicit atom numbers distinct from the viewer's #N history handles."""
+    if not re.search('染|涂|着色|改色|配色|聚焦|隐藏|标注|球棍|球体|线框|空间填充|恢复可见|重新显示',q):
+        return None
+    groups=re.findall(r'[#＃]\s*\d+(?:\s*[,，、和与及]\s*[#＃]?\s*\d+)*',q)
+    if groups:
+        return 'serial:'+','.join('#'+n for group in groups for n in re.findall(r'\d+',group))
 
 
 def extend(menu,ctx):

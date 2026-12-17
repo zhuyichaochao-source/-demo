@@ -6,6 +6,7 @@ port=int(os.environ.get('BIODESK_PORT','18762'))
 host='127.0.0.1:'+str(port)
 actions=['丝带','球棍','空间填充','线框','默认配色','放大','缩小','开始旋转','停止旋转','重置','载入双链示例','载入1CRN','测量首个 Cα 距离','PyMOL渲染']+[x+'色' for x in '蓝紫绿粉红黄橙青白']
 import adapters
+import simulations
 import workflow
 import pymol_bridge
 import shared_project
@@ -85,10 +86,10 @@ def plan(d):
     return {'actions':list(dict.fromkeys(a)), 'model':response.get('model',model)}
 class Handler(SimpleHTTPRequestHandler):
     def log_request(self,code='-',size='-'):
-        if self.path not in ('/desktop','/tool','/project','/links') or code!=200:
+        if self.path not in ('/desktop','/tool','/project','/links','/simulation') or code!=200:
             super().log_request(code,size)
     def do_GET(self):
-        if self.headers.get('Host')!=host or self.path.split('?')[0] not in ['/','/index.html','/app.js','/workflow.js','/table_actions.js','/geometry.js','/geometry_view.js','/geometry_panel.js','/geometry.css','/session.js','/blast.js','/viewer.js','/completion.js','/recommendations.js','/palette.js','/links.js','/sample.js','/desktop.js','/analysis.js','/workflow.css','/3Dmol-min.js','/models.js']:return self.send_error(404)
+        if self.headers.get('Host')!=host or self.path.split('?')[0] not in ['/','/index.html','/app.js','/workflow.js','/table_actions.js','/geometry.js','/geometry_view.js','/geometry_panel.js','/geometry.css','/session.js','/activity.js','/blast.js','/viewer.js','/completion.js','/recommendations.js','/palette.js','/links.js','/sample.js','/desktop.js','/analysis.js','/workflow.css','/3Dmol-min.js','/models.js','/simulation.js','/simulation.css','/md_files.js','/md_player.js']:return self.send_error(404)
         super().do_GET()
     def end_headers(self):
         self.send_header('X-Frame-Options','DENY')
@@ -96,11 +97,30 @@ class Handler(SimpleHTTPRequestHandler):
         super().end_headers()
     def do_POST(self):
         if self.headers.get('Host')!=host or self.headers.get('Origin')!='http://'+host or self.headers.get('Content-Type')!='application/json':return self.send_error(403)
-        n=int(self.headers.get('Content-Length',0))
-        if not 0<n<(35000000 if self.path in ('/tool','/desktop') else 4000000):return self.send_error(400)
+        try:n=int(self.headers.get('Content-Length',0))
+        except ValueError:return self.send_error(400)
+        if self.path=='/simulation' and n>2048:return self.send_error(413)
+        if not 0<n<(35000000 if self.path in ('/tool','/desktop','/simulation/files') else 4000000):return self.send_error(400)
         body=self.rfile.read(n)
         try:
-            if self.path=='/render':
+            if self.path in ('/simulation','/simulation/files'):
+                try:
+                    payload=json.loads(body)
+                    if self.path=='/simulation/files':
+                        result=simulations.queue.custom(payload)
+                    elif isinstance(payload,dict) and payload.get('op')=='vmd' and not set(payload)-{'op','id','settings'}:
+                        result=workbench.open_simulation(payload.get('id'),payload.get('settings'))
+                    else:
+                        result=simulations.queue.request(payload)
+                except (ValueError,TypeError,RecursionError) as exc:
+                    result={'error':str(exc)[:180]}
+                except OSError:
+                    result={'error':'无法读取或保存本机任务文件，请检查磁盘和目录权限。'}
+                if isinstance(result,bytes):
+                    data=result;mime='application/octet-stream' if payload.get('op')=='dcd' else 'application/zip'
+                else:
+                    data=json.dumps(result).encode();mime='application/json'
+            elif self.path=='/render':
                 data=subprocess.run([sys.executable,'render.py'],input=body,capture_output=True,timeout=45,check=True).stdout
                 if not data.startswith(b'\x89PNG'):raise ValueError()
                 mime='image/png'
@@ -133,17 +153,19 @@ class Handler(SimpleHTTPRequestHandler):
                     elif self.path=='/ai/vmd':
                         event=vmd_agent.answer(payload,complete,desktop_model)
                     else:
+                        resolve_target=None
                         if self.path=='/ai/pymol' and 'id' not in payload:
                             context=payload['context']
                             key=payload.get('project')
                             desktop_model(payload,key)
                             shared_project.publish(key,'pymol',context.get('linked_pymol'))
                             context.update(inside_pymol=True,shared=shared_project.snapshot(key))
+                            resolve_target=workbench.agent_history(payload,key,'pymol',payload.get('window'))
                             if context.get('linked_pymol'):
                                 context['shared']['pymol']=context['linked_pymol']
                         if self.path=='/workflow' and 'id' not in payload and shared_project.valid(payload.get('project')):
                             payload['context']['shared']=shared_project.snapshot(payload['project'])
-                        event=workflow.step(payload,complete)
+                        event=workflow.step(payload,complete,resolve_target)
                 except PermissionError:
                     event={'type':'error','text':'请检查云端接口配置。'}
                 except (ValueError,TypeError,KeyError) as exc:

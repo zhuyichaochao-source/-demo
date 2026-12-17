@@ -76,6 +76,7 @@ if {[catch {bdInitScene} bdViewError]} {
 
 package require Tk
 encoding system utf-8
+source -encoding utf-8 simulation.tcl
 set bdLabel "BioDesk"
 set bdTint "#74e5cd"
 if {[file exists badge.txt]} {
@@ -406,13 +407,14 @@ foreach {name label} {cartoon 丝带 sticks 球棍 surface 球体 lines 线框 f
     pack .biodesk.views.$name -side left -fill x -expand true
 }
 ttk::button .biodesk.sync -text "独立视图 · 设置同步" -command {bdLocate settings}
+ttk::button .biodesk.md -text "运行模拟…" -command ::bdmd::show
 ttk::frame .biodesk.pick
 ttk::button .biodesk.pick.select -text "点选原子" -command {mouse mode pick}
 ttk::button .biodesk.pick.rotate -text "旋转视角" -command {mouse mode 0}
 ttk::label .biodesk.pick.note -text "用 P 点选，R 返回旋转"
 pack .biodesk.pick.select .biodesk.pick.rotate .biodesk.pick.note -side left -padx 3
 set row 0
-foreach item {links info history sync views pick providers model port note completion input send recommend shared} {
+foreach item {links info history md sync views pick providers model port note completion input send recommend shared} {
     grid .biodesk.$item -column 0 -row $row -padx 12 -pady 4 -sticky nsew
     incr row
 }

@@ -2,6 +2,7 @@
 import json
 import tempfile
 import threading
+from concurrent.futures import ThreadPoolExecutor
 import time
 import unittest
 import uuid
@@ -54,6 +55,41 @@ class WindowGroups(unittest.TestCase):
 
     def poll(self,**kw):
         return wb.handle(dict(op='poll',project=self.key,page=self.page,**kw))
+
+    def test_action_refs_require_current_tab_and_do_not_enable_sync(self):
+        body={'context':{}}
+        row=dict(id=7,source='web',action='select',target='#7',count=2)
+        store=dict(enabled=True,items=[row],epoch=5)
+        def wait_until(field):
+            for _ in range(100):
+                if field in self.room:return
+                time.sleep(.005)
+            self.fail('缺少请求 '+field)
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            result=pool.submit(wb.agent_history,body,self.key,'pymol',self.a)
+            wait_until('refresh_history')
+            self.poll(operations=store)
+            resolve=result.result(2)
+            self.assertEqual(body['operations'],[row])
+            self.assertEqual(body['context'],{'operation_api':1})
+            self.assertNotIn('ids',body['operations'][0])
+            with self.assertRaises(ValueError):resolve('#2')
+            for epoch,ids,success in [(5,[1,3],True),(5,[1,1],False),(5,[1,90000],False),(6,[1,3],False)]:
+                task=pool.submit(resolve,'#7')
+                wait_until('lookup')
+                lookup=self.poll(operations=dict(store,epoch=epoch))['lookup']
+                self.assertEqual(lookup['target'],'#7')
+                reply=dict(op='atoms',project=self.key,page=self.page,request=lookup['request'],ids=ids)
+                self.assertIn('error',wb.handle(dict(reply,page=uid())))
+                self.assertTrue(wb.handle(reply)['ok'])
+                if success:self.assertEqual(task.result(2),ids)
+                else:
+                    with self.assertRaises(ValueError):task.result(2)
+                self.assertNotIn('response',self.room)
+                self.assertIn('error',wb.handle(reply))
+            self.assertEqual(self.room['members'],[])
+            self.to_mol.assert_not_called()
+            self.to_vmd.assert_not_called()
 
     def choose(self,*members):
         r=wb.handle(dict(op='sync',project=self.key,page=self.page,members=list(members)))

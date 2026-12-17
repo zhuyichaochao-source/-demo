@@ -138,7 +138,7 @@ window.links=(()=>{
    const project=projectID
    requesting=true
    try{
-     const state=await postLink({op:'poll',frame:frameNo+1,selected:selected(),ack})
+     const state=await postLink({op:'poll',frame:frameNo+1,selected:selected(),ack,operations:window.deskActivity?.relay()})
      if(project!==projectID)return
      if(state.moved){
        mol.detach(false);vmd.disconnect(false)
@@ -146,6 +146,11 @@ window.links=(()=>{
        return msg('桌面连接已移交给新标签页。此页面保留独立副本。')
      }
      if(state.error)return
+     if(state.lookup){
+       const ids=window.deskActivity?.requestedSerials(state.lookup)||[]
+       await postLink({op:'atoms',request:state.lookup.request,ids})
+       if(project!==projectID)return
+     }
      await attach(state,project)
      if(project!==projectID)return
      await receive(state)
@@ -200,6 +205,7 @@ window.links=(()=>{
      if(s.openSync)openSettings()
      ack=seen=s.seq
      msg('已恢复桌面项目 · '+s.label+'，当前选中 '+chosen.size+' 个原子。')
+     if(s.mdJob&&!s.openSync)await window.mdStudio?.restoreJob(s.mdJob)
    }catch(e){msg(e.message||'无法恢复桌面连接。')}
    finally{resuming=false;previous='';refresh()}
  }

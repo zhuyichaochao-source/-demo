@@ -71,7 +71,62 @@ def _update(r,data):
     if data.get('ack')==r['web_seq']:
         r['web_ack']=r['web_seq']
         r['open_sync']=False
+    if 'operations' in data:
+        history=data['operations']
+        r.pop('operations',None)
+        if (isinstance(history,dict) and history.get('enabled') is True and type(history.get('epoch')) is int
+                and isinstance(history.get('items'),list) and len(history['items'])<=8
+                and len(json.dumps(history,ensure_ascii=False))<6000):
+            r['operations']=(time.monotonic(),history['epoch'],history['items'])
+        refresh=r.pop('refresh_history',None)
+        if refresh:refresh.set()
     r['seen']=time.monotonic()
+
+
+def agent_history(data,key,kind,sid):
+    """Share summaries with a live project only. Resolve an atom scope on demand via its owning tab."""
+    data.pop('operations',None)
+    data['context']['operation_api']=0
+    if not sid or not shared_project.valid(key):return
+    with _lock:r=_rooms.get(key)
+    if not r:return
+    with r['guard']:
+        if r.get(kind)!=sid or not _live(r,kind):return
+        page=r['page']
+        if 'operations' not in r and time.monotonic()-r['seen']>6:return
+        refresh=r.setdefault('refresh_history',threading.Event())
+    # A click immediately followed by a desktop prompt can beat the 500 ms poll.
+    # Require the owner to refresh its snapshot without holding the room lock.
+    if not refresh.wait(2):return
+    with r['guard']:
+        if r.get(kind)!=sid or r['page']!=page or not r.get('operations'):return
+        _,epoch,items=r['operations']
+        data['operations']=items
+        data['context']['operation_api']=1
+    if kind!='pymol':return
+
+    def resolve(target):
+        error='操作已过期、原子编号不匹配或网页已断开，请重新选择。'
+        row=next((x for x in items if x.get('target')==target),None)
+        if not row:raise ValueError(error)
+        lookup=dict(request=secrets.token_urlsafe(16),target=target,epoch=epoch)
+        done=threading.Event()
+        with r['guard']:
+            if r.get('lookup') or r['page']!=page or r.get(kind)!=sid:raise ValueError(error)
+            r['lookup']=(lookup,done)
+        try:
+            done.wait(4)
+            with r['guard']:
+                ids=r.get('response')
+                if (r['page']!=page or r.get(kind)!=sid or not _live(r,kind) or not ids
+                        or len(ids)!=row['count'] or not r.get('operations') or r['operations'][1]!=epoch):
+                    raise ValueError(error)
+                return ids
+        finally:
+            with r['guard']:
+                r.pop('lookup',None)
+                r.pop('response',None)
+    return resolve
 
 
 def _set_members(r,members):
@@ -213,6 +268,29 @@ def launch(data,kind):
         return _show(r,kind)
 
 
+def open_simulation(job_id, settings=None):
+    """Keep the original scene and its sync group intact. DCDs come only from completed local jobs."""
+    import simulations
+    import md_results
+    q=simulations.queue
+    data=q.request(dict(op='result',id=job_id))
+    dcd=q.request(dict(op='dcd',id=job_id))
+    key=secrets.token_hex(16)
+    if settings:shared_project.configure(key,settings)
+    room=_create(dict(project=key,page=secrets.token_hex(16),label='轨迹',pdb=data['pdb'],
+                      frames=md_results.preview_frames(data)))
+    room['md_job']=job_id
+    with _lock:_rooms[key]=room
+    with room['guard']:
+        reply=desktop_vmd.open_structure(data['pdb'],project=key,label='轨迹',dcd=dcd)
+        if 'error' in reply:return reply
+        if reply.get('atoms')!=data['atoms'] or reply.get('total')!=len(data['rows']):
+            return {'error':'VMD 载入的结构或帧数与任务不符。'}
+        room['vmd']=reply['id']
+        _announce(room)
+        return {k:reply.get(k) for k in ('text','atoms','total','agent')}
+
+
 def _web(r,settings=False):
     with r['guard']:
         r['open_sync']=settings
@@ -246,10 +324,11 @@ def _resume(data):
         if 'web' in r['members']:
             keep=[m for m in r['members'] if m!='web' and _live(r,m)]
             _set_members(r,keep if len(keep)>1 else [])
+        r.pop('operations',None)
         r['page']=data['page'];r['web_ack']=r['web_seq'];r['seen']=time.monotonic()
         return dict(_announce(r),project=key,pdb=_pdb(r),frames=r['frames'],label=r['label'],
                     frame=r['frame'],selected=r['selected'],demo=r['demo'],
-                    settings=shared_project.settings(key))
+                    settings=shared_project.settings(key),mdJob=r.get('md_job'))
 
 
 def handle(data):
@@ -260,12 +339,24 @@ def handle(data):
         with _lock:r=_rooms.get(key)
         if not r:raise ValueError('桌面项目已结束。')
         with r['guard']:
+            if data.get('op')=='atoms':
+                pending=r.get('lookup')
+                if not pending or data.get('page')!=r['page'] or data.get('request')!=pending[0]['request']:
+                    raise ValueError('操作已过期。')
+                ids=data.get('ids')
+                if (isinstance(ids,list) and len(ids)<=60000 and all(type(i) is int and i in r['ids'] for i in ids)
+                        and len(set(ids))==len(ids)):
+                    r['response']=ids
+                pending[1].set()
+                return {'ok':True}
             if data.get('op') in ('poll','sync'):
                 if data.get('page')!=r['page']:return {'moved':True}
                 if data['op']=='sync':
                     _set_members(r,data.get('members'))
                 _update(r,data)
-                return _announce(r)
+                state=_announce(r)
+                if data['op']=='poll' and r.get('lookup'):state['lookup']=r['lookup'][0]
+                return state
             source,target=data.get('source'),data.get('target')
             if data.get('op')!='locate' or source not in ('vmd','pymol') or target not in (*NAMES,'settings') or target==source:
                 raise ValueError('无效的窗口操作。')

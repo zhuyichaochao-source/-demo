@@ -15,8 +15,12 @@ window.analysisDesk=(()=>{
      box.ontoggle=()=>j.open=box.open
      const head=make('summary',box,'')
      make('span',head,j.title)
-     make('small',head,j.done?(j.failed?'失败':'已完成')+' · '+j.elapsed+' s':'运行中').className=j.failed?'problem':''
-     if(!j.done)make('progress',box,'').removeAttribute('value')
+     make('small',head,j.done?(j.cancelled?'已取消':j.failed?'失败':'已完成')+' · '+j.elapsed+' s':'运行中').className=j.failed?'problem':''
+     if(!j.done){
+       const bar=make('progress',box,'')
+       if(j.total){bar.max=j.total;bar.value=j.step}
+       else bar.removeAttribute('value')
+     }
      make('pre',box,j.log.join('\n'))
      if(j.show)make('button',box,'查看结果',()=>{jobsPanel.hidden=true;j.show()})
    }
@@ -29,10 +33,15 @@ window.analysisDesk=(()=>{
      if(i>=0)jobs.splice(i,1)
    }
    renderJobs()
-   return (text,show,failed=false)=>{
+   const end=(text,show,failed=false,cancelled=false)=>{
+     j.cancelled=cancelled
      j.elapsed=((performance.now()-j.start)/1000).toFixed(2);j.done=true;j.failed=failed
      j.log.push(now()+'　'+text);j.show=show;j.open=failed;renderJobs()
    }
+   end.progress=(step,total,stage)=>{
+     j.step=step;j.total=total;j.log[1]=stage+' · '+step+' / '+total+' 步';renderJobs()
+   }
+   return end
  }
  launch.onclick=()=>{jobsPanel.hidden=!jobsPanel.hidden;renderJobs()}
  $('tasksClose').onclick=()=>jobsPanel.hidden=true
@@ -47,7 +56,7 @@ window.analysisDesk=(()=>{
  async function tracked(path,body,request){
    let title
    if(path==='tool'&&body.tool!=='status'&&body.kind!=='control')
-     title=body.tool+(body.desktop?' · 打开桌面':body.kind?' · 读取轨迹':body.tool==='BLASTP'?' · pdbaa 比对':' · '+(spaces[body.tool]?.[0]||'执行'))
+     title=body.tool+(body.desktop?' · 打开桌面':body.kind==='open'?' · 启动引擎':body.kind?' · 读取轨迹':body.tool==='BLASTP'?' · pdbaa 比对':' · '+(spaces[body.tool]?.[0]||'执行'))
    if(path==='desktop'&&body.op==='open')title='PyMOL · 连接桌面'
    if(path==='render')title='PyMOL · 渲染 PNG'
    if(!title)return request()
@@ -190,11 +199,12 @@ window.analysisDesk=(()=>{
      if(r.error)throw Error(r.error)
      if(r.total!==currentLink.total)throw Error('VMD 轨迹已变化，请重新连接。')
      if(revision!==window.links?.revision()||intent!==currentLink.intent)return r
+     window.deskActivity?.desktopVmd(r,currentLink,change)
      const wasPlaying=link.playing,previous=link.frame
      if(active)currentLink.sent=signature
      if(active&&r.pick&&r.pick!==currentLink.pick){
        const id=atoms.findIndex(a=>a.serial===r.atom)
-       if(id>=0&&currentLink.acceptPicks)choose([id],false,false)
+       if(id>=0&&currentLink.acceptPicks)choose([id],false,false,false)
      }
      Object.assign(link,r,{acceptPicks:active})
      if(active&&frameSlot===idx&&frames.length){
@@ -220,6 +230,7 @@ window.analysisDesk=(()=>{
    await control()
    if(link!==current)return
    polling=setInterval(()=>{if(link&&!link.pending)control().catch(()=>{})},420)
+   window.deskActivity?.add('open',{source:'vmd',frame:current.frame})
    vmdButtons()
  }
  async function join(id){
@@ -242,6 +253,7 @@ window.analysisDesk=(()=>{
      const r=await control({frame:number,playing:false})
      if(r?.frame!==number)throw Error('未能确认 VMD 目标帧。')
    }else{frame(number-1,true);window.recommendations?.record('frame')}
+   window.deskActivity?.mainFrame('frame')
  }
  async function playing(on){
    if(synced())return control({playing:on})
@@ -261,6 +273,15 @@ window.analysisDesk=(()=>{
    $('rowMatch').checked=false
    $('frameStart').disabled=$('frameDt').disabled=false
    $('frameStart').value='';$('frameDt').value=''
+ }
+ function markFrame(index){
+   if(!curveData||!$('rowMatch')?.checked||curveData.rows.length!==frames.length)return
+   curveData.draw(index)
+   if(cursor&&cursor.x!==curveData.rows[index][0])clearPoint()
+ }
+ function clearCurve(){
+   curveData=null;graph=null;clearPoint()
+   $('curveBox').replaceChildren();$('curveBox').hidden=true
  }
  function curve(data,save=true){
    curveData=data
@@ -333,6 +354,8 @@ window.analysisDesk=(()=>{
        if(value!==null){cursor.raw_displacement_rms_A=value;text+=' · 相对首帧位移均方根 '+value+' Å（未叠合）'}
      }
      $('mapped').textContent=text
+     window.deskActivity?.add('point',{frame:cursor.frame,metric:cursor.metric,value:cursor.value,
+       detail:cursor.metric+' '+cursor.value+' · '+d.axis+' '+cursor.x})
      window.recommendations?.record('point')
      return {ok:true,text,result:{...cursor}}
    }catch(e){if(cursor===hit)$('mapped').textContent=message(e);throw e}
@@ -377,5 +400,5 @@ window.analysisDesk=(()=>{
  const context=()=>({vmd_frame:synced()?link.frame:null,vmd_playing:synced()&&link.playing||false,
    curve:curveData?{file:curveData.name,metric:curveData.pick.selectedOptions[0].text,axis:curveData.axis,point:cursor}:null})
  return {tracked,begin,compare,hasVMD,synced,syncChanged,refreshStatus:vmdButtons,openVMD,join,disconnect,control,seek,jump,playing,toggle,curve,point,peak,
-   clearPoint,loaded,mapping,demo,context}
+   clearPoint,clearCurve,markFrame,loaded,mapping,demo,context}
 })()

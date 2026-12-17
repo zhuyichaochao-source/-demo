@@ -14,6 +14,7 @@ import secrets
 import shared_project
 import web_commands as web
 import geometry_commands as geometry
+import activity_commands as activity
 import threading
 import time
 
@@ -60,6 +61,33 @@ NATIVE = dict(pymol='用本机 PyMOL 渲染当前 PDB 的 PNG', vmd='读取 PDB 
               blast='读取 pdbaa 数据库信息', namd='以 Tcl 读取当前 PDB 原子和残基数量', charmm='从当前 PDB 读取残基数')
 
 
+def simulation_intent(query):
+    """Only explicit requests for our four fixed presets can launch a simulation."""
+    q = re.sub(r'[\s，,。！!]', '', query).lower()
+    q = re.sub(r'^(?:请帮我|帮我|请|给我)', '', q)
+    m = re.fullmatch(r'(?:查看|查询|看看|显示)?(namd|gromacs|openmm|charmm)(?:的)?(?:最新|最近)?(?:模拟|任务)?(?:进度|状态|末温|结果)', q)
+    if m:
+        return m[1], 'simulation_status', []
+    m = re.fullmatch(r'(?:播放|回放|打开)(?:最近|上次|最新)?(?:的)?(namd|gromacs|openmm|charmm)(?:的)?(?:模拟|轨迹|回放|模拟轨迹|模拟结果)', q)
+    if m:
+        return m[1], 'replay_simulation', []
+    if '模拟' not in q or not re.search('启动|运行|开始|进行|跑|提交', q):
+        return None
+    pattern = r'(\d{1,8})(步|ps|k|开尔文)'
+    units = re.findall(pattern, q)
+    text = re.sub(pattern, '', q)
+    m = re.fullmatch(r'(?:用|使用|启动|打开|运行|开始|提交|跑)?(namd|gromacs|openmm|charmm)(?:并|来)?'
+                     r'(?:进行|开始|运行|启动|提交|跑)?(?:一次|一个)?(?:的)?(?:氩原子|氩气|示例)?(?:动力学|分子动力学)?'
+                     r'模拟(?:示例)?(?:时长|步数)?(?:目标温度|温度)?(?:设为|为)?', text)
+    if not m:
+        return None
+    durations = [int(x) * (500 if u == 'ps' else 1) for x,u in units if u in ('步','ps')]
+    temperatures = [int(x) for x,u in units if u in ('k','开尔文')]
+    if len(durations)>1 or len(temperatures)>1:
+        raise ValueError('请指定一个模拟时长和一个目标温度。')
+    return m[1], 'run_simulation', [(durations or [10000])[0], (temperatures or [100])[0]]
+
+
 def interfaces(context):
     menu = {'pymol': dict(VIEW)}
     if context.get('inside_vmd'):
@@ -70,9 +98,23 @@ def interfaces(context):
     if context.get('inside_vmd'):return menu
     if context.get('inside_pymol'):
         menu['pymol'].pop('load_sample')
+        if context.get('operation_api')==1:
+            for name in ('show_as','count_atoms','restore_selection','hide','show','label'):
+                menu['pymol'][name]=web.SELECTION[name]
+            for name in ('show_as','count_atoms','restore_selection','hide','show','label','color','focus'):
+                schema,desc=menu['pymol'][name]
+                menu['pymol'][name]=(schema,desc+' 范围仅限 selected、链、all 或 recent_operations 中的 target，如 "#7"。')
         return menu
     if web.enabled(context):
         menu['pymol'].update(web.SELECTION)
+        if context.get('operation_api')==1:
+            if context.get('operation_count'):
+                menu['pymol']['operation_history']=activity.HISTORY
+                for op in ('color','focus','show_as','show','hide','label','save_selection','restore_selection','count_atoms'):
+                    schema,desc=menu['pymol'][op]
+                    menu['pymol'][op]=(schema,desc+' 可用操作记录中的 target，如 "#7"。')
+            if context.get('player'):
+                menu.setdefault('vmd',{}).update(activity.PLAYER)
         for op in ('color','focus'):
             schema,desc=menu['pymol'][op]
             menu['pymol'][op]=(schema,desc+'。范围也可用 previous 或 @已保存名称。')
@@ -101,6 +143,14 @@ def interfaces(context):
     for b in context['native']:
         if b in NATIVE:
             menu.setdefault(b, {})['native'] = ('', NATIVE[b])
+    if context.get('md_intent'):
+        b, action, args = context['md_intent']
+        if action == 'run_simulation':
+            menu.setdefault(b,{})[action]=('ii',f'仅提交本机 500 个氩原子示例。参数必须为 {args}，分别是步数、目标温度 K。仅提交一次，提交回执不代表计算已完成。')
+        elif action == 'simulation_status':
+            menu.setdefault(b,{})[action]=('', '读取此引擎最近一次本机模拟的真实状态、完成步数和结果摘要。')
+        elif action == 'replay_simulation':
+            menu.setdefault(b,{})[action]=('', '在网页中回放此引擎最近完成的本机模拟。')
     if context.get('blastp'):
         menu.setdefault('blast', {})['blastp'] = (
             'ss', '在本机 pdbaa 做 BLASTP。参数为来源（内置 crambin 用 1CRN，当前 PDB 用 current）、链名。'
@@ -133,7 +183,7 @@ def validate(menu, backend, call):
             raise ValueError('参数类型或取值不符合接口。')
 
 
-def local_actions(q, ctx):
+def local_actions(q, ctx, operations=()):
     """Local, deterministic recipes. Every derived value comes from the last receipt."""
     current = None
     results = []
@@ -166,6 +216,26 @@ def local_actions(q, ctx):
             return
         yield {'answer':'已暂停，未执行操作。'}
         return
+    if ctx.get('md_intent'):
+        b, action, args=ctx['md_intent']
+        yield from call(b,action,*args)
+        yield {'answer':results[-1]}
+        return
+    if ctx.get('operation_api')==1 and not ctx.get('pymol_only'):
+        steps=activity.plan(q,ctx,operations)
+        if isinstance(steps,dict):
+            yield steps
+            return
+        if steps:
+            if ctx.get('inside_vmd') and any(step[0]!='vmd' for step in steps):
+                yield {'answer':'VMD 面板可定位轨迹帧。请在网页或 PyMOL 面板处理原子选区。'}
+                return
+            if ctx.get('inside_pymol') and any(step[0]!='pymol' for step in steps):
+                yield {'answer':'请在网页或 VMD 面板定位轨迹帧。'}
+                return
+            for step in steps:yield from call(*step)
+            yield {'answer':'\n'.join(results)}
+            return
     if web.enabled(ctx) and not ctx.get('pymol_only'):
         joined=yield from geometry.joined_actions(q,ctx,call)
         if joined:
@@ -352,6 +422,30 @@ def run(data, exchange, infer=None):
         ctx=dict(ctx,pymol_only=True)
         if excluded or re.fullmatch(r'(?:请|帮我|请帮我)?(?:只|单独|仅)?(?:打开|启动|唤起)\s*(?:我的)?\s*pymol(?:\s*(?:和|与|、)\s*vmd)?(?:桌面|窗口)?[。！]?',q,re.I):
             infer=None
+    ctx = dict(ctx)
+    ctx.pop('md_intent',None)
+    ctx.pop('serial_target',None)
+    if geometry.enabled(ctx) and not activity.references(q):
+        serials=geometry.viewer_serials(q)
+        if serials:ctx['serial_target']=serials
+    operations=[]
+    if ctx.get('operation_api')==1:
+        operations=activity.prepare(data.get('operations',[]),ctx,q)
+        if activity.ambiguous(q) and not data.get('previous'):
+            infer=None
+    elif activity.references(q) or ((web_mode or ctx.get('inside_pymol') or ctx.get('inside_vmd')) and
+                                     activity.needs_history(q) and 'operation_api' in ctx):
+        return {'type':'answer','text':'此窗口当前没有操作记录。请在网页「历史」中开启操作记忆，并确认窗口仍在同一项目。'}
+    if ctx.get('md_api')==1 and not (ctx.get('inside_pymol') or ctx.get('inside_vmd')):
+        request = simulation_intent(q)
+        if request:
+            b,action,args = request
+            if action=='run_simulation':
+                if b not in ctx['native']:
+                    raise ValueError('本机未检测到 '+NAMES[b]+'。')
+                if args[0] not in (1000,5000,10000,20000) or not 80<=args[1]<=160:
+                    raise ValueError('模拟时长可选 2、10、20 或 40 ps。目标温度为 80 到 160 K 的整数。')
+            ctx['md_intent']=request
     menu = interfaces(ctx)
     if ctx.get('pymol_only'):menu.pop('vmd',None)
     labels = ' | '.join(b+'='+NAMES[b] for b in menu)
@@ -373,6 +467,9 @@ current 的链名从 pdb_chains 选择，多链未指定时询问。native 只�
 文件和链名须精确匹配。用户未指定文件且同类文件不唯一时先追问。请用中文回答。"""
     if web_mode:prompt += web.GUIDE
     if geometry.enabled(ctx):prompt += geometry.GUIDE
+    if web_mode and ctx.get('operation_api')==1:prompt += activity.GUIDE
+    if ctx.get('inside_pymol') or ctx.get('inside_vmd'):
+        prompt += '\nrecent_operations 是同项目网页最近观察到的操作摘要，仅供理解上下文，不表示本次授权。PyMOL 处理历史原子请使用该条 target，如 "#7"。VMD 只能使用网页主视图与 VMD 的匹配轨迹帧，不能使用独立回放播放器的帧。找不到合适的历史操作时先追问。'
     turn = [{'role':'system','content':prompt},
             {'role':'user','content':compact({'request':q,'workspace':ctx})}]
     if data.get('previous'):
@@ -380,7 +477,7 @@ current 的链名从 pdb_chains 选择，多链未指定时询问。native 只�
     trace = []
     request = web.followup(q,data.get('previous'),ctx) if web_mode else q
     if geometry.enabled(ctx):request=geometry.followup(request,data.get('previous'),ctx)
-    rules = local_actions(request,ctx)
+    rules = local_actions(request,ctx,operations)
     def decide(messages):
         if infer:
             return infer(messages)
@@ -390,7 +487,9 @@ current 的链名从 pdb_chains 选择，多链未指定时询问。native 只�
         if b not in menu:
             raise ValueError('本轮未提供软件 '+b[:50]+'，请检查工作区或导入文件。')
         return {'dispatch':b,'interfaces':{k:v[1] for k,v in menu[b].items()}}
+    submitted = False
     def execute(b,call):
+        nonlocal submitted
         if geometry.enabled(ctx):call=geometry.canonical(b,call)
         if web_mode:call=web.canonical(b,call,ctx)
         validate(menu,b,call)
@@ -398,6 +497,20 @@ current 的链名从 pdb_chains 选择，多链未指定时询问。native 只�
             # Only a validated reply to the outstanding field may carry
             # forward authorization. A new request stands on its own.
             geometry.guard(request,call,ctx,trace)
+            tool,args=call['tool'],call['args']
+            if b=='pymol' and tool in activity.TARGET_TOOLS and ctx.get('serial_target') and args[0]!=ctx['serial_target']:
+                raise ValueError('请按指定的原子序号使用 '+ctx['serial_target']+'，不能替换为操作记录或当前选区。')
+            if (tool in geometry.VIEW or tool in geometry.TRACK) and activity.references(request) and any(
+                    isinstance(arg,str) and arg.startswith('#') for arg in args):
+                raise ValueError('操作编号不是原子序号。请先恢复对应的历史选区，再对选区做几何操作。')
+        if ctx.get('operation_api')==1:
+            if call['tool']=='operation_history':
+                return activity.history(operations,call['args'][0])
+            if b in ('pymol','vmd'):activity.check_call(call,operations,ctx)
+        if call['tool']=='run_simulation':
+            if submitted or (b,call['tool'],call['args'])!=ctx.get('md_intent'):
+                raise ValueError('仅允许按用户指定的参数提交一次。')
+            submitted=True
         if call['tool']=='shared_state':
             shared=ctx['shared']
             return dict(ok=True,result=shared,text=shared_project.describe(shared))
@@ -420,7 +533,8 @@ class Cancelled(Exception):
 
 
 class Job:
-    def __init__(self):
+    def __init__(self,resolve_target=None):
+        self.resolve_target=resolve_target
         self.events = queue.Queue()
         self.receipts = queue.Queue()
         self.stop = threading.Event()
@@ -432,8 +546,13 @@ class Job:
     def exchange(self, backend, call):
         if self.stop.is_set():
             raise Cancelled()
+        local={}
+        if (self.resolve_target and backend=='pymol' and call['tool'] in activity.TARGET_TOOLS
+                and re.fullmatch(r'#\d+',call['args'][0])):
+            local['atom_serials']=self.resolve_target(call['args'][0])
+            if self.stop.is_set():raise Cancelled()
         self.seq += 1
-        self.events.put({'type':'call','seq':self.seq,'backend':backend,'call':call})
+        self.events.put({'type':'call','seq':self.seq,'backend':backend,'call':call,**local})
         try:
             receipt = self.receipts.get(timeout=125)
         except queue.Empty:
@@ -471,7 +590,7 @@ _jobs = {}
 _lock = threading.Lock()
 
 
-def step(d,complete):
+def step(d,complete,resolve_target=None):
     """Long poll a single browser step. A turn ID is private to this tab."""
     now = time.monotonic()
     with _lock:
@@ -483,7 +602,7 @@ def step(d,complete):
             if len(_jobs)>=10:
                 raise ValueError('正在运行的任务过多，请稍后再试。')
             key = secrets.token_urlsafe(24)
-            job = _jobs[key] = Job()
+            job = _jobs[key] = Job(resolve_target)
             threading.Thread(target=job.worker,args=(d,complete),daemon=True).start()
         elif key not in _jobs:
             raise ValueError('本轮已结束或过期。')

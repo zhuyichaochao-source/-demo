@@ -17,6 +17,9 @@ _lock=threading.Lock()
 # Only numeric control messages enter Tcl. A raise-only request preserves playback.
 STARTUP = """
 set bdMol [mol new input.pdb type pdb waitfor all]
+if {[file exists result.dcd]} {
+    mol addfile result.dcd type dcd waitfor all molid $bdMol
+}
 display resetview
 display update
 set bdSeq 0
@@ -184,7 +187,7 @@ def multiframe(frames):
     return ''.join(blocks)+'END\n'
 
 
-def open_structure(pdb,frames=None,project=None,settings=None,label=None):
+def open_structure(pdb,frames=None,project=None,settings=None,label=None,*,dcd=None):
     shared_project.configure(project,settings)
     binary=find()
     if not binary:return {'error':'未找到 VMD 桌面应用。可用 BIODESK_VMD 指定可执行文件。'}
@@ -193,6 +196,7 @@ def open_structure(pdb,frames=None,project=None,settings=None,label=None):
         if len(serials)!=len(set(serials)):serials=[]
     except ValueError:serials=[]
     if frames is not None:
+        if dcd is not None:return {'error':'请选择一种轨迹来源。'}
         try:pdb=multiframe(frames)
         except (ValueError,AttributeError) as exc:return {'error':str(exc)}
     if not any(l.startswith(('ATOM  ','HETATM')) for l in pdb.splitlines()):
@@ -201,6 +205,8 @@ def open_structure(pdb,frames=None,project=None,settings=None,label=None):
     path=Path(folder.name)
     try:
         shutil.copyfile(Path(__file__).with_name('vmd_agent.tcl'),path/'agent.tcl')
+        shutil.copyfile(Path(__file__).with_name('vmd_simulation.tcl'),path/'simulation.tcl')
+        if dcd is not None:(path/'result.dcd').write_bytes(dcd)
         (path/'badge.txt').write_text('\n'.join(shared_project.badge(project,label)),encoding='utf8')
         (path/'input.pdb').write_text(pdb,encoding='utf-8')
         (path/'load.tcl').write_text(STARTUP,encoding='ascii')

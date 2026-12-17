@@ -44,6 +44,7 @@ window.bioDesktop=(()=>{
    return {selected:[...chosen].map(serial),paint,mode,camera:camera(),settings:webSettings()}
  }
  function apply(data,before){
+   window.deskActivity?.desktopMol(data,lastRemote,before)
    const now=capture(),pending={}
    const changed=key=>{
      if(!shared()||!before.selected)return false
@@ -165,5 +166,8 @@ window.bioDesktop=(()=>{
    coordinateFrame=null;lastWeb={};lastRemote=null
    if(!syncing)poll()
  }
- return {open,loaded,join,detach,syncChanged,context:()=>meta}
+ return {open,loaded,join,detach,syncChanged,refreshActivity:async()=>{
+   if(syncing)await syncing
+   if(session)await poll()
+ },context:()=>meta}
 })()
