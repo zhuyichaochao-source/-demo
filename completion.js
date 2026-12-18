@@ -16,6 +16,7 @@ window.commandCompletion=(()=>{
    const match=items.find(s=>normalize(s).startsWith(q)&&normalize(s)!==q)
    if(match)return match
    if(/^(?:打开)?py(?:m(?:o(?:l)?)?)?$/.test(q))return items.find(s=>/^(打开|显示) PyMOL$/.test(s)&&normalize(s)!==q)||''
+   if(q.length>=2&&'chimerax'.startsWith(q.replace(/^打开/,'')))return items.find(s=>/^(打开|显示) ChimeraX$/.test(s)&&normalize(s)!==q)||''
    if(/^(?:打开)?vm(?:d)?$/.test(q))return items.find(s=>/^(打开|显示) VMD$/.test(s)&&normalize(s)!==q)||''
    return ''
  }

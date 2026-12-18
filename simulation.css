@@ -39,7 +39,7 @@
 #mdNotice{background:#213d3d;color:#adf2dd;padding:10px 15px;border-radius:10px;font-size:13px;overflow-wrap:anywhere;margin-bottom:16px}
 #mdNotice.error{background:#492937;color:#ffc9c6}
 .mdIntro,.mdReplayHead{margin-bottom:20px}
-#mdAppList{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+#mdAppList{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .mdApp,.mdHistory,.mdConfig,.mdMetric{border:1px solid var(--edge);border-radius:16px;background:var(--tile);min-width:0}
 .mdApp{display:flex;flex-direction:column;gap:9px;padding:18px}
 .mdApp h3{color:#ecf0ff}

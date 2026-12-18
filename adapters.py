@@ -3,6 +3,7 @@ import os,sys,subprocess,tempfile,shutil,json,importlib.util
 from pathlib import Path
 import protein_search
 import desktop_vmd
+import chimerax_bridge
 import pymol_bridge
 root=Path(__file__).resolve().parent
 work=Path(os.environ.get('BIODESK_TOOLS',root/'.tools')).resolve()
@@ -48,7 +49,11 @@ def invoke(d):
     bins=binaries()
     if d.get('kind')=='open':
         return launch_native(n,bins)
-    if n=='status':return {'pymolDesktop':pymol_bridge.available(),'vmdDesktop':bool(desktop_vmd.find()),'tools':{k:bool(v) for k,v in bins.items()},'db':db.with_suffix('.pin').exists()}
+    if n=='status':
+        cx=bool(chimerax_bridge.find())
+        return dict(pymolDesktop=pymol_bridge.available(),vmdDesktop=bool(desktop_vmd.find()),
+                    chimeraxDesktop=cx,chimeraxMode=chimerax_bridge.mode(),
+                    tools=dict({k:bool(v) for k,v in bins.items()},ChimeraX=cx),db=db.with_suffix('.pin').exists())
     if n=='BLASTP' or (n=='BLAST+' and d.get('kind')=='blastp'):
         return protein_search.search(bins['BLASTP'],db,d)
     pdb='\n'.join(l[:80] for l in d.get('pdb','').splitlines() if l.startswith(('ATOM  ','HETATM','TER','CONECT')))+'\nEND\n'

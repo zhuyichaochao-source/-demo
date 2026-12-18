@@ -8,7 +8,7 @@ window.bioGeometry=(()=>{
   const frameIndex=()=>idx===frameSlot?frameNo:0
   const trajectoryData=()=>idx===frameSlot&&frames.length?frames:null
   const format=()=>formats[idx]||'pdb'
-  const linked=()=>!!(window.links?.enabled('pymol')||window.links?.enabled('vmd'))
+  const linked=()=>!!(window.links?.enabled('pymol')||window.links?.enabled('vmd')||window.links?.enabled('chimerax'))
   let slot,source,edit,original,revision=0
   function loadData(){
     const points=atoms.map(M.xyz)

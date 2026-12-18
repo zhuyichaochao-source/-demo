@@ -57,6 +57,7 @@ window.analysisDesk=(()=>{
    let title
    if(path==='tool'&&body.tool!=='status'&&body.kind!=='control')
      title=body.tool+(body.desktop?' · 打开桌面':body.kind==='open'?' · 启动引擎':body.kind?' · 读取轨迹':body.tool==='BLASTP'?' · pdbaa 比对':' · '+(spaces[body.tool]?.[0]||'执行'))
+   if(path==='chimerax'&&body.op==='open')title='ChimeraX · 打开结构'
    if(path==='desktop'&&body.op==='open')title='PyMOL · 连接桌面'
    if(path==='render')title='PyMOL · 渲染 PNG'
    if(!title)return request()

@@ -6,6 +6,7 @@ import time
 import webbrowser
 
 import desktop_vmd
+import chimerax_bridge
 import pymol_bridge
 import shared_project
 
@@ -13,7 +14,7 @@ HOST='127.0.0.1:18762'
 _rooms={}
 _tickets={}
 _lock=threading.RLock()
-NAMES={'pymol':'PyMOL','vmd':'VMD','web':'网页'}
+NAMES={'pymol':'PyMOL','vmd':'VMD','chimerax':'ChimeraX','web':'网页'}
 DESKTOPS={'vmd','pymol'}
 
 
@@ -22,6 +23,8 @@ def _live(room,kind):
     if not sid:return None
     if kind=='vmd':
         with desktop_vmd._lock:s=desktop_vmd._sessions.get(sid)
+    elif kind=='chimerax':
+        with chimerax_bridge.lock:s=chimerax_bridge.sessions.get(sid)
     else:
         with pymol_bridge.lock:s=pymol_bridge.sessions.get(sid)
     if s and s['proc'].poll() is None and s['project']==room['project']:return s
@@ -34,7 +37,7 @@ def _discard():
         for token,(key,expires) in list(_tickets.items()):
             if expires<now:_tickets.pop(token,None)
         for key,r in list(_rooms.items()):
-            if now-r['seen']>60 and not _live(r,'pymol') and not _live(r,'vmd'):
+            if now-r['seen']>60 and not any(_live(r,k) for k in NAMES if k!='web'):
                 _rooms.pop(key,None)
 
 
@@ -129,11 +132,39 @@ def agent_history(data,key,kind,sid):
     return resolve
 
 
+def send_selection_to_chimerax(project,sid):
+    """Read the current selection from the owner once, without enabling the sync group."""
+    with _lock:r=_rooms.get(project)
+    error='未收到当前网页选区，请确认原页面仍打开且已选中原子。'
+    if not r:raise ValueError(error)
+    request=dict(request=secrets.token_urlsafe(16),kind='cx_selection')
+    done=threading.Event()
+    with r['guard']:
+        if r.get('lookup') or r.get('chimerax')!=sid or not _live(r,'chimerax'):
+            raise ValueError(error)
+        page=r['page']
+        r.pop('response',None)
+        r['lookup']=(request,done)
+    try:
+        if not done.wait(4):raise ValueError(error)
+        with r['guard']:
+            ids=r.get('response')
+            if r['page']!=page or r.get('chimerax')!=sid or not _live(r,'chimerax') or not ids:
+                raise ValueError(error)
+            return chimerax_bridge.handle(dict(op='act',id=sid,patch=dict(selected=ids)))
+    finally:
+        with r['guard']:
+            r.pop('lookup',None)
+            r.pop('response',None)
+
+
 def _set_members(r,members):
     if not isinstance(members,list) or any(not isinstance(m,str) or m not in NAMES for m in members):
-        raise ValueError('请从网页、PyMOL 和 VMD 中选择视图。')
+        raise ValueError('请从网页、PyMOL、VMD 和 ChimeraX 中选择视图。')
     members=list(dict.fromkeys(members))
     if len(members)==1:raise ValueError('请至少选择两个视图。')
+    if 'chimerax' in members and 'web' not in members:
+        raise ValueError('ChimeraX 通过网页同步选区和帧，请同时勾选网页。')
     for name in members:
         if name!='web' and not _live(r,name):raise ValueError('请先打开 '+NAMES[name]+'。')
     if members and not r['ids']:raise ValueError('同步要求 PDB 原子编号有效且唯一。')
@@ -148,14 +179,15 @@ def _set_members(r,members):
 
 def _announce(r):
     mol,vm=_live(r,'pymol'),_live(r,'vmd')
-    flags=(mol and r['pymol'],vm and r['vmd'])
-    live={'web':True,'pymol':bool(mol),'vmd':bool(vm)}
+    cx=_live(r,'chimerax')
+    flags=(mol and r['pymol'],vm and r['vmd'],cx and r['chimerax'])
+    live={'web':True,'pymol':bool(mol),'vmd':bool(vm),'chimerax':bool(cx)}
     remaining=[x for x in r['members'] if live[x]]
     if len(remaining)!=len(r['members']):_set_members(r,remaining if len(remaining)>1 else [])
     signature=(*flags,r['version'])
     if signature!=r['peers']:
         r['peers']=signature
-        for kind,s in (('pymol',mol),('vmd',vm)):
+        for kind,s in (('pymol',mol),('vmd',vm),('chimerax',cx)):
             if not s:continue
             root=s.get('root') or s['path']
             members=r['members']
@@ -166,7 +198,7 @@ def _announce(r):
                     tmp.write_text(content+'\n',encoding='utf8')
                     tmp.replace(root/(name+'.txt'))
                 except OSError:pass
-    return dict(pymol=flags[0],vmd=flags[1],seq=r['web_seq'],sync=r['members'],
+    return dict(pymol=flags[0],vmd=flags[1],chimerax=flags[2],seq=r['web_seq'],sync=r['members'],
                 version=r['version'],openSync=r['open_sync'])
 
 
@@ -232,6 +264,12 @@ def _show(r,kind):
             if config:patch=dict(patch,settings=config)
             reply=pymol_bridge.handle(dict(project=r['project'],label=r['label'],op='open',
                                             pdb=initial,patch=patch))
+    elif kind=='chimerax':
+        if show:
+            reply=chimerax_bridge.handle(dict(op='sync',id=r[kind],patch={'raise':True}))
+        else:
+            initial=(r['frames'] or [r['pdb']])[0]
+            reply=chimerax_bridge.open_structure(initial,r['frames'],r['project'],r['frame'],r['label'],HOST)
     else:
         if show:
             reply=desktop_vmd.control({'id':r[kind],'raise':True})
@@ -251,7 +289,7 @@ def _show(r,kind):
 
 
 def launch(data,kind):
-    """Register a scene once, and serialize repeated opens from any of the three windows."""
+    """Register a scene once, and serialize repeated opens from any connected window."""
     _discard()
     key=data.get('project')
     if not shared_project.valid(key):raise ValueError('项目无效。')
@@ -320,9 +358,9 @@ def _resume(data):
     if not r or not shared_project.valid(data.get('page')):raise ValueError('项目已结束。')
     with r['guard']:
         if not data.get('ticket') and r['page']!=data['page']:raise ValueError('此页面已移交。')
-        if not (_live(r,'vmd') or _live(r,'pymol')):raise ValueError('桌面窗口均已关闭。')
+        if not any(_live(r,k) for k in NAMES if k!='web'):raise ValueError('桌面窗口均已关闭。')
         if 'web' in r['members']:
-            keep=[m for m in r['members'] if m!='web' and _live(r,m)]
+            keep=[m for m in r['members'] if m in DESKTOPS and _live(r,m)]
             _set_members(r,keep if len(keep)>1 else [])
         r.pop('operations',None)
         r['page']=data['page'];r['web_ack']=r['web_seq'];r['seen']=time.monotonic()
@@ -358,10 +396,12 @@ def handle(data):
                 if data['op']=='poll' and r.get('lookup'):state['lookup']=r['lookup'][0]
                 return state
             source,target=data.get('source'),data.get('target')
-            if data.get('op')!='locate' or source not in ('vmd','pymol') or target not in (*NAMES,'settings') or target==source:
+            if data.get('op')!='locate' or source not in ('vmd','pymol','chimerax') or target not in (*NAMES,'settings') or target==source:
                 raise ValueError('无效的窗口操作。')
             if data.get('id')!=r.get(source) or not _live(r,source):
                 raise ValueError('此窗口已断开，请从网页重新打开。')
+            if target=='chimerax' and chimerax_bridge.mode()=='offscreen':
+                raise ValueError('当前使用离屏渲染，请从网页打开 ChimeraX 面板。')
             if target not in ('web','settings'):
                 reply=_show(r,target)
                 if reply.get('error'):raise ValueError(reply['error'])
@@ -396,3 +436,49 @@ def web_control(kind,data,dispatch):
                 if owner:allowed.add('raise')
                 data={k:v for k,v in data.items() if k in allowed}
         return dispatch(data)
+
+
+def chimerax_control(data):
+    """A tab must own both the project and the live session to drive ChimeraX."""
+    if not isinstance(data,dict) or not shared_project.valid(data.get('page')):
+        raise ValueError('缺少有效的网页标识。')
+    if not shared_project.valid(data.get('project')):
+        raise ValueError('缺少有效的项目标识。')
+    op=data.get('op')
+    allowed={'op','page','project'}
+    if op=='open':
+        allowed.update(('pdb','frames','label','demo','frame','selected','settings'))
+        if set(data)-allowed or not isinstance(data.get('pdb'),str):
+            raise ValueError('无效的 ChimeraX 结构请求。')
+        if 'settings' in data:shared_project.clean_settings(data['settings'])
+        if not isinstance(data.get('label','PDB'),str):
+            raise ValueError('结构名称无效。')
+        chimerax_bridge.scene(data['pdb'],data.get('frames'))
+        return launch(data,'chimerax')
+    allowed.update(('id','version'))
+    if op in ('act','sync'):allowed.add('patch')
+    if op not in ('act','sync','detach') or set(data)-allowed:
+        raise ValueError('无效的 ChimeraX 操作或项目。')
+    with _lock:r=_rooms.get(data['project'])
+    if not r:raise ValueError('项目已结束。')
+    with r['guard']:
+        if r.get('page')!=data['page'] or not r.get('chimerax') or data.get('id')!=r['chimerax']:
+            raise ValueError('此页面没有接管该 ChimeraX 会话。')
+        if op=='sync':
+            patch=data.get('patch',{})
+            if not isinstance(patch,dict):
+                raise ValueError('无效的同步参数。')
+            if set(patch)-{'raise'} and not (type(data.get('version')) is int and
+                    data['version']==r['version'] and {'web','chimerax'}.issubset(r['members'])):
+                raise ValueError('ChimeraX 同步已停止或设置已变化。')
+        reply=chimerax_bridge.handle(data)
+        if op=='detach':_announce(r)
+        return reply
+
+
+
+def chimerax_connected(data):
+    key=data.get('project')
+    if not shared_project.valid(key):return False
+    with _lock:r=_rooms.get(key)
+    return bool(r and r['page']==data.get('page') and r.get('chimerax')==data.get('id') and _live(r,'chimerax'))

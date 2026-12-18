@@ -1,8 +1,10 @@
 // BioDesk host. Viewer objects and file contents stay in this page.
 window.bioFlow = (() => {
-  const names = {pymol:'PyMOL',vmd:'VMD',namd:'NAMD',gromacs:'GROMACS',
+  const names = {pymol:'PyMOL',chimerax:'ChimeraX',vmd:'VMD',namd:'NAMD',gromacs:'GROMACS',
     charmm:'CHARMM',openbabel:'Open Babel',openmm:'OpenMM',blast:'BLAST+'}
-  const captions = {center_coordinates:'移动几何中心',align_coordinates:'叠合坐标',atom_rmsf:'逐原子 RMSF',coordinates:'读取坐标',measure_geometry:'几何测量',translate:'平移原子',rotate:'旋转原子',turn:'转动视角',
+  const captions = {cx_status:'读取 ChimeraX 场景',cx_pick:'按序号选择',cx_clear:'清除选择',cx_style:'切换显示方式',
+    cx_color:'指定范围染色',cx_focus:'调整镜头',cx_frame:'定位帧',cx_image:'渲染快照',cx_distance:'两原子测距',cx_pair:'按序号测距',
+    cx_selection:'发送网页选区',cx_receive:'取回选区',center_coordinates:'移动几何中心',align_coordinates:'叠合坐标',atom_rmsf:'逐原子 RMSF',coordinates:'读取坐标',measure_geometry:'几何测量',translate:'平移原子',rotate:'旋转原子',turn:'转动视角',
     undo_transform:'撤销变换',reset_coordinates:'恢复原坐标',trajectory_stats:'逐帧分析',atom_xyz:'原子坐标',
     atom_pair_distance:'原子间距',pdb_distance:'指定帧间距',preview_translate:'位移试算',frames:'轨迹帧数',
     frame_xyz:'指定帧坐标',distance:'轨迹间距',span_last_angstrom:'末帧间距',first_to_last_dx_angstrom:'首末位移',
@@ -227,6 +229,7 @@ window.bioFlow = (() => {
     fail('当前视图未提供此操作。')
   }
   async function perform(source,b,{tool,args}){
+    if(b==='chimerax')return window.bioChimeraX.perform(tool,args)
     const geometry=window.bioGeometry?.perform(source,b,{tool,args})
     if(geometry)return geometry
     if(['run_simulation','simulation_status','replay_simulation'].includes(tool)){
@@ -310,7 +313,7 @@ window.bioFlow = (() => {
       make('span',b,icon)
       const body=make('div',b,title);make('small',body,detail)
     }
-    card('◆','1CRN 八软件示例','PyMOL、VMD 独立视图 · 六项本机检查',()=>window.sampleDesk.show())
+    card('◆','1CRN 软件联用示例','PyMOL、VMD、ChimeraX · 六项本机检查',()=>window.sampleDesk.show())
     card('∠','坐标与轨迹几何','平移 · 旋转 · 逐帧曲线 · 导出副本',()=>window.geometryUI.open())
     card('↔','双链染色与测距','载入示例 · A 链蓝色，B 链橙色',()=>start('载入双链示例，A 链染成蓝色，B 链染成橙色，测量 A、B 链 1 号残基的 Cα 距离。',true))
     card('≈','查找 Crambin 相似序列','1CRN · A 链 → 本机 BLASTP / pdbaa',()=>start('用 BLASTP 查找 1CRN A 链的相似序列。',true))
@@ -401,10 +404,12 @@ window.bioFlow = (() => {
         web_frame:frameSlot===idx?frameNo+1:null,
         ...(recipe?{}:journal.snapshot()),active_file:demo?null:activeFile,
         blastp:!!(inventory.tools?.BLASTP&&inventory.db),pdb_chains:window.bioBlast.pdbChains(),
+        ...(window.bioChimeraX&&(/chimera[\s-]*x/i.test(q)||window.bioChimeraX.context())?
+           {chimerax_api:1,chimerax_desktop:!!inventory.chimeraxDesktop,linked_chimerax:window.bioChimeraX.context()}:{}),
         vmd_desktop:!!inventory.vmdDesktop,pymol_desktop:!!inventory.pymolDesktop,is_1crn:idx===0,
         linked_pymol:window.links?.enabled('pymol')?window.bioDesktop.context():null,
         selected:chosen.size, frames:frameSlot===idx?frames.length:0,step_ps:step,
-        native:Object.keys(names).filter(b=>inventory.tools?.[names[b]]&&(b!=='blast'||inventory.db)),
+        native:Object.keys(names).filter(b=>b!=='chimerax'&&inventory.tools?.[names[b]]&&(b!=='blast'||inventory.db)),
         files:[...source.values()].map(f=>({name:f.name,backend:f.backend,kind:f.kind,version:f.version,frames:f.geometry?.frames.length,atoms:f.geometry?.atoms.length,columns:f.header?.slice(0,30),units:f.units?.slice(0,30),warning:f.warning||undefined}))
       }
       let req={project:projectID,query:q,provider:engine,model:modelId,port:$('port').value,context,previous,archive:recipe?[]:journal.archive()}
@@ -434,8 +439,8 @@ window.bioFlow = (() => {
             result:JSON.stringify(receipt.result??null).length<=600?receipt.result:undefined})
           if(b==='pymol')coordinateRevision=window.bioGeometry?.revision
           if(call.tool==='load_sample'&&receipt.ok)expectedScope=scope()
-          if(b==='vmd'||call.tool==='load_sample'||call.tool==='frame'||call.tool==='view'&&call.args[0]==='重置')expected=current
-          if(b==='pymol'&&call.tool!=='native'||call.tool==='frame')expectedSelection=selectionKey()
+          if(b==='vmd'||b==='chimerax'&&call.tool==='cx_frame'||call.tool==='load_sample'||call.tool==='frame'||call.tool==='view'&&call.args[0]==='重置')expected=current
+          if(b==='pymol'&&call.tool!=='native'||call.tool==='frame'||b==='chimerax'&&['cx_pick','cx_clear','cx_receive'].includes(call.tool))expectedSelection=selectionKey()
           block.className=receipt.ok?'success':'failure'
           make('pre',block,JSON.stringify({call,receipt},null,2))
           const line=make('div',trace,receipt.text||receipt.error);line.className='readout'+(receipt.ok?'':' problem')
@@ -466,7 +471,8 @@ window.bioFlow = (() => {
         }
         label.textContent+=' · '+(event.type==='error'?'已停止':event.type==='ask'?'等待补充':(lastId||0)+' 步')
         if(!lastId)trace.remove()
-        if(engine==='rules'&&lastId&&event.type==='answer'){
+        const exactCx=receipts.some(r=>r.backend==='chimerax')&&answer.split('\n').every(line=>displayed.has(line))
+        if((engine==='rules'||exactCx)&&lastId&&event.type==='answer'){
           // A local recipe may also compute a row lookup, ties or a partial
           // answer. Show that information without repeating every receipt.
           const extra=answer.split('\n').filter(line=>line&&!displayed.has(line))

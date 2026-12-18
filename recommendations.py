@@ -5,6 +5,8 @@ import threading
 
 # Only these predefined descriptions can be sent to a model for suggestions.
 COMMANDS = {
+    'openCx':'打开 ChimeraX', 'showCx':'定位 ChimeraX', 'cxScene':'读取 ChimeraX 结构和选区',
+    'cxTransfer':'发送网页选区到 ChimeraX', 'cxSurface':'切换 ChimeraX 分子表面', 'cxImage':'渲染 ChimeraX 图片',
     'openMol':'打开 PyMOL', 'openVmd':'打开 VMD', 'showMol':'显示已连接的 PyMOL', 'showVmd':'显示已连接的 VMD',
     'scene':'读取结构和选区信息', 'shared':'查看项目共享摘要', 'otherSelection':'查看 PyMOL 选区',
     'dye':'将选中原子染成蓝色', 'focus':'聚焦选区', 'clear':'清除选择', 'measure':'测量选中的两个原子间距',
@@ -21,26 +23,26 @@ COMMANDS = {
     'blast':'查看示例结构的本地序列比对', 'render':'渲染结构图', 'convert':'转换当前结构格式',
     'topology':'查看拓扑', 'sticks':'切换球棍模型', 'cartoon':'切换丝带', 'lines':'切换线框',
     'readNam':'用 NAMD 读取原子和残基数', 'readCharm':'用 CHARMM 读取残基数',
-    'examples':'查看八软件示例', 'syncSettings':'打开视图同步设置面板',
+    'examples':'查看软件联用示例', 'syncSettings':'打开视图同步设置面板',
     'show':'恢复显示全部', 'rotate':'开始旋转', 'stop':'停止旋转', 'reset':'重置视角',
     'zoom':'放大', 'unzoom':'缩小', 'colorChain':'区分双链配色', 'demoDistance':'测量示例双链距离',
 }
 ACTIVITIES = set(COMMANDS) | {'load','select','deselect','hide','style','file','curve','paint','frame',
                              'workspace','trajectory','comparison','inspect','pick','attach','result','view'}
-WORKSPACES = {'PyMOL','VMD','Open Babel','GROMACS','OpenMM','NAMD','CHARMM','BLAST+'}
+WORKSPACES = {'PyMOL','VMD','ChimeraX','Open Babel','GROMACS','OpenMM','NAMD','CHARMM','BLAST+'}
 slots=threading.BoundedSemaphore(3)
 
 
 def clean_state(raw):
     if not isinstance(raw,dict):raise ValueError('工作区状态无效。')
     state={}
-    for key,valid in (('workspace',WORKSPACES),('surface',{'web','pymol','vmd'}),
-                      ('mode',{'丝带','球棍','空间填充','线框','表面','其他'})):
+    for key,valid in (('workspace',WORKSPACES),('surface',{'web','pymol','vmd','chimerax'}),
+                      ('mode',{'丝带','球棍','空间填充','线框','表面','分子表面','其他'})):
         if isinstance(raw.get(key),str) and raw[key] in valid:state[key]=raw[key]
     for key in ('selected','frames','frame','attachments','painted','hidden'):
         value=raw.get(key)
         if type(value) is int and 0<=value<=1_000_000:state[key]=value
-    for key in ('playing','curve','mapped','point','pymol','vmd','rotating','report','pdb'):
+    for key in ('playing','curve','mapped','point','pymol','vmd','chimerax','rotating','report','pdb'):
         if type(raw.get(key)) is bool:state[key]=raw[key]
     history=raw.get('recent',[])
     if isinstance(history,list):

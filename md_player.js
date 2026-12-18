@@ -184,9 +184,9 @@ window.mdPlayer=(()=>{
       d.cell?'按周期边界显示，球体大小仅用于观察。':'球体显示原子位置，未绘制化学键。',
       !d.pdb?'载入主视图或桌面需配套 PDB。':'','空格播放或暂停，方向键逐帧查看。'].filter(Boolean).join(' ')
     const limited=last>=120||d.rows.length*d.atoms>100000
-    for(const id of ['mdToMain','mdToVmd']){
+    for(const id of ['mdToMain','mdToVmd','mdToCx']){
       $(id).disabled=!d.pdb||limited
-      $(id).title=!d.pdb?'需要配套 PDB':limited?'联动限 120 帧且总坐标不超过 10 万':id==='mdToMain'?'在主视图中打开轨迹':'载入主视图并打开 VMD'
+      $(id).title=!d.pdb?'需要配套 PDB':limited?'联动限 120 帧且总坐标不超过 10 万':id==='mdToMain'?'在主视图中打开轨迹':id==='mdToCx'?'载入主视图并从当前帧打开 ChimeraX':'载入主视图并打开 VMD'
     }
     yaw=.51;pitch=-.29;zoom=1;fit();update(at)
     record('load')

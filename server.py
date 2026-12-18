@@ -14,6 +14,7 @@ import recommendations
 import workbench
 workbench.HOST=host
 import vmd_agent
+import chimerax_agent
 actions+=adapters.actions
 from urllib.parse import urlsplit
 
@@ -86,10 +87,10 @@ def plan(d):
     return {'actions':list(dict.fromkeys(a)), 'model':response.get('model',model)}
 class Handler(SimpleHTTPRequestHandler):
     def log_request(self,code='-',size='-'):
-        if self.path not in ('/desktop','/tool','/project','/links','/simulation') or code!=200:
+        if self.path not in ('/desktop','/chimerax','/tool','/project','/links','/simulation') or code!=200:
             super().log_request(code,size)
     def do_GET(self):
-        if self.headers.get('Host')!=host or self.path.split('?')[0] not in ['/','/index.html','/app.js','/workflow.js','/table_actions.js','/geometry.js','/geometry_view.js','/geometry_panel.js','/geometry.css','/session.js','/activity.js','/blast.js','/viewer.js','/completion.js','/recommendations.js','/palette.js','/links.js','/sample.js','/desktop.js','/analysis.js','/workflow.css','/3Dmol-min.js','/models.js','/simulation.js','/simulation.css','/md_files.js','/md_player.js']:return self.send_error(404)
+        if self.headers.get('Host')!=host or self.path.split('?')[0] not in ['/','/index.html','/app.js','/workflow.js','/table_actions.js','/geometry.js','/geometry_view.js','/geometry_panel.js','/geometry.css','/session.js','/activity.js','/blast.js','/viewer.js','/completion.js','/recommendations.js','/palette.js','/links.js','/chimerax.js','/chimerax.css','/sample.js','/desktop.js','/analysis.js','/workflow.css','/3Dmol-min.js','/models.js','/simulation.js','/simulation.css','/md_files.js','/md_player.js']:return self.send_error(404)
         super().do_GET()
     def end_headers(self):
         self.send_header('X-Frame-Options','DENY')
@@ -100,7 +101,7 @@ class Handler(SimpleHTTPRequestHandler):
         try:n=int(self.headers.get('Content-Length',0))
         except ValueError:return self.send_error(400)
         if self.path=='/simulation' and n>2048:return self.send_error(413)
-        if not 0<n<(35000000 if self.path in ('/tool','/desktop','/simulation/files') else 4000000):return self.send_error(400)
+        if not 0<n<(35000000 if self.path in ('/tool','/desktop','/chimerax','/simulation/files') else 4000000):return self.send_error(400)
         body=self.rfile.read(n)
         try:
             if self.path in ('/simulation','/simulation/files'):
@@ -124,10 +125,12 @@ class Handler(SimpleHTTPRequestHandler):
                 data=subprocess.run([sys.executable,'render.py'],input=body,capture_output=True,timeout=45,check=True).stdout
                 if not data.startswith(b'\x89PNG'):raise ValueError()
                 mime='image/png'
-            elif self.path in ('/desktop','/tool','/links'):
+            elif self.path in ('/desktop','/tool','/chimerax','/links'):
                 payload=json.loads(body)
                 try:
-                    if self.path=='/links':
+                    if self.path=='/chimerax':
+                        result=workbench.chimerax_control(payload)
+                    elif self.path=='/links':
                         result=workbench.handle(payload)
                     elif self.path=='/desktop':
                         result=(workbench.launch(payload,'pymol') if payload.get('op')=='open' and payload.get('page')
@@ -139,17 +142,21 @@ class Handler(SimpleHTTPRequestHandler):
                                 else adapters.invoke(payload))
                 except (ValueError,KeyError,TypeError,OSError) as exc:
                     result={'error':str(exc)[:180] or '本机工具未完成操作。'}
+                    if self.path=='/chimerax' and isinstance(payload,dict):
+                        result['disconnected']=not workbench.chimerax_connected(payload)
                 data=json.dumps(result).encode()
                 mime='application/json'
             elif self.path=='/models':
                 data=json.dumps(catalog(json.loads(body))).encode();mime='application/json'
-            elif self.path in ('/workflow','/project','/ai/vmd','/ai/pymol','/recommend'):
+            elif self.path in ('/workflow','/project','/ai/vmd','/ai/pymol','/ai/chimerax','/recommend'):
                 try:
                     payload=json.loads(body)
                     if self.path=='/recommend':
                         event=recommendations.suggest(payload,lambda data,messages:complete(data,messages,timeout=14),desktop_model)
                     elif self.path=='/project':
                         event=shared_project.web(payload)
+                    elif self.path=='/ai/chimerax':
+                        event=chimerax_agent.answer(payload,complete,desktop_model)
                     elif self.path=='/ai/vmd':
                         event=vmd_agent.answer(payload,complete,desktop_model)
                     else:
@@ -178,7 +185,9 @@ class Handler(SimpleHTTPRequestHandler):
         except Exception as e:
             print(type(e).__name__,flush=True)
             return self.send_error(502)
-        self.send_response(200);self.send_header('Content-Type',mime);self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data)
+        self.send_response(200);self.send_header('Content-Type',mime);self.send_header('Content-Length',str(len(data)));self.end_headers()
+        try:self.wfile.write(data)
+        except (BrokenPipeError,ConnectionResetError):pass
 if __name__=='__main__':
     try:s=ThreadingHTTPServer(('127.0.0.1',port),Handler)
     except OSError:sys.exit(f'端口 {port} 已占用，请检查 BioDesk 是否已启动。')

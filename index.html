@@ -72,12 +72,14 @@ button:disabled{opacity:.45;cursor:default}
 <link rel="stylesheet" href="workflow.css">
 <link rel="stylesheet" href="geometry.css">
 <link rel="stylesheet" href="simulation.css">
+<link rel="stylesheet" href="chimerax.css">
 <header><svg width="32" height="32" viewBox="0 0 32 32" fill="none" stroke-width="3.4" stroke-linecap="round"><path d="M5 25C5 8 27 24 27 6" stroke="#79e4d2"/><path d="M5 6C5 24 27 8 27 25" stroke="#b39aff"/><path d="M10 5H22M10 26H22" stroke="#b39aff"/></svg><b>BioDesk</b>
 <i>/</i>
 <button class="border" id="open">↑ 上传文件</button>
-<button class="border" id="mdOpen" type="button" aria-controls="mdStudio" aria-haspopup="dialog" title="启动八个软件、提交模拟、播放轨迹"><span aria-hidden="true">▷ </span>模拟与回放</button>
+<button class="border" id="mdOpen" type="button" aria-controls="mdStudio" aria-haspopup="dialog" title="启动本机软件、提交模拟、播放轨迹"><span aria-hidden="true">▷ </span>模拟与回放</button>
 <button type="button" id="linkMol" class="border" title="直接在本机 PyMOL 窗口打开当前结构，无需模型">打开 PyMOL</button>
 <button type="button" id="linkVmd" class="border" title="用本机 VMD 打开当前结构或轨迹，无需模型">打开 VMD</button>
+<button type="button" id="linkCx" class="border" aria-controls="cxPanel" aria-haspopup="dialog" title="打开当前结构或轨迹，使用 ChimeraX 原生 AI 面板或离屏渲染">打开 ChimeraX</button>
 <button id="launch" class="border end" aria-haspopup="dialog" aria-controls="mdStudio">软件中心</button>
 <button class="border" id="tasks">任务与结果</button>
 <button class="border" id="save">↓ 导出 PNG</button>
@@ -192,7 +194,7 @@ button:disabled{opacity:.45;cursor:default}
  <div id="historyList"></div>
 </dialog>
 <dialog id="sampleDesk" aria-labelledby="sampleHeading">
- <div class="row paletteTitle"><h2 id="sampleHeading">1CRN · 八软件示例</h2><button type="button" id="sampleClose" class="end" aria-label="关闭示例中心">×</button></div>
+ <div class="row paletteTitle"><h2 id="sampleHeading">1CRN · 软件联用示例</h2><button type="button" id="sampleClose" class="end" aria-label="关闭示例中心">×</button></div>
  <div class="sampleBody">
   <div class="row"><strong>Crambin</strong><span>46 个残基 · 327 个原子</span><button id="samplePdb" class="end">下载 PDB</button></div>
   <div class="sampleActions"><button id="sampleBoth">打开三个窗口</button><button id="sampleLoad">载入 24 帧</button><button id="sampleAll">运行六项后台检查</button></div>
@@ -200,6 +202,50 @@ button:disabled{opacity:.45;cursor:default}
   <div id="sampleGrid"></div>
   <div id="sampleStatus" role="status">程序只在本机运行。可逐项查看结果，无需调用模型。</div>
  </div>
+</dialog>
+<dialog id="cxPanel" aria-labelledby="cxHeading">
+ <div class="cxTop">
+  <div><h2 id="cxHeading">ChimeraX</h2><span id="cxMode"></span></div>
+  <button id="cxClose" class="border" aria-label="关闭 ChimeraX 面板">×</button>
+ </div>
+ <div id="cxUnavailable" hidden>
+  <h3>连接本机 ChimeraX</h3>
+  <p>请从 UCSF 官网下载与你的系统匹配的版本，阅读许可并安装。安装后重新检测，或在启动 BioDesk 前设置 <code>BIODESK_CHIMERAX</code> 为程序的完整路径。</p>
+  <a href="https://www.rbvi.ucsf.edu/chimerax/download.html" target="_blank" rel="noopener noreferrer">前往 UCSF 官网 ↗</a>
+  <button id="cxRetry">重新检测</button>
+ </div>
+ <div id="cxBody">
+  <div class="cxStage">
+   <div class="cxDetails"><strong id="cxTitle"></strong><span id="cxStats"></span></div>
+   <div class="cxCanvas">
+    <img id="cxImage" hidden alt="ChimeraX 当前结构的渲染快照">
+    <span id="cxEmpty">正在等待 ChimeraX 渲染…</span>
+   </div>
+   <div class="cxDetails cxFooter">
+    <span id="cxCaption">还没有快照</span>
+    <button id="cxRender" class="border">刷新快照</button>
+    <a id="cxDownload" download="BioDesk-ChimeraX.png" hidden>下载 PNG ↓</a>
+   </div>
+  </div>
+  <div class="cxControls" id="cxControls">
+   <div class="cxHeading"><b>显示方式</b><button id="cxRaise" class="border">定位桌面 ↗</button></div>
+   <div id="cxStyles" role="group" aria-label="ChimeraX 显示方式">
+    <button data-style="丝带">丝带</button><button data-style="球棍">球棍</button>
+    <button data-style="空间填充">空间填充</button><button data-style="分子表面">分子表面</button>
+   </div>
+   <div class="cxFrame" id="cxTimeline">
+    <label for="cxFrame">轨迹帧</label><input type="range" id="cxFrame" min="1" step="1" value="1"><output id="cxTime" for="cxFrame"></output>
+   </div>
+   <div class="cxHeading"><b>选区与测量</b><span id="cxPicked"></span></div>
+   <div class="cxPair"><button id="cxSend">发送网页选区 →</button><button id="cxReceive">← 取回选区</button></div>
+   <div class="cxPair"><select aria-label="操作范围" id="cxScope"><option value="selected">选中原子</option><option value="all">整个结构</option></select><button id="cxFocus">聚焦</button></div>
+   <div id="cxColors" role="group" aria-label="为 ChimeraX 指定范围染色"></div>
+   <div class="cxPair"><button id="cxDistance">两原子测距</button><button id="cxClear">取消选择</button></div>
+   <output id="cxResult" role="status"></output>
+   <div class="cxPair"><button id="cxSync">设置同步</button><button id="cxAsk">用 AI 操作 ↗</button></div>
+  </div>
+ </div>
+ <div class="cxBottom"><span id="cxInfo" role="status"></span><button id="cxDetach">断开连接</button></div>
 </dialog>
 <dialog id="connections" aria-labelledby="projectHeading">
  <div class="row paletteTitle"><h2 id="projectHeading">视图同步</h2><button id="closeConnections" type="button" aria-label="关闭项目窗口" class="end">×</button></div>
@@ -210,11 +256,12 @@ button:disabled{opacity:.45;cursor:default}
    <div><label><input type="checkbox" id="syncWeb" value="web">BioDesk 网页</label><small>当前窗口</small></div>
    <div><label><input type="checkbox" id="syncMol" value="pymol">PyMOL</label><button id="projectMol">打开 PyMOL</button></div>
    <div><label><input type="checkbox" id="syncVmd" value="vmd">VMD</label><button id="projectVmd">打开 VMD</button></div>
+   <div><label><input type="checkbox" id="syncCx" value="chimerax">ChimeraX</label><button id="projectCx">打开 ChimeraX</button></div>
   </div>
   <p id="syncHint">勾选至少两个已打开的视图。打开和定位都不会自动开始同步。</p>
   <div class="syncActions"><button id="stopSync" disabled>停止同步</button><button id="applySync" disabled>开始同步</button></div>
   <div class="linkHint">只影响当前项目。关闭同步后各窗口保留各自的画面，模型设置仍可跟随网页。</div>
-  <button id="showSample">查看 1CRN 八软件示例　↗</button>
+  <button id="showSample">查看 1CRN 软件联用示例　↗</button>
  </div>
 </dialog>
 <dialog id="commandPalette" aria-labelledby="commandTitle">
@@ -242,7 +289,7 @@ button:disabled{opacity:.45;cursor:default}
   <div class="mdBody">
     <div id="mdNotice" role="status" hidden></div>
     <div id="mdApps" hidden>
-      <div class="mdFlex mdIntro"><div><h2>本机软件</h2><p>PyMOL 和 VMD 打开独立窗口。其余软件在后台启动，结果显示在工作区。</p></div><div class="mdActions"><button id="mdReturn" class="mdLine">当前工作区</button><button id="mdRefresh" class="mdLine">重新检测</button></div></div>
+      <div class="mdFlex mdIntro"><div><h2>本机软件</h2><p>PyMOL、VMD 和 ChimeraX 可打开独立窗口。没有图形桌面时，ChimeraX 可在网页中显示快照。</p></div><div class="mdActions"><button id="mdReturn" class="mdLine">当前工作区</button><button id="mdRefresh" class="mdLine">重新检测</button></div></div>
       <div id="mdAppList"></div>
     </div>
     <div id="mdRun">
@@ -304,6 +351,7 @@ button:disabled{opacity:.45;cursor:default}
           <div><h2 id="mdTitle"></h2><p id="mdSummary"></p></div>
           <div class="mdActions">
             <button id="mdToMain" class="mdLine" title="将轨迹载入主视图并保留原来的结构选项">载入主视图</button>
+            <button id="mdToCx" class="mdLine" title="把预览轨迹交给 ChimeraX，从当前帧开始">打开 ChimeraX</button>
             <button id="mdToVmd" class="mdLine" title="载入主视图并打开 VMD，保持默认独立">打开 VMD</button>
             <button id="mdDcd" class="mdLine" title="保存当前任务的 DCD 坐标轨迹">下载 DCD</button>
             <button id="mdPdb" class="mdLine" title="保存原子顺序一致的 PDB 结构">配套 PDB</button>
@@ -342,5 +390,5 @@ button:disabled{opacity:.45;cursor:default}
   </div>
   <div id="mdDrop" hidden>松开以导入模拟文件</div>
 </dialog>
-<script src="3Dmol-min.js"></script><script src="models.js"></script><script src="app.js"></script><script src="viewer.js"></script><script src="blast.js"></script><script src="desktop.js"></script><script src="analysis.js"></script><script src="geometry.js"></script><script src="geometry_view.js"></script><script src="geometry_panel.js"></script><script src="table_actions.js"></script><script src="session.js"></script><script src="activity.js"></script><script src="workflow.js"></script><script src="recommendations.js"></script><script src="completion.js"></script><script src="palette.js"></script><script src="sample.js"></script><script src="links.js"></script>
+<script src="3Dmol-min.js"></script><script src="models.js"></script><script src="app.js"></script><script src="viewer.js"></script><script src="blast.js"></script><script src="desktop.js"></script><script src="analysis.js"></script><script src="geometry.js"></script><script src="geometry_view.js"></script><script src="geometry_panel.js"></script><script src="table_actions.js"></script><script src="session.js"></script><script src="activity.js"></script><script src="workflow.js"></script><script src="recommendations.js"></script><script src="completion.js"></script><script src="palette.js"></script><script src="sample.js"></script><script src="chimerax.js"></script><script src="links.js"></script>
 <script src="md_files.js"></script><script src="md_player.js"></script><script src="simulation.js"></script></html>

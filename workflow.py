@@ -12,6 +12,7 @@ import queue
 import re
 import secrets
 import shared_project
+import chimerax_agent as cx
 import web_commands as web
 import geometry_commands as geometry
 import activity_commands as activity
@@ -24,7 +25,7 @@ loop = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(loop)
 compact = loop.compact
 
-NAMES = dict(pymol='PyMOL', vmd='VMD', namd='NAMD', gromacs='GROMACS',
+NAMES = dict(pymol='PyMOL', chimerax='ChimeraX', vmd='VMD', namd='NAMD', gromacs='GROMACS',
              charmm='CHARMM', openbabel='Open Babel', openmm='OpenMM', blast='BLAST+')
 # The first item of each pair is an ordered parameter schema, not executable text.
 VIEW = {
@@ -89,6 +90,13 @@ def simulation_intent(query):
 
 
 def interfaces(context):
+    if context.get('inside_chimerax'):
+        tools=dict(cx.CORE)
+        if context.get('chimerax_page'):
+            tools['cx_selection']=cx.WEB['cx_selection']
+        if context.get('shared') is not None:
+            tools['shared_state']=('', '读取同项目网页、PyMOL、VMD、ChimeraX 的最近摘要。')
+        return {'chimerax':tools}
     menu = {'pymol': dict(VIEW)}
     if context.get('inside_vmd'):
         menu={'vmd':dict(TRAJECTORY)}
@@ -118,6 +126,10 @@ def interfaces(context):
         for op in ('color','focus'):
             schema,desc=menu['pymol'][op]
             menu['pymol'][op]=(schema,desc+'。范围也可用 previous 或 @已保存名称。')
+    if context.get('chimerax_api')==1 and context.get('chimerax_desktop'):
+        menu['chimerax']=dict(cx.WEB,**cx.CORE)
+        if context.get('shared') is not None:
+            menu['chimerax']['shared_state']=('', '读取同项目各视图的最近摘要。')
     if context.get('pymol_desktop'):
         menu['pymol']['desktop']=('', '打开当前结构的独立 PyMOL 窗口或定位已有窗口，不开启同步。参数 []。仅在用户明确要求打开 PyMOL 时使用')
     for f in context['files']:
@@ -181,6 +193,7 @@ def validate(menu, backend, call):
             valid = type(value) in (int, float) and abs(value) <= 1e30 and math.isfinite(value)
         if not valid:
             raise ValueError('参数类型或取值不符合接口。')
+    if backend=='chimerax':cx.validate(tool,args)
 
 
 def local_actions(q, ctx, operations=()):
@@ -215,6 +228,15 @@ def local_actions(q, ctx, operations=()):
             yield {'answer':'\n'.join(results)}
             return
         yield {'answer':'已暂停，未执行操作。'}
+        return
+    if cx.mentioned(q,ctx) and not (ctx.get('inside_pymol') or ctx.get('inside_vmd')):
+        steps,notice=cx.recipe(q,ctx)
+        if notice:
+            yield {'answer':notice}
+            return
+        for step in steps:
+            yield from call('chimerax',*step)
+        yield {'answer':'\n'.join(results)}
         return
     if ctx.get('md_intent'):
         b, action, args=ctx['md_intent']
@@ -412,6 +434,13 @@ def run(data, exchange, infer=None):
     web_mode = web.enabled(ctx)
     if not q or len(q)>2000 or len(compact(ctx))>(25000 if web_mode else 15000):
         raise ValueError('指令或工作区信息不符合长度限制。')
+    if cx.mentioned(q,ctx) and not (ctx.get('inside_pymol') or ctx.get('inside_vmd')):
+        if re.search(cx.STOP,q,re.I):
+            return {'type':'answer','text':'已暂停，未执行 ChimeraX 操作。'}
+        if re.search(cx.HELP,q,re.I):
+            return {'type':'answer','text':cx.HELP_TEXT}
+        if not ctx.get('inside_chimerax') and not (ctx.get('chimerax_api')==1 and ctx.get('chimerax_desktop')):
+            return {'type':'answer','text':'未检测到 ChimeraX。请安装后重试，或用 BIODESK_CHIMERAX 指定本机程序。'}
     if web_mode and re.search(r'等我确认|待确认|先别执行|先不要执行|不要执行|暂不执行|先不执行|等待确认|等我同意|暂不动手|先别查|先别动|暂不操作|do nothing until I confirm|wait for (?:my )?confirmation',q,re.I):
         return {'type':'answer','text':'已暂停，未执行操作。'}
     if ctx.get('shared') is not None and re.fullmatch(r'(?:请)?(?:查看|读取|显示)?(?:共享数据|共享状态|项目状态)[。！]?',q):
@@ -448,6 +477,13 @@ def run(data, exchange, infer=None):
             ctx['md_intent']=request
     menu = interfaces(ctx)
     if ctx.get('pymol_only'):menu.pop('vmd',None)
+    # A dedicated ChimeraX request must never fall through to another viewer's
+    # "desktop" or "color" tool just because the two backends share verbs.
+    if 'chimerax' in menu:
+        if not cx.mentioned(q,ctx):
+            menu.pop('chimerax')
+        elif not re.search(r'pymol|vmd|gromacs|charmm|namd|openmm|blast',q,re.I):
+            menu={'chimerax':menu['chimerax']}
     labels = ' | '.join(b+'='+NAMES[b] for b in menu)
     prompt = loop.system_prompt(labels) + """
 你正在 BioDesk 网页中。只输出单个 JSON 对象，不输出代码块。调用工具前选后端。
@@ -465,6 +501,9 @@ inside_vmd 为 true 时，当前窗口只能直接操作 VMD。可以通过 shar
 相似蛋白和序列检索用 blast 后端的 blastp。仅在 workspace.blastp 为 true 时可用。内置 crambin 用 ["1CRN","A"]，无需切换视图。
 current 的链名从 pdb_chains 选择，多链未指定时询问。native 只查看数据库。报告命中组数、全长相同条目和有差异的结果，不能推测功能。
 文件和链名须精确匹配。用户未指定文件且同类文件不唯一时先追问。请用中文回答。"""
+    if 'chimerax' in menu:
+        if ctx.get('inside_chimerax'):prompt=prompt.replace('你正在 BioDesk 网页中。','你正在 ChimeraX 内的 BioDesk AI 面板中。')
+        prompt += cx.GUIDE
     if web_mode:prompt += web.GUIDE
     if geometry.enabled(ctx):prompt += geometry.GUIDE
     if web_mode and ctx.get('operation_api')==1:prompt += activity.GUIDE
@@ -478,21 +517,35 @@ current 的链名从 pdb_chains 选择，多链未指定时询问。native 只�
     request = web.followup(q,data.get('previous'),ctx) if web_mode else q
     if geometry.enabled(ctx):request=geometry.followup(request,data.get('previous'),ctx)
     rules = local_actions(request,ctx,operations)
+    cx_request = 'chimerax' in menu and cx.mentioned(request,ctx)
+    planned,notice = cx.recipe(request,ctx) if cx_request else ([],None)
+    if notice and len(menu)==1:
+        return {'type':'answer','text':notice}
     def decide(messages):
         if infer:
+            if planned and len(menu)==1:
+                return cx.decide(infer,messages,planned,trace)
             return infer(messages)
         prev = json.loads(messages[-1]['content'])
         return rules.send(prev.get('receipt'))
     def dispatch(b):
         if b not in menu:
             raise ValueError('本轮未提供软件 '+b[:50]+'，请检查工作区或导入文件。')
+        if b=='chimerax' and planned:
+            # Present only the requested subset, in dependency order. Each
+            # call still goes through validate(), guard() and the live host.
+            order=[step[0] for step in planned]
+            return {'dispatch':b,'interfaces':{k:menu[b][k][1] for k in order},
+                    'required_order':order}
         return {'dispatch':b,'interfaces':{k:v[1] for k,v in menu[b].items()}}
     submitted = False
     def execute(b,call):
         nonlocal submitted
         if geometry.enabled(ctx):call=geometry.canonical(b,call)
         if web_mode:call=web.canonical(b,call,ctx)
+        if b=='chimerax':call=cx.canonical(call)
         validate(menu,b,call)
+        if b=='chimerax':cx.guard(request,ctx,call,trace)
         if geometry.enabled(ctx):
             # Only a validated reply to the outstanding field may carry
             # forward authorization. A new request stands on its own.
@@ -521,6 +574,8 @@ current 的链名从 pdb_chains 选择，多链未指定时询问。native 只�
     recall = web.page_reader(data.get('archive')) if web_mode and infer else None
     answer = loop.run_turn(turn,trace,dispatch=dispatch,execute=execute,decide=decide,recall=recall,max_steps=16)
     last = json.loads(turn[-1]['content'])
+    if infer and 'ask' not in last and cx_request:
+        answer=cx.confirmed_answer(request,ctx,answer,trace)
     event = {'type':'ask' if 'ask' in last else 'answer','text':answer}
     if web_mode and 'ask' in last:
         if isinstance(last.get('fields'),list):event['fields']=last['fields']

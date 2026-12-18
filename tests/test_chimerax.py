@@ -1,0 +1,256 @@
+"""Protocol, ownership and model boundaries. No installed ChimeraX or API is required."""
+import json
+import os
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+import tempfile
+import time
+import unittest
+from unittest.mock import Mock, patch
+import uuid
+
+import chimerax_agent as agent
+import chimerax_bridge as cx
+import shared_project
+import workbench
+import workflow
+
+SAMPLE = json.loads((cx.ROOT/'models.js').read_text().split('=',1)[1])[1]
+CTX = dict(web_api=2,files=[],native=[],step_ps=None,frames=0,selected=0,
+           chimerax_api=1,chimerax_desktop=True,shared={})
+SUMMARY = dict(atoms=12,residues=3,chains=2,total=1,frame=1,style='球棍',selected=2,mode='desktop')
+
+
+class SceneTest(unittest.TestCase):
+    def test_pdb_and_frames(self):
+        text,ids,n = cx.scene('REMARK do not use this\n'+SAMPLE)
+        self.assertNotIn('REMARK',text)
+        self.assertEqual((ids,n),(list(range(1,13)),1))
+        text,ids,n = cx.scene(SAMPLE,[SAMPLE]*3)
+        self.assertEqual((text.count('MODEL'),len(ids),n),(3,12,3))
+        atom = next(line for line in SAMPLE.splitlines() if line.startswith('ATOM'))
+        for bad in ('', 'HEADER PDB\nEND', SAMPLE+'\n'+atom, atom[:30]+'     NaN'+atom[38:],
+                    'MODEL 1\n'+atom+'\nMODEL 2\n'+atom,atom[:6]+' abcd'+atom[11:]):
+            with self.assertRaises(ValueError):
+                cx.scene(bad)
+        for frames in ([],[None],[SAMPLE,SAMPLE.replace('GLY B','GLY A')],[SAMPLE]*121):
+            with self.assertRaises(ValueError):
+                cx.scene(SAMPLE,frames)
+
+    def test_no_interpreter_paths_or_untyped_edits(self):
+        for bad in ({'cmd':'open'}, {'path':'file'}, {'style':'unknown'}, {'image':'here'},
+                    {'scope':'all'}, {'scope':'all','color':'red'}, {'frame':True}, {'selected':[False]},
+                    {'frame':3},{'selected':[5]},{'selected':[1,1]}, {'raise':1},
+                    {'selected':[1],'distance':True}, {'distance':'true'}, {'pair':[1]},
+                    {'pair':[1,1]}, {'pair':[1,3]}, {'pair':[1,True]}, {}, []):
+            with self.assertRaises(ValueError,msg=str(bad)):
+                cx.validate_patch(bad,{1,2},2,explicit=True)
+        for bad in ({'color':'蓝','scope':'all'}, {'distance':True}, {'image':True}):
+            with self.assertRaises(ValueError):
+                cx.validate_patch(bad,{1},1,explicit=False)
+        for good in ({'frame':2},{'selected':[]},{'style':'分子表面'},{'color':'蓝','scope':'selected'},{'pair':[1,2]}):
+            self.assertEqual(good,cx.validate_patch(good,{1,2},2,explicit=True))
+        with patch.dict(os.environ,BIODESK_CHIMERAX='/definitely-missing/chimerax'):
+            self.assertIsNone(cx.find())
+
+    def test_offscreen_in_headless_linux(self):
+        with patch.object(cx.sys,'platform','linux'),patch.dict(os.environ,{},clear=True):
+            self.assertEqual(cx.mode(),'offscreen')
+            os.environ['DISPLAY']=':1'
+            self.assertEqual(cx.mode(),'desktop')
+            os.environ['BIODESK_CHIMERAX_MODE']='offscreen'
+            self.assertEqual(cx.mode(),'offscreen')
+
+    def test_status_rejects_wrong_frame_or_serials(self):
+        session=dict(id='private',ids=set(range(1,13)),mode='desktop',total=1)
+        packet=dict(SUMMARY,selected=[2,10])
+        self.assertEqual(cx._status(session,packet)['summary'],SUMMARY)
+        for bad in (dict(total=2),dict(atoms=13),dict(selected=[100]),dict(frame=3),
+                    dict(distance=float('inf')),dict(fatal='模型已关闭')):
+            with self.assertRaises(ValueError):
+                cx._status(session,dict(packet,**bad))
+
+
+class OwnershipTest(unittest.TestCase):
+    def test_no_raw_launch_or_invalid_settings(self):
+        request=dict(op='open',project=uuid.uuid4().hex,page=uuid.uuid4().hex,pdb=SAMPLE)
+        with patch.object(workbench,'launch') as launch:
+            for update in (dict(path='file'),dict(command='help'),dict(settings='bad'),dict(pdb='bad'),dict(label=[])):
+                with self.assertRaises(ValueError):
+                    workbench.chimerax_control(dict(request,**update))
+            launch.assert_not_called()
+
+    def test_native_selection_needs_fresh_owner_response(self):
+        project,page=uuid.uuid4().hex,uuid.uuid4().hex
+        room=workbench._create(dict(project=project,page=page,pdb=SAMPLE))
+        room.update(chimerax='session',selected=[1,2])
+        with patch.dict(workbench._rooms,{project:room}),patch.object(workbench,'_live',return_value=True), \
+                patch.object(cx,'handle',return_value={'ok':True}) as send, ThreadPoolExecutor(1) as pool:
+            for ids in ([],[2,10],[10,10],[99999]):
+                job=pool.submit(workbench.send_selection_to_chimerax,project,'session')
+                for _ in range(100):
+                    if room.get('lookup'):break
+                    time.sleep(.01)
+                query=room['lookup'][0]
+                request=dict(op='atoms',project=project,page=page,request=query['request'],ids=ids)
+                self.assertIn('error',workbench.handle(dict(request,page=uuid.uuid4().hex)))
+                self.assertIn('error',workbench.handle(dict(request,request='old')))
+                self.assertTrue(workbench.handle(request)['ok'])
+                if ids==[2,10]:
+                    self.assertTrue(job.result(timeout=2)['ok'])
+                    send.assert_called_once_with(dict(op='act',id='session',patch=dict(selected=ids)))
+                else:
+                    with self.assertRaises(ValueError):job.result(timeout=2)
+                self.assertNotIn('lookup',room)
+                self.assertEqual(room['members'],[])
+            self.assertEqual(send.call_count,1)
+
+    def test_selection_and_frame_opt_in(self):
+        project,page=uuid.uuid4().hex,uuid.uuid4().hex
+        body=dict(id='session',project=project,page=page,op='sync',patch={'selected':[2]})
+        r=workbench._create(dict(project=project,page=page,pdb=SAMPLE))
+        r.update(chimerax='session')
+        with tempfile.TemporaryDirectory() as folder:
+            proc=Mock()
+            proc.poll.return_value=None
+            state=dict(project=project,proc=proc,root=Path(folder))
+            with patch.dict(workbench._rooms,{project:r}),patch.dict(cx.sessions,{'session':state}), \
+                    patch.object(cx,'handle',return_value={'ok':True}) as handler:
+                for update in (dict(page=uuid.uuid4().hex),dict(id='other'),dict(project=uuid.uuid4().hex),
+                               dict(op='detach',page=uuid.uuid4().hex),dict(version=0)):
+                    with self.assertRaises(ValueError):
+                        workbench.chimerax_control(dict(body,**update))
+                handler.assert_not_called()
+                self.assertTrue(workbench.chimerax_control(dict(body,op='act'))['ok'])
+                self.assertTrue(workbench.chimerax_control(dict(body,patch={}))['ok'])
+                with self.assertRaises(ValueError):workbench._set_members(r,['chimerax','vmd'])
+                workbench._set_members(r,['web','chimerax'])
+                self.assertTrue(workbench.chimerax_control(dict(body,version=r['version']))['ok'])
+                with self.assertRaises(ValueError):workbench.chimerax_control(dict(body,version=0))
+                self.assertEqual(workbench.handle(dict(body,op='resume'))['sync'],[])
+                with self.assertRaises(ValueError):workbench.chimerax_control(dict(body,version=1))
+                proc.poll.return_value=0
+                self.assertFalse(workbench.chimerax_connected(body))
+
+
+class AgentTest(unittest.TestCase):
+    def ask(self,query,**options):
+        self.calls=[]
+        def exchange(backend,call):
+            self.calls.append((backend,call['tool'],*call['args']))
+            return dict(ok=True,result={},text='回执')
+        return workflow.run(dict(context=dict(CTX,**options),query=query),exchange)
+
+    def test_multi_tool_actions_and_pause(self):
+        self.ask('打开 ChimeraX，把网页选区发过去，染成蓝色，聚焦并导出图片')
+        self.assertEqual(self.calls,[('chimerax','desktop'),('chimerax','cx_selection'),
+            ('chimerax','cx_color','selected','蓝'),('chimerax','cx_focus','selected'),('chimerax','cx_image')])
+        self.ask('选中 2 和 10 号原子并测距',inside_chimerax=True)
+        self.assertEqual(self.calls,[('chimerax','cx_pick','2,10'),('chimerax','cx_distance')])
+        self.ask('测量选中2个原子的距离',inside_chimerax=True)
+        self.assertEqual(self.calls,[('chimerax','cx_distance')])
+        self.ask('在 ChimeraX 中切换到第 2 帧显示分子表面',linked_chimerax=SUMMARY)
+        self.assertEqual(self.calls,[('chimerax','cx_frame',2),('chimerax','cx_style','分子表面')])
+        for q in ('先不要打开 ChimeraX','暂不染色，等我确认','请勿导出图片','别打开 ChimeraX',
+                  '如何显示分子表面？','怎么把选区染成蓝色？','什么是球棍？','能否导出 PNG？'):
+            self.ask(q,inside_chimerax=True)
+            self.assertFalse(self.calls)
+        self.ask('打开 ChimeraX',chimerax_desktop=False)
+        self.assertFalse(self.calls)
+
+    def test_pair_read_does_not_replace_selection_or_use_an_old_pair(self):
+        self.ask('测量 1 号原子和 2 号原子之间的距离',inside_chimerax=True)
+        self.assertEqual(self.calls,[('chimerax','cx_pair',1,2)])
+        self.ask('选中 2 号和 10 号原子并测距',inside_chimerax=True)
+        self.assertEqual(self.calls,[('chimerax','cx_pick','2,10'),('chimerax','cx_distance')])
+        self.ask('把网页选区发送到 ChimeraX，测量这两个原子的距离',inside_chimerax=True,chimerax_page=True)
+        self.assertEqual(self.calls,[('chimerax','cx_selection'),('chimerax','cx_distance')])
+        with self.assertRaises(ValueError):
+            agent.guard('测量 1 号和 2 号原子的距离',dict(CTX,inside_chimerax=True),dict(tool='cx_distance',args=[]))
+
+    def test_restricted_model_calls(self):
+        menu=workflow.interfaces(dict(CTX,inside_chimerax=True))
+        self.assertEqual(set(menu),{'chimerax'})
+        for tool,args in [('cx_color',['all','绿;']),('cx_style',['超强']),('cx_frame',[True]),
+                          ('cx_pick',['2,2']),('cx_pick',['1-20']),('desktop',[]),
+                          ('cx_image',['output']),('cx_selection',[]),('run',['help'])]:
+            with self.assertRaises(ValueError):
+                workflow.validate(menu,'chimerax',dict(tool=tool,args=args))
+        with self.assertRaises(ValueError):
+            agent.guard('查看 ChimeraX 当前状态',CTX,dict(tool='cx_image',args=[]))
+        with self.assertRaises(ValueError):
+            agent.guard('在 ChimeraX 把选区染成蓝色',dict(CTX,linked_chimerax=SUMMARY),
+                        dict(tool='cx_color',args=['all','蓝']))
+
+    def test_model_cannot_reuse_a_previous_number_or_invent_edits(self):
+        ctx=dict(CTX,linked_chimerax=SUMMARY)
+        exchange=Mock(return_value=dict(ok=True,result={'distance_A':1.2},text='1.200 Å'))
+        def guess(messages):
+            menu=json.loads(messages[-1]['content'])
+            self.assertEqual(menu['dispatch'],'chimerax')
+            self.assertEqual(list(menu['interfaces']),['cx_pair'])
+            return {'answer':5.0}
+        data=dict(context=ctx,query='在 ChimeraX 测量 1 号原子和 2 号原子之间的距离')
+        self.assertEqual(workflow.run(data,exchange,guess)['text'],'1.200 Å')
+        exchange.assert_called_once_with('chimerax',dict(tool='cx_pair',args=[1,2]))
+        exchange.reset_mock()
+        data['query']='在 ChimeraX 将选区染成蓝色并导出图片'
+        reply=workflow.run(data,exchange,lambda messages:{'answer':'已经保存图片'})
+        self.assertNotIn('已经保存',reply['text'])
+        exchange.assert_not_called()
+        data['query']='如何打开 ChimeraX 并导出 PNG？'
+        infer=Mock()
+        self.assertIn('未更改',workflow.run(data,exchange,infer)['text'])
+        infer.assert_not_called()
+        exchange.assert_not_called()
+
+    def test_local_model_aliases_and_confirmed_units(self):
+        ctx=dict(CTX,inside_chimerax=True)
+        ordered=agent.canonical(dict(tool='cx_color',args=['selected','blue']))
+        self.assertEqual(ordered['args'],['selected','蓝'])
+        self.assertEqual(ordered,agent.canonical(dict(tool='cx_color',args=['blue','selected'])))
+        self.assertEqual(agent.canonical(dict(tool='cx_image',args=['PNG']))['args'],[])
+        self.assertEqual(agent.canonical(dict(tool='cx_selection',args=[],description='读取网页选区')),
+                         dict(tool='cx_selection',args=[]))
+        self.assertIn('command',agent.canonical(dict(tool='cx_image',args=[],command='other')))
+        self.assertEqual(agent.canonical(dict(tool='cx_image',args=['a.png']))['args'],['a.png'])
+        self.assertEqual(agent.canonical(dict(tool='cx_style',args=['surface']))['args'],['分子表面'])
+        self.assertEqual(agent.canonical(dict(tool='cx_style',args=['all','球棍']))['args'],['球棍'])
+        self.assertEqual(agent.canonical(dict(tool='cx_style',args=['selected','球棍']))['args'],['selected','球棍'])
+        with self.assertRaises(ValueError):
+            agent.guard('选中 2 和 10 号原子并测距',ctx,dict(tool='cx_distance',args=[]))
+        trace=[dict(backend='chimerax',call=dict(tool='cx_distance',args=[]),
+                    receipt=dict(ok=True,text='距离为 5.000 Å。',result=dict(distance_A=5.0)))]
+        self.assertEqual(agent.confirmed_answer('测距',ctx,'5.0',trace),'距离为 5.000 Å。')
+        self.assertNotIn('已生成',agent.confirmed_answer('导出图片',ctx,'已生成 PNG',[]))
+
+    def test_native_user_model_loop_uses_summary_only(self):
+        project=uuid.uuid4().hex
+        state=dict(project=project,mode='desktop',proc=Mock())
+        state['proc'].poll.return_value=None
+        raw=dict(summary=SUMMARY,id='secret-session',selected=[2,10],image='raw-png-contents')
+        outputs=iter([dict(use='chimerax'),dict(call=dict(tool='cx_image',args=[])),dict(answer='已渲染')])
+        def complete(data,messages):
+            serialized=json.dumps([data,messages],ensure_ascii=False)
+            for forbidden in ('raw-png-contents','secret-session',project,'[2,10]','ATOM      2'):
+                self.assertNotIn(forbidden,serialized)
+            self.assertEqual(data['provider'],'local')
+            return dict(choices=[dict(message=dict(content=json.dumps(next(outputs))))])
+        with patch.dict(shared_project._data,{}),patch.dict(cx.sessions,{'secret-session':state}), \
+                patch.object(cx,'handle',return_value=raw) as handle:
+            shared_project.configure(project,dict(provider='local',model='stub'))
+            event=agent.answer(dict(query='渲染一张图片',id='secret-session'),complete,shared_project.resolve)
+            self.assertEqual(event['type'],'answer')
+            self.assertTrue(event['rendered'])
+            self.assertIn('960 × 720 PNG',event['text'])
+            self.assertEqual(handle.call_args.args[0]['patch'],{'image':True})
+            with self.assertRaises(ValueError):
+                agent.answer(dict(query='测距',id='wrong'),complete,shared_project.resolve)
+        result=agent.receipt(dict(raw,distance=6.0),'cx_distance')
+        self.assertEqual(result['result']['distance_A'],6.0)
+        self.assertNotIn('image',result['result'])
+        self.assertEqual(result['result']['selected'],2)
+
+
+if __name__=='__main__':
+    unittest.main()

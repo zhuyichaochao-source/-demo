@@ -2,8 +2,8 @@
 window.mdStudio=(()=>{
   const dialog=$('mdStudio'),files=window.mdFiles,player=window.mdPlayer
   const engines=['NAMD','GROMACS','OpenMM','CHARMM']
-  const names=['PyMOL','VMD','Open Babel','BLAST+',...engines]
-  const descriptions=['选区、测距和结构出图','轨迹播放与逐帧查看','结构预览与格式转换','本机数据库与比对表',
+  const desktopNames=['PyMOL','VMD','ChimeraX'], names=[...desktopNames,'Open Babel','BLAST+',...engines]
+  const descriptions=['选区、测距和结构出图','轨迹播放与逐帧查看','原生 AI 面板与离屏出图','结构预览与格式转换','本机数据库与比对表',
     '动力学模拟与能量日志','动力学模拟与 XTC 轨迹','Python 模拟与状态记录','动力学模拟与坐标卡']
   const stateText={queued:'排队中',running:'计算中',cancelling:'停止中',cancelled:'已取消',failed:'失败',succeeded:'已完成'}
   const active=j=>['queued','running','cancelling'].includes(j.state)
@@ -183,15 +183,15 @@ window.mdStudio=(()=>{
       const head=make('div',card,'');head.className='mdFlex'
       make('h3',head,n)
       const available=n==='PyMOL'?inventory.pymolDesktop:n==='VMD'?inventory.vmdDesktop:inventory.tools?.[n]
-      const tag=make('small',head,available?'已接入':available===false?'未检测到':'检测中')
+      const tag=make('small',head,available?(n==='ChimeraX'&&inventory.chimeraxMode==='offscreen'?'离屏可用':'已接入'):available===false?'未检测到':'检测中')
       if(available)tag.className='mdAvail'
       make('p',card,descriptions[k])
       const row=make('div',card,'');row.className='mdActions'
-      const button=make('button',row,k<2?'打开窗口':'启动',()=>launch(n).catch(report))
-      button.dataset.engine=n;button.className='mdLine';button.disabled=available===false
+      const button=make('button',row,desktopNames.includes(n)?(n==='ChimeraX'?'打开面板':'打开窗口'):'启动',()=>launch(n).catch(report))
+      button.dataset.engine=n;button.className='mdLine';button.disabled=available===false&&n!=='ChimeraX'
       if(engines.includes(n)){
         const run=make('button',row,'模拟',()=>setup(n));run.className='mdPrimary';run.disabled=available===false
-      }else if(k>=2){
+      }else if(!desktopNames.includes(n)){
         make('button',row,'工作区',()=>{dialog.close();workspace(n)}).className='mdLine'
       }
     }
@@ -202,6 +202,10 @@ window.mdStudio=(()=>{
     const clicked=[...$('mdAppList').querySelectorAll('[data-engine]')].find(el=>el.dataset.engine===n)
     if(clicked){clicked.disabled=true;clicked.textContent='启动中…'}
     try{
+      if(n==='ChimeraX'){
+        if(dialog.open)dialog.close()
+        return await window.bioChimeraX.open()
+      }
       if(n==='PyMOL'||n==='VMD'){
         const text=n==='PyMOL'?(await window.bioDesktop.open(true)).text:await window.analysisDesk.openVMD(true)
         if(dialog.open)dialog.close()
@@ -218,7 +222,7 @@ window.mdStudio=(()=>{
       return resultData.text
     }finally{
       opening=false;configure(engine)
-      if(clicked){clicked.disabled=false;clicked.textContent=['PyMOL','VMD'].includes(n)?'打开窗口':'启动'}
+      if(clicked){clicked.disabled=false;clicked.textContent=n==='ChimeraX'?'打开面板':['PyMOL','VMD'].includes(n)?'打开窗口':'启动'}
     }
   }
   function renderJobs(){
@@ -401,7 +405,8 @@ window.mdStudio=(()=>{
       else display(files.validate(files.pdbTrajectory(frames,model.options[idx].text)),null,frameNo)
     }catch(error){report(error)}
   }
-  async function toViewer(vmd=false){
+  async function toViewer(target){
+    const vmd=target==='vmd'
     try{
       player.pause()
       const d=player.current(),at=player.index()
@@ -430,7 +435,8 @@ window.mdStudio=(()=>{
       frame(at)
       panel.hidden=false
       dialog.close()
-      if(vmd)msg(await window.analysisDesk.openVMD(true))
+      if(target==='chimerax')await window.bioChimeraX.open()
+      else if(vmd)msg(await window.analysisDesk.openVMD(true))
       else msg('已将 '+d.title+' 载入主视图。可在时间轴上切换帧。')
     }catch(error){report(error)}
   }
@@ -443,7 +449,7 @@ window.mdStudio=(()=>{
     if(/^(打开|查看)?软件中心$/.test(text))action=()=>show('Apps')
     else if(/^(打开|查看)?(模拟与回放|运行模拟|模拟任务|模拟面板|模拟记录)$/.test(text))action=()=>show('Run')
     else if(/^(打开|查看)?(轨迹回放|模拟回放)$/.test(text))action=()=>showReplay()
-    else if(name&&!['VMD','PyMOL'].includes(name)&&/^(打开|启动|唤起)/.test(text))action=()=>launch(name)
+    else if(name&&!desktopNames.includes(name)&&/^(打开|启动|唤起)/.test(text))action=()=>launch(name)
     else if(/^(播放|回放|查看)(最近|最新|上次|刚才|上一条)?(的)?(namd|gromacs|openmm|charmm)?(模拟|模拟结果|模拟轨迹)$/.test(text))
       action=()=>latest(sim,true)
     else if(sim&&/^(打开)?(namd|gromacs|openmm|charmm)模拟(面板)?$/.test(text))action=()=>setup(sim)
@@ -540,8 +546,9 @@ window.mdStudio=(()=>{
       saveFile(new Blob([JSON.stringify(data)],{type:'application/json'}),filename(data)+'.bdrun')
     }catch(e){report(e)}
   }
-  $('mdToMain').onclick=()=>toViewer(false)
-  $('mdToVmd').onclick=()=>toViewer(true)
+  $('mdToMain').onclick=()=>toViewer('web')
+  $('mdToVmd').onclick=()=>toViewer('vmd')
+  $('mdToCx').onclick=()=>toViewer('chimerax')
   dialog.ondragover=e=>{if(e.dataTransfer.types.includes('Files')){e.preventDefault();e.stopPropagation();$('mdDrop').hidden=false}}
   dialog.ondragleave=e=>{if(!dialog.contains(e.relatedTarget))$('mdDrop').hidden=true}
   dialog.ondrop=e=>{e.preventDefault();e.stopPropagation();$('mdDrop').hidden=true;$('dropTarget').hidden=true;importFiles(e.dataTransfer.files)}

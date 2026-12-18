@@ -1,4 +1,4 @@
-// One built-in structure for all eight programs. The optional frames are rigid rotations.
+// One built-in structure for the connected programs. The optional frames are rigid rotations.
 window.sampleDesk=(()=>{
  const dialog=$('sampleDesk'),grid=$('sampleGrid'),rows=new Map(),count=24
  let slot,working=false
@@ -6,6 +6,7 @@ window.sampleDesk=(()=>{
  const active=()=>owns(idx)&&frameSlot===slot
  const names=[
    ['PyMOL','独立视图 · 选区和染色'],['VMD','独立视图 · 帧和原子'],
+   ['ChimeraX','独立视图 · AI、选区和渲染'],
    ['Open Babel','PDB 转 SDF'],['GROMACS','PDB 转 GRO'],
    ['OpenMM','读取结构拓扑'],['NAMD','Tcl 读取原子和残基'],
    ['CHARMM','从 PDB 读取残基数'],['BLAST+','A 链对本机 pdbaa 做比对']
@@ -47,8 +48,8 @@ window.sampleDesk=(()=>{
       '载入演示或打开三窗会切换当前结构。下方六项检查直接读取 1CRN，保留当前视图。'
    for(const [name,row] of rows){
      row.run.disabled=working||location.protocol==='file:'
-     if(name==='PyMOL'||name==='VMD'){
-       const linked=(idx===0||active())&&(name==='PyMOL'?window.bioDesktop.context():window.analysisDesk.hasVMD())
+     if(['PyMOL','VMD','ChimeraX'].includes(name)){
+       const linked=(idx===0||active())&&(name==='PyMOL'?window.bioDesktop.context():name==='VMD'?window.analysisDesk.hasVMD():window.bioChimeraX?.context())
        row.run.textContent=linked?'定位':'打开'
        row.text.textContent=linked?'已连接当前项目':row.description
        row.text.classList.toggle('success',!!linked)
@@ -91,7 +92,7 @@ window.sampleDesk=(()=>{
    working=true;update()
    const state=$('sampleStatus')
    try{
-     if(['PyMOL','VMD','both'].includes(action)){
+     if(['PyMOL','VMD','ChimeraX','both'].includes(action)){
        if(action==='both')loadDemo()
        else if(!active()&&idx!==0)load(0)
        const targets=action==='both'?['PyMOL','VMD']:[action]
@@ -100,6 +101,7 @@ window.sampleDesk=(()=>{
          state.textContent='正在连接 '+name+'…'
          try{
            if(name==='PyMOL')await window.bioDesktop.open()
+           else if(name==='ChimeraX'){dialog.close();await window.bioChimeraX.open()}
            else await window.analysisDesk.openVMD(true)
          }catch(e){errors.push(name+' · '+(e.message||'未连接'))}
        }
@@ -109,7 +111,7 @@ window.sampleDesk=(()=>{
          if(action==='both')msg('三个窗口已打开。点击项目编号可查看或修改参与同步的窗口。')
        }
      }else{
-       const targets=action==='all'?names.slice(2).map(r=>r[0]):[action]
+       const targets=action==='all'?names.slice(3).map(r=>r[0]):[action]
        let passed=0
        for(const name of targets){
          state.textContent='正在检查 '+name+'…'

@@ -96,6 +96,9 @@ def describe(parts):
         pieces.append(f"PyMOL · {mol['atoms']} 个原子，选中 {mol['selected']} 个，{mol['style']}。"+'、'.join(mol.get('examples',[])[:6]))
     vm=parts.get('vmd')
     if vm:pieces.append(f"VMD · 第 {vm['frame']} / {vm['total']} 帧，{vm['atoms']} 个原子。")
+    cx=parts.get('chimerax')
+    if cx:
+        pieces.append(f"ChimeraX · 第 {cx['frame']} / {cx['total']} 帧，{cx['atoms']} 个原子，选中 {cx['selected']} 个，{cx['style']}。")
     web=parts.get('web') or {}
     point=web.get('point')
     if point:

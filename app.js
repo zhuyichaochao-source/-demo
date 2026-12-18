@@ -44,7 +44,7 @@ if(!sameAtoms){mode=a.filter(p=>p.atom==='CA').length>=4?0:1;tint=''}
 if(!sameAtoms)window.deskActivity?.clear()
 v.removeAllLabels();v.removeAllShapes();initPicking(sameAtoms);window.bioGeometry?.loaded();paint()
 if(!sameAtoms)reset()
-window.bioBlast?.refresh();window.bioDesktop?.loaded();window.analysisDesk?.loaded()
+window.bioBlast?.refresh();window.bioDesktop?.loaded();window.analysisDesk?.loaded();window.bioChimeraX?.loaded()
 $('name').textContent=['Crambin','双链甘氨酸示例'][i]||model.options[i].text
 $('info').innerHTML=['<a href="https://www.rcsb.org/structure/1CRN" target="_blank" rel="noopener">PDB · 1CRN ↗</a>　植物蛋白','合成测试结构 · two_chains.pdb','本地 PDB 文件'][i]||('本地文件 · '+(formats[i]||'pdb').toUpperCase())
 $('count').textContent=new Set(a.map(p=>p.chain)).size+' 条链　'+new Set(a.map(p=>p.chain+':'+p.resi+':'+p.icode)).size+' 个残基　'+a.length+' 个原子'
@@ -152,6 +152,10 @@ async function send(q){
  if(window.bioFlow?.enabled&&window.bioFlow.intercept?.(q))return
  $('completionHint').hidden=true
  const launch=q.replace(/[\s，,。！!]/g,'')
+ if(/^(?:请|帮我|给我|请帮我)?(?:打开|启动|唤起|显示|定位|open)(?:我的|本地|桌面|本机)?(?:ucsf)?chimera-?x(?:桌面|窗口|面板)?$/i.test(launch)){
+   field.value='';msg(q,'me')
+   return window.bioChimeraX.open()
+ }
  if(window.mdStudio?.command(q,launch))return
  const pyOnly=/^(?:请|帮我|给我|请帮我)?(?:只|单独|仅)?(?:打开|启动|唤起)(?:我的|本地|桌面)?pymol(?:桌面|窗口)?(?:(?:不用|不要|不必|别)(?:打开|启动)?vmd)?$/i.test(launch)
  const both=/^(?:请|帮我|请帮我)?(?:同时)?(?:打开|启动)(?:pymol(?:和|与|、|以及|\+)?vmd|vmd(?:和|与|、|以及|\+)?pymol)(?:桌面|窗口)?$/i.test(launch)
@@ -166,7 +170,7 @@ async function send(q){
  if(location.protocol!=='file:'&&/^(?:打开|启动|显示|定位)vmd(?:桌面|窗口)?$/i.test(launch)){
    field.value='';msg(q,'me');return execute('VMD',true)
  }
- if(['打开八软件示例','打开1CRN八软件示例','查看八软件示例'].includes(launch)){
+ if(['打开软件联用示例','查看软件联用示例','打开九软件示例','打开八软件示例','打开1CRN八软件示例','查看八软件示例'].includes(launch)){
    field.value='';return window.sampleDesk.show()
  }
  if(['设置同步','视图同步','设置视图同步'].includes(launch)){
@@ -420,6 +424,7 @@ $('view').addEventListener('mouseleave',()=>{hint.hidden=true})
 
 const spaces={
  PyMOL:['渲染 PNG','PDB · 选择、标注、测距。后台渲染使用整体样式与独立视角。'],
+ ChimeraX:['打开 ChimeraX','PDB 或预览轨迹 · 原生 AI 面板、选区、测距、表面、离屏出图。'],
  VMD:['读取原子数','多帧 PDB 或 DCD / XTC（先载入匹配的 PDB）。轨迹预览最多 120 帧。'],
  'Open Babel':['导出 SDF','PDB / SDF / MOL2 / XYZ · 可预览结构，将当前 PDB 转成 SDF。'],
  GROMACS:['导出 GRO','XVG 曲线 / GRO 坐标 / 多帧 PDB · 将当前 PDB 导出为 GRO。'],
@@ -439,6 +444,7 @@ async function check(){
  $('native').textContent=enabled?'● 本机已接入':'文件视图'
  $('available').textContent=enabled?'可调用本机程序':'本机未检测到引擎'
  if(software.value==='BLAST+')$('available').textContent=(inventory.tools?.BLASTP?'BLASTP 已接入':'未找到 blastp')+(inventory.db?' · pdbaa 已安装':' · pdbaa 未就绪')
+ if(software.value==='ChimeraX')$('available').textContent=inventory.chimeraxDesktop?(inventory.chimeraxMode==='desktop'?'原生窗口与 AI 可用':'离屏渲染可用'):'未检测到 ChimeraX'
  if(software.value==='VMD')$('available').textContent=inventory.vmdDesktop?'桌面可用':'未检测到桌面程序'
  window.bioBlast?.refresh();window.recommendations?.refresh()
 }
@@ -464,6 +470,7 @@ async function execute(n,desktop=false,workflow=false){
    if(workflow)throw Error(notice)
    return msg(notice)
  }
+ if(n==='ChimeraX')return window.bioChimeraX.open(workflow)
  if(desktop&&n==='VMD')return window.analysisDesk.openVMD(workflow)
  workspace(n)
  if(n==='PyMOL'){panel.hidden=true;return render()}

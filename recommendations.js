@@ -19,7 +19,7 @@ window.recommendations=(()=>{
    return {
      surface:'web',workspace:software.value,mode:labels[mode],selected:chosen.size,
      painted:dyes.size,hidden:hiddenAtoms.size,rotating:spin,pdb:!formats[idx]||formats[idx]==='pdb',
-     pymol:!!window.bioDesktop.context(),vmd:vm,frames:count,frame:playing?0:count?frameNo+1:0,playing,
+     pymol:!!window.bioDesktop.context(),vmd:vm,chimerax:!!window.bioChimeraX?.context(),frames:count,frame:playing?0:count?frameNo+1:0,playing,
      curve:!!curve,point:!!curve?.point,mapped:!!curve&&(!count||!!$('rowMatch')?.checked||hasTime),
      attachments:data.length,report:!!window.bioBlast.latest(),recent:[...recent]
    }
@@ -96,6 +96,18 @@ window.recommendations=(()=>{
    if(agent&&attachments.filter(f=>f.backend==='namd').length===1&&attachments.some(f=>f.backend==='namd'&&f.hasTemp))add('temperature','查询最高温度所在步','数据')
    if(s.report)add('reports','查看最近的比对结果','结果')
    if(online&&s.pdb){
+     if(!editing&&inventory.chimeraxDesktop){
+       if(!s.chimerax)add('openCx','打开 ChimeraX','桌面')
+       else{
+         add('showCx','显示 ChimeraX','桌面')
+         if(agent){
+           add('cxScene','查看 ChimeraX 的结构和选区','ChimeraX')
+           if(s.selected)add('cxTransfer','把网页选区发送到 ChimeraX','ChimeraX')
+           add('cxSurface','在 ChimeraX 显示分子表面','ChimeraX')
+           add('cxImage','渲染 ChimeraX 图片','ChimeraX')
+         }
+       }
+     }
      if(s.workspace==='VMD'&&!s.vmd)vmd()
      if(s.workspace==='BLAST+'&&inventory.tools?.BLASTP&&inventory.db&&idx===0)add('blast','用 BLASTP 查找 1CRN A 链的相似序列','比对')
      const native={'Open Babel':'convert','GROMACS':'convert','OpenMM':'topology','NAMD':'readNam','CHARMM':'readCharm'}
@@ -107,8 +119,8 @@ window.recommendations=(()=>{
      render();add('colors','恢复默认配色','染色')
    }
    if(last==='style'||last==='focus')render()
-   if(s.pymol||s.vmd)shared()
-   if(s.pymol||s.vmd)add('syncSettings','设置视图同步','项目')
+   if(s.pymol||s.vmd||s.chimerax)shared()
+   if(s.pymol||s.vmd||s.chimerax)add('syncSettings','设置视图同步','项目')
    scene()
    if(online&&s.pdb){mol();vmd()}
    if(s.mode!=='球棍')view()
@@ -120,7 +132,7 @@ window.recommendations=(()=>{
    render()
    if(online&&inventory.tools?.BLASTP&&inventory.db&&idx===0)add('blast','用 BLASTP 查找 1CRN A 链的相似序列','比对')
    add('reset','重置视角','显示');add('zoom','放大','显示');add('unzoom','缩小','显示')
-   add('examples','打开 1CRN 八软件示例','示例')
+   add('examples','打开软件联用示例','示例')
    shared()
    add('geometryDesk','打开坐标与轨迹','坐标')
    if(agent&&trajectory){

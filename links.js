@@ -6,17 +6,19 @@ window.links=(()=>{
  const reload=performance.getEntriesByType('navigation')[0]?.type==='reload'?history.state?.biodesk:null
  const ticket=/^#join=([a-zA-Z0-9_-]{32})$/.exec(url.hash)?.[1]
  const page=reload?.page||crypto.randomUUID()
- const names={web:'网页',pymol:'PyMOL',vmd:'VMD'}
- const syncBoxes=[$('syncWeb'),$('syncMol'),$('syncVmd')]
+ const cx=window.bioChimeraX
+ const names={web:'网页',pymol:'PyMOL',vmd:'VMD',chimerax:'ChimeraX'}
+ const syncBoxes=[$('syncWeb'),$('syncMol'),$('syncVmd'),$('syncCx')]
  let members=[],version=-1,configuring=false,revision=0
  const participates=name=>members.includes(name)
  const enabled=name=>participates('web')&&participates(name)
- const available=name=>name==='web'||(name==='pymol'?!!mol.context():name==='vmd'&&vmd.hasVMD())
+ const available=name=>name==='web'||(name==='pymol'?!!mol.context():name==='vmd'?vmd.hasVMD():name==='chimerax'&&!!cx?.context())
  const chosenViews=()=>syncBoxes.filter(el=>!el.disabled&&el.checked).map(el=>el.value)
  const same=(a,b)=>a.length===b.length&&a.every(m=>b.includes(m))
  function showSync(){
    $('syncMol').disabled=!mol.context()
    $('syncVmd').disabled=!vmd.hasVMD()
+   $('syncCx').disabled=!cx?.context()
    for(const box of syncBoxes)box.checked=!box.disabled&&members.includes(box.value)
    $('syncState').textContent=members.length?'正在同步　'+members.map(m=>names[m]).join(' ↔ '):'各个视图独立显示。打开或定位窗口不会启动同步。'
    $('syncViews').textContent=members.length?'同步中 · '+members.length+' 窗':'视图同步 · 关'
@@ -26,11 +28,14 @@ window.links=(()=>{
  }
  function syncHint(){
    const selected=chosenViews()
-   const ready=selected.length>=2
+   const needsWeb=selected.includes('chimerax')&&!selected.includes('web')
+   const ready=selected.length>=2&&!needsWeb
    $('applySync').disabled=configuring||!ready||same(members,selected)
    $('applySync').textContent=configuring?'正在设置…':members.length?'应用选择':'开始同步'
    $('stopSync').disabled=configuring||!members.length
-   $('syncHint').textContent=!ready?'请勾选至少两个已打开的视图，再点击开始同步。':
+   $('syncHint').textContent=needsWeb?'ChimeraX 通过网页同步，请同时勾选 BioDesk 网页。':
+     selected.includes('chimerax')&&ready?'以网页为起点。ChimeraX 双向同步选区和轨迹帧，镜头、染色和显示方式各自保留。':
+     !ready?'请勾选至少两个已打开的视图，再点击开始同步。':
      !selected.includes('web')?'网页保持独立。开始时使用 PyMOL 的选区和 VMD 的帧，随后双向同步选区。':
      selected.length===3?'开始时以网页为准。三窗同步选区和轨迹帧，网页与 PyMOL 还同步染色和视角。':
      selected.includes('pymol')?'开始时以网页为准。同步选区、染色、视角和当前帧，VMD 保持独立。':
@@ -40,9 +45,10 @@ window.links=(()=>{
    const connected=group.filter(available)
    const next=connected.length>1?connected:[]
    if(same(members,next))return
-   const wasMol=enabled('pymol'),wasVm=enabled('vmd')
+   const wasMol=enabled('pymol'),wasVm=enabled('vmd'),wasCx=enabled('chimerax')
    members=next;revision++
    showSync()
+   if(wasCx!==enabled('chimerax'))cx?.syncChanged()
    if(wasMol!==enabled('pymol'))mol.syncChanged()
    if(wasVm!==enabled('vmd'))await vmd.syncChanged()
    else vmd.refreshStatus()
@@ -86,27 +92,29 @@ window.links=(()=>{
       demo:window.sampleDesk.active(),...(includeFrames&&idx===frameSlot?{frames}:{})}
  }
  function refresh(){
-   const hasMol=!!mol.context(),hasVm=vmd.hasVMD()
+   const hasMol=!!mol.context(),hasVm=vmd.hasVMD(),hasCx=!!cx?.context()
    const id=projectID.slice(0,6).toUpperCase()
    const name='◆ '+label()+' · '+id
-   const next=name+hasMol+hasVm
+   const next=name+hasMol+hasVm+hasCx
    if(previous===next)return
    window.sampleDesk.refresh()
    previous=next
    // The last desktop may leave before another poll runs. Drop its membership
    // immediately so a subsequently opened window cannot inherit the old opt-in.
    if(members.some(m=>!available(m)))updateMembers(members)
-   const count=1+Number(hasMol)+Number(hasVm)
+   const count=1+Number(hasMol)+Number(hasVm)+Number(hasCx)
    const tint=colors[parseInt(id[0],16)%colors.length]
    mark.style.setProperty('--project',tint)
    $('badgeText').style.setProperty('--project',tint)
    $('badgeText').textContent=mark.textContent=name
-   mark.title='项目窗口 · 已连接 '+count+' / 3 · 点击切换或查看示例'
+   mark.title='项目窗口 · 已连接 '+count+' / 4 · 点击切换或查看示例'
    mark.setAttribute('aria-label','查看关联窗口 '+name)
    document.title='BioDesk · '+name
-   $('linkDetail').textContent=count+' / 3 个窗口已连接'
+   $('linkDetail').textContent=count+' / 4 个窗口已连接'
    $('projectMol').textContent=hasMol?'定位 PyMOL':'打开 PyMOL'
    $('projectVmd').textContent=hasVm?'定位 VMD':'打开 VMD'
+   $('projectCx').textContent=hasCx?'查看 ChimeraX':'打开 ChimeraX'
+   $('projectCx').classList.toggle('connected',hasCx)
    $('projectMol').classList.toggle('connected',hasMol)
    $('projectVmd').classList.toggle('connected',hasVm)
    showSync()
@@ -121,6 +129,7 @@ window.links=(()=>{
    if(state.vmd&&!vmd.hasVMD())await vmd.join(state.vmd)
    if(group!==projectID)return
    if(state.pymol&&!mol.context())await mol.join(state.pymol)
+   if(group===projectID&&state.chimerax&&cx&&!cx.context())await cx.join(state.chimerax)
    if(group===projectID)refresh()
  }
  function focusPage(seq){
@@ -134,20 +143,22 @@ window.links=(()=>{
    if(!document.hidden&&document.hasFocus())ack=seq
  }
  async function poll(){
-   if(resuming||requesting||!mol.context()&&!vmd.hasVMD())return
+   if(resuming||requesting||!mol.context()&&!vmd.hasVMD()&&!cx?.context())return
    const project=projectID
    requesting=true
    try{
      const state=await postLink({op:'poll',frame:frameNo+1,selected:selected(),ack,operations:window.deskActivity?.relay()})
      if(project!==projectID)return
      if(state.moved){
-       mol.detach(false);vmd.disconnect(false)
+       mol.detach(false);vmd.disconnect(false);cx?.detach(false)
        projectID=crypto.randomUUID();changed();refresh()
        return msg('桌面连接已移交给新标签页。此页面保留独立副本。')
      }
      if(state.error)return
      if(state.lookup){
-       const ids=window.deskActivity?.requestedSerials(state.lookup)||[]
+       const ids=state.lookup.kind==='cx_selection'
+         ?(window.bioGeometry?.dirty?[]:selected())
+         :(window.deskActivity?.requestedSerials(state.lookup)||[])
        await postLink({op:'atoms',request:state.lookup.request,ids})
        if(project!==projectID)return
      }
@@ -213,6 +224,7 @@ window.links=(()=>{
  $('closeConnections').onclick=()=>dialog.close()
  $('projectMol').onclick=()=>{dialog.close();$('linkMol').click()}
  $('projectVmd').onclick=()=>{dialog.close();$('linkVmd').click()}
+ $('projectCx').onclick=()=>{dialog.close();$('linkCx').click()}
  $('showSample').onclick=()=>{dialog.close();window.sampleDesk.show()}
  if(location.protocol!=='file:'){
    setInterval(poll,500)
