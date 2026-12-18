@@ -54,6 +54,15 @@ def assert_render(p):
            "&&$('cxImage').complete&&$('cxImage').naturalWidth>0",140)
     assert p.js("[$('cxImage').naturalWidth,$('cxImage').naturalHeight]")==[960,720]
     assert p.js("$('cxDownload').href.startsWith('data:image/png;base64,')")
+    # A stale near/far plane can yield a valid PNG with only the background.
+    assert p.js("""(()=>{
+        const canvas=document.createElement('canvas')
+        canvas.width=96;canvas.height=72
+        const ctx=canvas.getContext('2d')
+        ctx.drawImage($('cxImage'),0,0,96,72)
+        const rgba=ctx.getImageData(0,0,96,72).data
+        return rgba.some((value,i)=>Math.abs(value-rgba[i%4])>20)
+    })()"""), 'ChimeraX returned a blank snapshot'
 
 
 def submit(p,text):

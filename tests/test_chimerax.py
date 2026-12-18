@@ -11,6 +11,7 @@ import uuid
 
 import chimerax_agent as agent
 import chimerax_bridge as cx
+import chimerax_session as native
 import shared_project
 import workbench
 import workflow
@@ -22,6 +23,23 @@ SUMMARY = dict(atoms=12,residues=3,chains=2,total=1,frame=1,style='球棍',selec
 
 
 class SceneTest(unittest.TestCase):
+    def test_focus_fits_both_desktop_and_snapshot(self):
+        scene = native.Scene.__new__(native.Scene)
+        scene.cmd = Mock()
+        scene.session = Mock()
+        view = scene.session.main_view
+        selected = Mock()
+        for size in [(520, 920), (960, 720), (1600, 900)]:
+            with self.subTest(size=size):
+                view.window_size = size
+                view.camera.view_all.reset_mock()
+                scene.fit('(#1 & sel)', selected)
+                if size == (520, 920):
+                    view.camera.view_all.assert_called_once_with(
+                        selected.scene_bounds, window_size=(960, 720), pad=0.18)
+                else:
+                    view.camera.view_all.assert_not_called()
+
     def test_pdb_and_frames(self):
         text,ids,n = cx.scene('REMARK do not use this\n'+SAMPLE)
         self.assertNotIn('REMARK',text)

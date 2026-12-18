@@ -14,6 +14,7 @@ import traceback
 PALETTE = dict(zip('蓝紫绿粉红黄橙青白',
                    ('#529bff', '#ae86ff', '#49c697', '#ff8fc6', '#ed5054',
                     '#ffd454', '#ff9745', '#36ced2', '#ffffff')))
+SNAPSHOT_SIZE = (960, 720)
 
 
 class Scene:
@@ -44,12 +45,18 @@ class Scene:
         m.active_coordset_id = self.frames[request['patch']['frame']-1]
         protein = sum(m.atoms.names == 'CA') >= 4 and any(r.polymer_type for r in m.residues)
         self.set_style('丝带' if protein else '球棍')
-        self.fit(m.atomspec)
+        self.fit(m.atomspec, m.atoms)
 
-    def fit(self, target):
-        # Leave room for atom radii and surfaces when rendering at a different aspect ratio.
-        self.cmd('view ' + target)
-        self.cmd('zoom 0.82')
+    def fit(self, target, atoms):
+        # ChimeraX fixes horizontal field of view. A narrow desktop shows more
+        # vertically than the PNG. Let clip planes follow the final camera.
+        pad = 0.18
+        self.cmd(f'view {target} clip false pad {pad}')
+        view = self.session.main_view
+        w, h = view.window_size
+        width, height = SNAPSHOT_SIZE
+        if w * height < width * h:
+            view.camera.view_all(atoms.scene_bounds, window_size=SNAPSHOT_SIZE, pad=pad)
 
     def set_style(self, style):
         target = self.model.atomspec
@@ -91,12 +98,13 @@ class Scene:
             self.set_style(patch['style'])
         if 'focus' in patch or 'color' in patch:
             target = m.atomspec
-            if patch.get('focus', patch.get('scope')) == 'selected':
+            selected = patch.get('focus', patch.get('scope')) == 'selected'
+            if selected:
                 if not atoms.selecteds.any():
                     raise ValueError('ChimeraX 当前没有选中原子。请先选择，或发送网页选区。')
                 target = '(' + target + ' & sel)'
             if 'focus' in patch:
-                self.fit(target)
+                self.fit(target, atoms[atoms.selecteds] if selected else atoms)
             else:
                 self.cmd('color ' + target + ' ' + PALETTE[patch['color']])
         if patch.get('distance') or 'pair' in patch:
@@ -110,7 +118,8 @@ class Scene:
         if patch.get('image'):
             path = self.root/'snapshot.png'
             path.unlink(missing_ok=True)
-            self.cmd('save ' + self.quote(str(path)) + ' width 960 height 720 supersample 2')
+            width, height = SNAPSHOT_SIZE
+            self.cmd(f'save {self.quote(str(path))} width {width} height {height} supersample 2')
         return answer
 
     def state(self):
