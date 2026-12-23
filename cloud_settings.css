@@ -1,0 +1,58 @@
+#providerRow{gap:8px;flex-wrap:wrap}
+#providerRow #cloudOpen{display:inline-flex;gap:5px;align-items:center;color:#c9baff;padding:9px 10px;white-space:nowrap}
+#providerRow select{min-width:0}
+#cloudPanel{width:min(538px,calc(100vw - 28px));max-width:none;max-height:calc(100dvh - 30px);margin:auto;padding:0;overflow:auto;color:#eef0fa;background:#191c29;border:1px solid #464b61;border-radius:18px;box-shadow:0 20px 80px #0009;font-size:14px;line-height:1.55;color-scheme:dark}
+#cloudPanel::backdrop{background:#030512ab;backdrop-filter:blur(4px)}
+#cloudPanel p,#cloudPanel h2{margin:0}
+#cloudPanel .cloudTop,#cloudPanel .cloudActions,#cloudPanel .cloudProbe,#cloudPanel .cloudInput,#cloudPanel .cloudModelLabel{display:flex;align-items:center;gap:10px}
+#cloudPanel .cloudTop{justify-content:space-between;border-bottom:1px solid #ffffff15;padding:20px 24px 17px}
+#cloudTitle{font-size:20px;font-weight:640;letter-spacing:.1px}
+#cloudPanel #cloudHelp{margin-top:2px;color:#a7acc2;font-size:13px}
+#cloudPanel button{color:#dedff2;border-radius:9px;font-size:13px;padding:9px 14px;min-height:36px;line-height:1.4;white-space:nowrap}
+#cloudPanel button:focus-visible,#cloudOpen:focus-visible{outline:2px solid #beb2ff;outline-offset:2px}
+#cloudPanel button:hover:enabled{background:#ffffff15}
+#cloudPanel #cloudClose{font-size:22px;padding:0;width:34px;min-height:34px;color:#bfc2d6;flex:none}
+#cloudFields{padding:18px 24px}
+#cloudFields label{font-size:14px;font-weight:550;display:block;color:#eef0fa;margin:0 0 7px}
+#cloudFields label[for=cloudKey]{margin-top:16px}
+#cloudPanel label span,#cloudPanel #cloudCount{margin-left:5px;font-size:12px;font-weight:400;color:#abadc1}
+#cloudPanel #cloudKeyState{color:#8adfc6}
+#cloudFields input{min-width:0;width:100%;border:1px solid #45495e;background:#10131e;font:inherit;font-size:14px;color:#f3f4fe;outline:none;padding:10px 12px;border-radius:9px;line-height:21px;box-shadow:none;text-overflow:ellipsis}
+#cloudFields input::placeholder{color:#888ea8;opacity:1}
+#cloudFields .cloudInput{border-radius:9px;border:1px solid #45495e;background:#10131e;padding-right:5px;gap:0}
+#cloudFields .cloudInput input{flex:1;border:0;background:transparent}
+#cloudFields #cloudBase:focus,#cloudFields .cloudInput:focus-within{border-color:#a696f8;box-shadow:0 0 0 3px #9786ed21}
+#cloudFields small{display:block;font-size:12px;color:#abb0c8;line-height:1.5;margin-top:5px}
+#cloudFields #cloudReveal,#cloudFields #cloudExpand{min-height:30px;padding:5px 10px;color:#c7baff}
+#cloudFields #cloudExpand{display:grid;place-items:center}
+#cloudFields .cloudProbe{margin:14px 0 18px;gap:14px}
+#cloudFields #cloudTest{border:1px solid #766ab8;background:#353050;color:#dfd8ff;flex:none}
+#cloudFields #cloudTest:hover:enabled{background:#483e74}
+#cloudFeedback{font-size:12px;line-height:1.6;color:#b3b8d1;overflow-wrap:anywhere}
+#cloudFeedback[data-kind=ok]{color:#87e1cc}
+#cloudFeedback[data-kind=error]{color:#ffafaf}
+#cloudPanel .cloudModelLabel{justify-content:space-between;margin-bottom:7px}
+#cloudPanel .cloudModelLabel label{margin:0}
+#cloudPanel .cloudModelLabel span{color:#aca6d4}
+#cloudOptions{margin-top:5px;border:1px solid #494e69;background:#11141f;max-height:min(188px,27vh);overflow:auto;overscroll-behavior:contain;border-radius:9px;padding:5px;scrollbar-color:#565a77 transparent}
+#cloudOptions[hidden],#cloudClear[hidden]{display:none}
+#cloudOptions [role=option],#cloudOptions .cloudEmpty{border-radius:6px;padding:8px 10px;line-height:20px;font-size:13px;color:#d8daec;overflow-wrap:anywhere}
+#cloudOptions [role=option]{cursor:pointer}
+#cloudOptions [aria-selected=true]{background:#3a335b;color:#f3eeff}
+#cloudOptions [role=option]:hover{color:white;background:#474264}
+#cloudOptions .cloudEmpty{color:#adb0ca}
+#cloudPanel #cloudPrivacy{font-size:12px;color:#adb3cc;margin:16px 0 0;line-height:1.65}
+#cloudPanel .cloudActions{border-top:1px solid #ffffff15;justify-content:flex-end;padding:14px 24px 17px;flex-wrap:wrap}
+#cloudPanel #cloudClear{color:#ffb3b3;margin-right:auto;padding-inline:6px}
+#cloudPanel #cloudSave{background:#b2a3fd;color:#18142a;font-weight:600}
+#cloudPanel #cloudSave:hover:enabled{background:#c6baff}
+@media(max-width:520px){
+ #cloudFields{padding:14px 16px}
+ #cloudPanel .cloudTop,#cloudPanel .cloudActions{padding:12px 16px;gap:5px}
+ #cloudPanel .cloudProbe{flex-wrap:wrap;gap:6px}
+ #cloudPanel button{padding-inline:10px}
+ #cloudPanel .cloudActions{flex-wrap:wrap}
+ #cloudPanel #cloudClear{font-size:12px}
+ #providerRow{column-gap:6px}
+ #providerRow #cloudOpen{padding:7px 6px;font-size:12px}
+}

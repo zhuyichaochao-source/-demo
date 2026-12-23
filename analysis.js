@@ -401,5 +401,13 @@ window.analysisDesk=(()=>{
  const context=()=>({vmd_frame:synced()?link.frame:null,vmd_playing:synced()&&link.playing||false,
    curve:curveData?{file:curveData.name,metric:curveData.pick.selectedOptions[0].text,axis:curveData.axis,point:cursor}:null})
  return {tracked,begin,compare,hasVMD,synced,syncChanged,refreshStatus:vmdButtons,openVMD,join,disconnect,control,seek,jump,playing,toggle,curve,point,peak,
+   sharedTasks:()=>jobs.filter(j=>j.done).map(({title,log,elapsed,failed,cancelled})=>({title,log,elapsed,failed,cancelled})),
+   resumeTasks:rows=>{
+     const pending=jobs.filter(j=>!j.done)
+     const complete=rows.slice(0,30).map(j=>jobs.find(old=>old.done&&old.title===j.title&&old.log[0]===j.log[0])||
+       {title:j.title,log:j.log.slice(0,64),elapsed:j.elapsed,failed:j.failed,cancelled:j.cancelled,done:true,
+        show:()=>inspect(j.log.join('\n'))})
+     jobs.splice(0,jobs.length,...pending,...complete);renderJobs()
+   },
    clearPoint,clearCurve,markFrame,loaded,mapping,demo,context}
 })()

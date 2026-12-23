@@ -1,0 +1,21 @@
+#!/bin/sh
+set -eu
+umask 077
+base="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
+runtime="$base/CX-runtime"
+lib="$runtime/usr/lib/x86_64-linux-gnu"
+unset PYTHONPATH PYTHONHOME QT_PLUGIN_PATH QT_QPA_PLATFORM_PLUGIN_PATH
+export LD_LIBRARY_PATH="$lib:$runtime/lib/x86_64-linux-gnu:$lib/pulseaudio"
+export XDG_DATA_DIRS="$runtime/usr/share:/usr/local/share:/usr/share"
+export OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1 LP_NUM_THREADS=3
+export PYTHONDONTWRITEBYTECODE=1
+if [ -f "$base/fonts.conf" ]; then export FONTCONFIG_FILE="$base/fonts.conf"; fi
+case " $* " in
+    *" --offscreen "*)
+        export LIBGL_DRIVERS_PATH="$lib/dri"
+        export __EGL_VENDOR_LIBRARY_FILENAMES="$runtime/usr/share/glvnd/egl_vendor.d/50_mesa.json"
+        export LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless
+        unset DISPLAY WAYLAND_DISPLAY
+        ;;
+esac
+exec "$base/ChimeraX/usr/lib/ucsf-chimerax/bin/ChimeraX" "$@"

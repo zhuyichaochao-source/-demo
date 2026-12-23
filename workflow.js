@@ -504,6 +504,23 @@ window.bioFlow = (() => {
     geometrySeries:args=>window.bioGeometry.perform(files,'vmd',{tool:'trajectory_stats',args}),
     get busy(){return busy},syncSession:journal.sync,intercept:q=>busy||journal.intercept(q),hasHistory:journal.hasHistory,filenames:()=>[...files.keys()],latestSummary,
     attachments:()=>[...files.values()].map(({kind,backend,header})=>({kind,backend,hasTemp:header?.includes('TEMP')})),get enabled(){return enabled},send:(q,recipe=false,demo=false)=>{if(!busy&&(recipe||!journal.intercept(q)))return start(q,recipe,demo)},include,examples}
+  api.sharedFiles=()=>({activeFile,items:Array.from(files.values(),f=>[f.name,f.txt,f.backend])})
+  api.fileStamp=()=>fileRevision
+  api.resumeFiles=state=>{
+    const quick=!enabled
+    if(quick)switchMode(true)
+    try{
+      for(const name of files.keys())window.geometryUI?.removed(name)
+      files.clear();activeFile=null;fileRevision++
+      for(const [name,txt,backend] of state.items.slice(0,8)){
+        if(typeof txt==='string')include(name,txt,backend==='blast'?'BLAST+':undefined)
+      }
+      if(files.has(state.activeFile))activeFile=state.activeFile
+      chips();window.geometryUI?.choices()
+    }finally{if(quick)switchMode(false)}
+  }
+  api.turns=()=>{journal.sync();return journal.archive()}
+  api.resumeTurns=journal.resume
   window.bioFlow=api
   switchMode(!fileMode)
   return api

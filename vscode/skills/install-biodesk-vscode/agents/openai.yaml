@@ -1,0 +1,4 @@
+interface:
+  display_name: "安装 BioDesk 插件"
+  short_description: "从本地 VSIX 安装并验证 BioDesk 的 VS Code 分子工作台"
+  default_prompt: "请用 $install-biodesk-vscode 安装随包的 BioDesk 插件，核对版本并检查 Python 后端。"

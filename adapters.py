@@ -12,6 +12,8 @@ names=['PyMOL','VMD','Open Babel','GROMACS','OpenMM','NAMD','CHARMM','BLAST+']
 actions=['打开'+n for n in names]+['调用'+n for n in names]+['打开VMD桌面','播放轨迹','暂停轨迹','下一帧','上一帧','显示曲线','隐藏曲线','查看数据库','聚焦选区','隐藏选区','显示全部','清除选择','选区球棍','选区着色']
 def binaries():
     search=os.pathsep.join([str(work/'bio/bin'),str(work/'charmm-install/bin'),str(work/'namd'),str(work/'gmx/bin'),str(work/'blast/bin'),str(work/'ncbi-blast-2.17.0+/bin'),'/opt/homebrew/bin','/usr/local/bin',os.getenv('PATH','')])
+    if os.environ.get('BIODESK_SUITE_ROOT'):
+        search=os.environ.get('PATH','')+os.pathsep+search
     def find(n):
         if os.name=='nt':
             for folder in search.split(os.pathsep):
@@ -81,7 +83,23 @@ def invoke(d):
             return {'frames':json.loads(Path(folder,'frames.json').read_text())}
         if n=='BLAST+':
             if not db.with_suffix('.pin').exists():return {'error':'未找到 pdbaa 数据库。'}
-            out=run([exe,'-db',str(db),'-info']).split('Volumes:')[0].replace(str(db),'pdbaa')
+            # BLAST parses spaces in database arguments as a list of databases.
+            try:
+                info=subprocess.run([exe,'-db',db.name,'-info'],cwd=db.parent,stdin=subprocess.DEVNULL,
+                                    text=True,capture_output=True,timeout=100,check=True,errors='replace')
+            except (OSError,subprocess.SubprocessError):
+                # The upstream .pjs is a metadata receipt only. Never present it
+                # as a successful read by the engine or as a search result.
+                try:
+                    meta=json.loads(db.with_suffix('.pjs').read_bytes())
+                    if meta['dbname']!=db.name: raise ValueError()
+                    text=(f"{meta['description']} · {int(meta['number-of-sequences']):,} 条记录 · "
+                          f"更新时间 {meta['last-updated'][:10]}。仅显示随库元数据，blastdbcmd 读取失败，"
+                          "请检查本机 BLAST+ 环境。")
+                    return {'text':text,'source':'pjs','warning':'blastdbcmd 读取失败'}
+                except (ValueError,KeyError,TypeError,OSError):
+                    return {'error':'本机 blastdbcmd 无法读取数据库，也未找到匹配的元数据。'}
+            out=info.stdout.split('Volumes:')[0].replace(str(db),'pdbaa')
         elif n=='Open Babel':
             out=run([exe,'-ipdb','input.pdb','-osdf'])
             if '$$$$' not in out:raise ValueError()

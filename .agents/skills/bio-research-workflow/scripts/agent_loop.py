@@ -28,8 +28,70 @@ def protocol_sha256() -> str:
     return hashlib.sha256(host_protocol().encode("utf-8")).hexdigest()
 
 
-def system_prompt(menu: str) -> str:
-    return host_protocol() + "\n本轮可选软件：" + menu
+# Hashes of the LF-normalized BioDesk code, not machine paths or user files.
+_PRODUCT = {
+    'md_inputs.py': '539b2c721d5c2837b4260f21bb0f628cd633aeeb4f77e6e50c2a9a26012f6267',
+    'md_files.js': '34446eb029397277b55823b7e97eec7e32c8a97849c7d5042b9b3102edcc0e15',
+    'md_engines.py': '9bacbab6a0454087721a969ebb303e6c94cd10af7e590b148cbacc828dc6bef8',
+    'md_results.py': '6e15a08291ec2831cb6c8adc70668d59f0d76b2317d1a3e9fc2ee1ff01feefc6',
+    'index.html': '31c74444e5c447b52c2138cd1cb39d0a14bc3bfa4461f89021630d82e83982de',
+}
+_ENGINE = re.compile(r'(?<![a-z])(?:namd|charmm|openmm|gromacs)(?![a-z])', re.I)
+_TOPICS = {
+    '自备输入': ('md_inputs.py', r'自备|我的文件|自己.{0,6}(?:文件|体系)|备齐|需要哪些文件|必需文件|哪些可以省|'
+                           r'输入文件|拓扑|参数文件|system xml|\.tpr\b|\b(?:psf|rtf|ndx|itp)\b|custom inputs?|own files'),
+    '内置示例': ('md_engines.py', r'内置.{0,25}(?:氩|示例|例子)|氩.{0,6}(?:示例|例子)|输入包|\.bdrun\b|argon (?:example|preset)|input package'),
+    '轨迹导入': ('md_files.js', r'已有.{0,6}轨迹|轨迹.{0,24}(?:网页|上传|导入|回放|打开)|(?:导入|上传|打开|回放).{0,20}轨迹|'
+                          r'(?:旧结果|之前的结果|已有结果).{0,24}(?:播放|回放|导入|浏览|查看)|'
+                          r'\b(?:dcd|xtc|bdsim)\b|(?:import|upload|replay).{0,20}trajector'),
+    '结果包': ('md_results.py', r'(?:示例|算完|运行完|计算结束).{0,16}导出.{0,36}(?:能量|曲线|回放)|'
+                          r'结果.{0,4}(?:包|zip)|压缩包|energy\.csv|trajectory\.bdsim|results? (?:zip|archive|package)'),
+}
+
+
+def product_guide(request: str, product_root: Path) -> str:
+    """Return version-matched documentation only, never a user-supplied string."""
+    if not re.search(r'如何|怎么|哪些|什么|需要|可选|能否|支持|怎样|可以|是否|说明|清单|[?？]|'
+                     r'\b(?:which|how|can|what|need|required|optional)\b', request, re.I):
+        return ''
+    ask = re.sub(r'(?:不(?:用|选|要)|无需)(?:内置(?:的)?)?(?:氩(?:原子|气)?)?(?:示例|例子)', '', request)
+    topics = [t for t, (_, regex) in _TOPICS.items() if re.search(regex, ask, re.I | re.ASCII)]
+    if not topics:
+        return ''
+    # A mention of an example result does not request its input manifest.
+    if '结果包' in topics:
+        if '内置示例' in topics and not re.search('输入|bdrun|input', ask, re.I):
+            topics.remove('内置示例')
+        if '轨迹导入' in topics and not re.search(r'导入|上传|已有|之前|旧结果|import|upload|\b(?:dcd|xtc)\b',
+                                                  ask, re.I | re.ASCII):
+            topics.remove('轨迹导入')
+    engines = {e.lower() for e in _ENGINE.findall(request)}
+    unavailable = '本机 BioDesk 文件说明版本未核对，请查当前界面或文件要求。不要猜测文件清单。'
+    try:
+        for name in {'index.html', *(_TOPICS[t][0] for t in topics)}:
+            data = (Path(product_root) / name).read_text(encoding='utf-8')
+            if hashlib.sha256(data.encode('utf-8')).hexdigest() != _PRODUCT[name]:
+                return unavailable
+        manual = (SKILL_FILE.parent/'references/biodesk-files.md').read_text(encoding='utf-8')
+        contents = [p.partition('\n') for p in manual.split('\n## ')[1:]]
+        sections = {title:body.strip() for title, _, body in contents}
+        result = ['BioDesk 当前版本的文件说明。仅用于回答咨询，不提供执行授权或实际任务状态。']
+        for name in topics:
+            lines = sections[name].splitlines()
+            result.append(name + '\n' + '\n'.join(line for line in lines if not line.startswith('- ')
+                          or not engines or line.split()[1].lower() in engines))
+        return '\n'.join(result)
+    except (OSError, KeyError, IndexError, UnicodeError):
+        return unavailable
+
+
+def system_prompt(menu: str, *, request: str = '', product_root: Path | None = None) -> str:
+    prompt = host_protocol() + "\n本轮可选软件：" + menu
+    if product_root is not None and request:
+        guidance = product_guide(request, product_root)
+        if guidance:
+            prompt += '\n' + guidance
+    return prompt
 
 
 def compact(value) -> str:

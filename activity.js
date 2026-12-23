@@ -190,7 +190,22 @@ window.deskActivity=(()=>{
     clear();show(true)
   }
   update()
-  return {add,atom,color,resolve,clear,sync,show,mainFrame,desktopMol,desktopVmd,asAgent,archive,relay,requestedSerials,player,replay,
+  function resume(records){
+    clear()
+    if(!enabled)return
+    for(const {item,target,time} of records.slice(-max)){
+      if(!Number.isSafeInteger(item.id)||!Object.hasOwn(actions,item.action))continue
+      if(target&&!target.every(i=>Number.isSafeInteger(i)&&i>=0&&i<atoms.length))continue
+      entries.push({item,target:target?Uint32Array.from(target):undefined,time})
+      number=Math.max(number,item.id)
+    }
+    update()
+  }
+  function share(){
+    sync()
+    return entries.map(({item,target,time})=>({item,target:target&&Array.from(target),time}))
+  }
+  return {add,atom,color,resolve,clear,sync,show,mainFrame,desktopMol,desktopVmd,asAgent,archive,relay,requestedSerials,player,replay,share,resume,
     epoch:()=>{sync();return epoch},
     localStyle:(ids,style)=>atom('style',ids,{style,detail:styles[style]}),
     stamp:()=>{sync();return [epoch,entries.at(-1)?.item.id,player()?.frame]},

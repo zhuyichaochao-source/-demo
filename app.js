@@ -115,9 +115,11 @@ $('save').onclick=()=>{
  }catch{fail()}
 }
 const provider=$('provider')
+let nextCloudCatalog=null
 if(location.protocol==='file:'){provider.value='rules';provider.disabled=true;$('ray').disabled=true}
 provider.onchange=()=>{
- const loaded=configureModels()
+ const loaded=configureModels(provider.value==='cloud'?nextCloudCatalog:null)
+ nextCloudCatalog=null
  const p=provider.value
  $('engine').textContent=p==='rules'?'规则':''
  $('local').hidden=p!=='local'
@@ -805,7 +807,16 @@ window.bioSelection=(()=>{
    else showAtoms(changed)
    return ok({...result,changed:changed.length},(hiding?'已隐藏':'已取消隐藏')+' '+changed.length+' 个原子。')
  }
- return {track,reset,ids,context,perform,namePick,renderRows,nextName}
+ function restore(s, valid){
+   named.clear()
+   for(const [name, group] of s.named.slice(0,16)){
+     const ids=group.filter(valid)
+     if(ids.length && /^[\p{L}\p{N}_-]{1,32}$/u.test(name))named.set(name,ids)
+   }
+   current=[...chosen];previous=s.previous.filter(valid);revision++
+ }
+ return {track,reset,ids,context,perform,namePick,renderRows,nextName,
+   saveView:()=>({named:[...named],previous}),restore}
 })()
 $('undoColor').onclick=undoDye
 $('dropColor').onclick=()=>dye(chosen.size?[...chosen]:[...dyes.keys()],null)
@@ -829,26 +840,37 @@ function remember(){
  window.recommendations?.changedModel()
 }
 list.onchange=remember;modelInput.onchange=remember
+function useCloudModel(id,ids){
+ save('cloud',ids.includes(id)?id:':manual')
+ save('cloud.id',id)
+ nextCloudCatalog={models:ids,preferred:id}
+ provider.value='cloud'
+ provider.dispatchEvent(new Event('change',{bubbles:true}))
+ statusText.textContent='已启用 · '+id
+}
 function astra(ids){
  const candidates=ids.filter(id=>/^gpt-(astra-\d+(\.\d+)*|\d+(\.\d+)*-astra)$/i.test(id))
  const version=id=>id.match(/\d+(?:\.\d+)*/)[0]
  return candidates.sort((a,b)=>version(b).localeCompare(version(a),'en',{numeric:true})||Number(b==='gpt-astra-6.3')-Number(a==='gpt-astra-6.3'))[0]||''
 }
-async function configureModels(){
+async function configureModels(preset){
  const token=++generation
  save('provider',provider.value)
  $('models').hidden=provider.value==='rules'
  if($('models').hidden){window.recommendations?.changedModel();return}
- const key=slot(),prior=saved(key)
+ const key=slot()
  modelInput.value=saved(key+'.id')
  modelInput.hidden=true;autoID=''
  list.replaceChildren(new Option('获取模型中…',''));list.disabled=true
  statusText.textContent='正在读取接口列表…'
  window.recommendations?.changedModel()
- let data={}
- try{data=await (await post('models',{provider:provider.value,port:$('port').value})).json()}catch{data.error='接口未连接，可手动输入 ID'}
+ let data=preset
+ if(!data){
+   try{data=await (await post('models',{provider:provider.value,port:$('port').value})).json()}catch{data={error:'接口未连接，可手动输入 ID'}}
+ }
  if(token!==generation)return
- const ids=(data.models||[]).filter(x=>!/(?:image|embedding|audio|whisper|tts|moderation|rerank|dall-e|video)/i.test(x)).sort((a,b)=>b.localeCompare(a,'en',{numeric:true}))
+ const prior=preset?.preferred || saved(key) || data.preferred || ''
+ const ids=(data.models||[]).filter(x=>provider.value==='cloud'||!/(?:image|embedding|audio|whisper|tts|moderation|rerank|dall-e|video)/i.test(x)).sort((a,b)=>b.localeCompare(a,'en',{numeric:true}))
  autoID=provider.value==='cloud'?astra(ids):''
  list.replaceChildren()
  if(autoID)list.add(new Option('自动 · '+autoID,':auto'))
@@ -856,12 +878,12 @@ async function configureModels(){
  list.add(new Option('手动输入模型 ID',':manual'))
  if(prior&&[...list.options].some(o=>o.value===prior))list.value=prior
  else if(prior&&prior!==':auto'){list.value=':manual';modelInput.value=prior}
- else if(!autoID&&provider.value==='cloud')list.value=':manual'
+ else if(!autoID&&provider.value==='cloud'&&ids.length)list.value=ids.find(x=>!/(?:image|embedding|audio|whisper|tts|moderation|rerank|dall-e|video)/i.test(x))||':manual'
  list.disabled=false;modelInput.hidden=list.value!==':manual'
  statusText.textContent=data.error||(!modelInput.hidden?'手动指定模型 · 不自动切换':list.value===':auto'?'自动选择 Astra 最高版本 · '+ids.length+' 个候选':ids.length+' 个候选 · 手动选择优先')
  window.recommendations?.changedModel()
 }
-$('sync').onclick=configureModels
+$('sync').onclick=()=>configureModels()
 $('port').onchange=()=>{save('port',$('port').value);configureModels()}
 $('port').value=saved('port')||'11434'
 if(!provider.disabled&&!saved('provider'))provider.value='rules'

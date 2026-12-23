@@ -1,6 +1,8 @@
 #!/bin/zsh
 cd "${0:A:h}" || exit 1
-ports=(18762 18763)
+# The default launcher always requests a private project handoff from desk_hub.
+# Retain the older isolated server mode only for an explicitly selected port.
+ports=()
 if [[ -n "$BIODESK_PORT" ]]; then ports=("$BIODESK_PORT"); fi
 for port in "${ports[@]}"; do
   [[ "$port" == <1-65535> ]] || exit 1

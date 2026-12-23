@@ -1,0 +1,161 @@
+{
+  "name": "biodesk",
+  "displayName": "BioDesk · 分子工作台",
+  "description": "在 VS Code 中打开 BioDesk，查看三维结构、管理选区、使用科研 Agent，并联动本机或远程主机上的科学软件。",
+  "version": "1.1.2",
+  "publisher": "biodesk-local",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "main": "./src/extension.js",
+  "categories": [
+    "Visualization",
+    "Other"
+  ],
+  "extensionKind": [
+    "workspace"
+  ],
+  "icon": "media/icon.png",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "BioDesk 使用 Python 启动工作台服务并可调用本机软件。"
+    },
+    "virtualWorkspaces": {
+      "supported": false
+    }
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "biodesk.open",
+        "title": "打开工作台",
+        "category": "BioDesk",
+        "icon": "$(beaker)"
+      },
+      {
+        "command": "biodesk.openBrowser",
+        "title": "在浏览器中打开同一项目",
+        "category": "BioDesk",
+        "icon": "$(globe)"
+      },
+      {
+        "command": "biodesk.openFile",
+        "title": "用 BioDesk 打开文件",
+        "category": "BioDesk",
+        "icon": "$(folder-opened)"
+      },
+      {
+        "command": "biodesk.attach",
+        "title": "添加研究数据",
+        "category": "BioDesk",
+        "icon": "$(add)"
+      },
+      {
+        "command": "biodesk.software",
+        "title": "软件中心",
+        "category": "BioDesk",
+        "icon": "$(extensions)"
+      },
+      {
+        "command": "biodesk.simulation",
+        "title": "模拟与回放",
+        "category": "BioDesk",
+        "icon": "$(play-circle)"
+      },
+      {
+        "command": "biodesk.geometry",
+        "title": "坐标与轨迹",
+        "category": "BioDesk",
+        "icon": "$(graph-line)"
+      },
+      {
+        "command": "biodesk.syncViews",
+        "title": "视图同步",
+        "category": "BioDesk",
+        "icon": "$(sync)"
+      },
+      {
+        "command": "biodesk.examples",
+        "title": "示例中心",
+        "category": "BioDesk",
+        "icon": "$(book)"
+      },
+      {
+        "command": "biodesk.commands",
+        "title": "指令示例",
+        "category": "BioDesk",
+        "icon": "$(list-selection)"
+      },
+      {
+        "command": "biodesk.history",
+        "title": "工作历史",
+        "category": "BioDesk",
+        "icon": "$(history)"
+      },
+      {
+        "command": "biodesk.tasks",
+        "title": "任务与结果",
+        "category": "BioDesk",
+        "icon": "$(checklist)"
+      },
+      {
+        "command": "biodesk.exportPng",
+        "title": "导出 PNG",
+        "category": "BioDesk",
+        "icon": "$(save)"
+      },
+      {
+        "command": "biodesk.diagnostics",
+        "title": "检查运行环境",
+        "category": "BioDesk",
+        "icon": "$(pulse)"
+      }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "biodesk",
+          "title": "BioDesk",
+          "icon": "media/biodesk.svg"
+        }
+      ]
+    },
+    "views": {
+      "biodesk": [
+        {
+          "id": "biodesk.actions",
+          "name": "分子工作台",
+          "icon": "media/biodesk.svg"
+        }
+      ]
+    },
+    "menus": {
+      "explorer/context": [
+        {
+          "command": "biodesk.openFile",
+          "when": "!explorerResourceIsFolder && resourceExtname =~ /^(?:\\.pdb|\\.ent|\\.xyz|\\.sdf|\\.mol2|\\.gro|\\.dcd|\\.xtc|\\.bdsim|\\.bdrun|\\.log|\\.xvg|\\.csv|\\.tsv|\\.m8|\\.crd|\\.xml|\\.txt|\\.out|\\.tpr|\\.namd|\\.inp|\\.conf|\\.psf|\\.prm|\\.par|\\.rtf|\\.mdp|\\.top|\\.itp|\\.ndx|\\.json|\\.zip)$/i",
+          "group": "navigation@8"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "biodesk.open",
+          "when": "view == biodesk.actions",
+          "group": "navigation"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "BioDesk",
+      "properties": {
+        "biodesk.pythonPath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Python 3.10+ 解释器的绝对路径。留空时自动检测。Remote-SSH 使用远端解释器。"
+        }
+      }
+    }
+  }
+}

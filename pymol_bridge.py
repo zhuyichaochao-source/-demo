@@ -77,6 +77,9 @@ def start(data):
     env={k:v for k,v in os.environ.items() if k not in ('BIODESK_API_KEY','BIODESK_BASE_URL','OPENAI_API_KEY')}
     env['BIODESK_SESSION']=str(root)
     custom=os.environ.get('BIODESK_PYMOL_PYTHON')
+    if not custom and env.get('BIODESK_SUITE_ROOT'):
+        from suite_env import pymol_environment
+        pymol_environment(env)
     # Qt on macOS may fail to find Cocoa when the environment directory is a
     # symlink. Keep the venv's bin/python link itself intact for site-packages.
     interpreter=Path(custom or sys.executable)

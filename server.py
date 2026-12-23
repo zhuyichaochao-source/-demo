@@ -10,32 +10,33 @@ import simulations
 import workflow
 import pymol_bridge
 import shared_project
+import cloud_settings
 import recommendations
 import workbench
 workbench.HOST=host
 import vmd_agent
 import chimerax_agent
 actions+=adapters.actions
-from urllib.parse import urlsplit
 
 def connection(d):
     headers={'Content-Type':'application/json'}
     if d['provider']=='cloud':
-        endpoint=os.environ.get('BIODESK_BASE_URL','')
-        token=os.environ.get('BIODESK_API_KEY','')
-        if not endpoint or not token:raise PermissionError()
-        url=urlsplit(endpoint)
-        if url.scheme not in ('http','https') or not url.hostname:raise ValueError()
-        headers['Authorization']='Bearer '+token
-        cls=http.client.HTTPSConnection if url.scheme=='https' else http.client.HTTPConnection
-        return cls(url.hostname,url.port,timeout=40),headers,url.path.rstrip('/')
+        return cloud_settings.connect(cloud_settings.settings.current())
     if d['provider']!='local':raise ValueError()
     port=int(d['port'])
     if not 1024<=port<=65535:raise ValueError()
     return http.client.HTTPConnection('127.0.0.1',port,timeout=60),headers,'/v1'
 
 def catalog(d):
+    c=None
     try:
+        if d.get('provider')=='cloud':
+            config=cloud_settings.settings.current()
+            if not config.key or not config.base:
+                return {'error':'点击「接口设置」填写 API 地址和密钥。'}
+            result=cloud_settings.probe(config)
+            if config.model:result['preferred']=config.model
+            return result
         c,headers,base=connection(d)
         c.timeout=10
         c.request('GET',base+'/models',headers=headers)
@@ -43,8 +44,10 @@ def catalog(d):
         if r.status!=200:return {'error':f'模型列表 HTTP {r.status}，可手动输入'}
         ids=[x.get('id','') for x in json.loads(r.read(2000000))['data'] if isinstance(x,dict)]
         return {'models':list(dict.fromkeys(i for i in ids if isinstance(i,str) and 0<len(i)<=180))}
-    except PermissionError:return {'error':'未配置云端地址或 API 密钥，可改用本地模型'}
+    except PermissionError:return {'error':'请先填写云端接口设置。'}
     except Exception:return {'error':'未读取到模型列表，可手动输入 ID'}
+    finally:
+        if c is not None:c.close()
 
 def desktop_model(data,project=None):
     shared_project.resolve(data,project)
@@ -79,7 +82,7 @@ def plan(d):
     prompt='Convert a molecular viewer request to a JSON array of exact UI actions from this list: '+json.dumps(actions,ensure_ascii=False)+'. Output only JSON. No code. For unrelated or unsupported requests return []. 打开 means switch workspace, 调用 means call native tool. For pdbaa information use 查看数据库. Only switch structures on explicit request. Render last if requested.'
     try:
         response=complete(d,[dict(role='system',content=prompt),dict(role='user',content=d['query'][:1500])])
-    except PermissionError:return {'error':'请在启动前设置 BIODESK_BASE_URL 和 BIODESK_API_KEY。'}
+    except PermissionError:return {'error':'请在右侧「接口设置」中填写 API 地址和密钥。'}
     except ValueError as exc:return {'error':str(exc)}
     raw=response['choices'][0]['message']['content']
     a=json.loads(raw.strip().removeprefix('```json').removeprefix('```').strip().removesuffix('```'))
@@ -87,9 +90,11 @@ def plan(d):
     return {'actions':list(dict.fromkeys(a)), 'model':response.get('model',model)}
 class Handler(SimpleHTTPRequestHandler):
     def log_request(self,code='-',size='-'):
-        if self.path not in ('/desktop','/chimerax','/tool','/project','/links','/simulation') or code!=200:
+        if self.path not in ('/desktop','/chimerax','/tool','/project','/links','/simulation','/shared','/cloud') or code!=200:
             super().log_request(code,size)
     def do_GET(self):
+        if self.path in ('/workspace_sync.js','/cloud_settings.js','/cloud_settings.css') and self.headers.get('Host') == host:
+            return super().do_GET()
         if self.headers.get('Host')!=host or self.path.split('?')[0] not in ['/','/index.html','/app.js','/workflow.js','/table_actions.js','/geometry.js','/geometry_view.js','/geometry_panel.js','/geometry.css','/session.js','/activity.js','/blast.js','/viewer.js','/completion.js','/recommendations.js','/palette.js','/links.js','/chimerax.js','/chimerax.css','/sample.js','/desktop.js','/analysis.js','/workflow.css','/3Dmol-min.js','/models.js','/simulation.js','/simulation.css','/md_files.js','/md_player.js']:return self.send_error(404)
         super().do_GET()
     def end_headers(self):
@@ -100,6 +105,35 @@ class Handler(SimpleHTTPRequestHandler):
         if self.headers.get('Host')!=host or self.headers.get('Origin')!='http://'+host or self.headers.get('Content-Type')!='application/json':return self.send_error(403)
         try:n=int(self.headers.get('Content-Length',0))
         except ValueError:return self.send_error(400)
+        if self.path == '/shared':
+            from desk_hub import workspace_request
+            return workspace_request(self,n)
+        if self.path == '/cloud':
+            # The shared service requires its per-user launch credential. A
+            # standalone local server still requires the loopback Origin above.
+            import hmac
+            desk=getattr(self.server,'desk',None)
+            if desk and not getattr(self,'browser_view',False):
+                supplied=self.headers.get('X-BioDesk-Key','')
+                if not supplied.isascii() or not hmac.compare_digest(supplied,desk.secret):
+                    return self.send_error(403)
+            if not 0<n<=16384:return self.send_error(413)
+            try:
+                query=json.loads(self.rfile.read(n))
+            except (ValueError,RecursionError):
+                return self.send_error(400)
+            try:
+                result=cloud_settings.settings.request(query)
+            except ValueError as exc:
+                result={'error':str(exc)}
+            data=json.dumps(result).encode()
+            self.send_response(200)
+            self.send_header('Content-Type','application/json')
+            self.send_header('Content-Length',str(len(data)))
+            self.end_headers()
+            try:self.wfile.write(data)
+            except (BrokenPipeError,ConnectionResetError):pass
+            return
         if self.path=='/simulation' and n>2048:return self.send_error(413)
         if not 0<n<(35000000 if self.path in ('/tool','/desktop','/chimerax','/simulation/files') else 4000000):return self.send_error(400)
         body=self.rfile.read(n)
@@ -189,6 +223,10 @@ class Handler(SimpleHTTPRequestHandler):
         try:self.wfile.write(data)
         except (BrokenPipeError,ConnectionResetError):pass
 if __name__=='__main__':
+    if '--quiet' not in sys.argv and not os.environ.get('BIODESK_PORT'):
+        import desk_hub
+        webbrowser.open(desk_hub.url(desk_hub.ensure(use_installed=True)))
+        sys.exit(0)
     try:s=ThreadingHTTPServer(('127.0.0.1',port),Handler)
     except OSError:sys.exit(f'端口 {port} 已占用，请检查 BioDesk 是否已启动。')
     if '--quiet' not in sys.argv:webbrowser.open('http://'+host)

@@ -211,7 +211,16 @@ window.bioMath=(()=>{
       data.frames=source.frames.slice()
       edits=undo.length=0
     }
-    return {data,change,rollback,reset,get edits(){return edits},get depth(){return undo.length}}
+    function restore(frames){
+      if(!Array.isArray(frames)||frames.length!==source.frames.length)fail('共享坐标的帧数不一致。')
+      for(const frame of frames){
+        if(!Array.isArray(frame)||frame.length!==source.atoms.length)fail('共享坐标的原子数不一致。')
+        verify(frame)
+      }
+      reset();undo.push(data.frames.map((before,i)=>({i,before})))
+      data.frames=frames;edits=1
+    }
+    return {data,change,rollback,reset,restore,get edits(){return edits},get depth(){return undo.length}}
   }
 
   // Horn's proper-rotation fit. Jacobi diagonalization also handles rotations

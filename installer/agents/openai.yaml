@@ -1,0 +1,4 @@
+interface:
+  display_name: "安装 BioDesk 一体包"
+  short_description: "安装和验证共享同一项目的 BioDesk 网页、VS Code 扩展及本机工具"
+  default_prompt: "请用 $install-biodesk 安装当前目录里的 BioDesk 内测一体包，检查网页和 VS Code 连接，并报告实际通过的工具测试。"

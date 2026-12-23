@@ -1,4 +1,4 @@
-// Keep a bounded journal in this tab. Only the local server receives the archive.
+// Keep a bounded journal. A linked workspace shares receipts, never pending approvals.
 window.createDeskSession=({scope,stamp,run,clearFollow,geometryStamp})=>{
   let key,turns=[],counter=0,pending=null,measurement=null
   const reads=new Set(['trajectory_stats','atom_rmsf','frame_xyz','peak_x_frame','max_x_index'])
@@ -147,5 +147,12 @@ window.createDeskSession=({scope,stamp,run,clearFollow,geometryStamp})=>{
   $('historyClose').onclick=()=>$('historyPanel').close()
   $('confirmAction').onclick=()=>resolve(true)
   $('cancelAction').onclick=()=>resolve(false)
-  return {sync,clear,dismiss,beforeCall,record,stage,snapshot,intercept,archive:()=>turns.slice(),hasHistory:()=>key===scope()&&turns.length>0}
+  function resume(archive){
+    // A pending confirmation belongs to its original UI and is never replayed.
+    clear()
+    turns=archive.slice(-32).filter(t=>Number.isSafeInteger(t.turn)&&Array.isArray(t.receipts))
+    counter=turns.at(-1)?.turn||0
+    $('historyBtn').textContent='历史'+(turns.length?' '+turns.length:'')
+  }
+  return {sync,clear,dismiss,beforeCall,record,stage,snapshot,intercept,resume,archive:()=>turns.slice(),hasHistory:()=>key===scope()&&turns.length>0}
 }

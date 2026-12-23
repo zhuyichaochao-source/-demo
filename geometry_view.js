@@ -1,5 +1,5 @@
-// Coordinate previews live only in this tab. Source file bytes and camera state
-// are separate from editable points. This adapter is also used in offline replay.
+// The editable coordinate preview is separate from source file bytes and camera
+// state. A linked peer can resume the preview without replacing the user's file.
 window.bioGeometry=(()=>{
   const M=window.bioMath
   const fail=text=>{throw Error(text)}
@@ -187,6 +187,14 @@ window.bioGeometry=(()=>{
     const data=active()
     return scopeIds(data,key,true).map(i=>atoms[i])
   }
-  return {context,loaded,perform,rmsf,download,displacement,syncCoords,endpoints,
+  function resume(frames){
+    if(!frames&&!edit?.edits)return
+    active()
+    if(frames)edit.restore(frames)
+    else edit.reset()
+    changed()
+  }
+  return {context,loaded,perform,rmsf,download,displacement,syncCoords,endpoints,resume,
+    share:()=>edit?.edits?edit.data.frames:null,
     get revision(){return revision},get dirty(){return !!edit?.edits}}
 })()

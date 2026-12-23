@@ -73,6 +73,7 @@ button:disabled{opacity:.45;cursor:default}
 <link rel="stylesheet" href="geometry.css">
 <link rel="stylesheet" href="simulation.css">
 <link rel="stylesheet" href="chimerax.css">
+<link rel="stylesheet" href="cloud_settings.css">
 <header><svg width="32" height="32" viewBox="0 0 32 32" fill="none" stroke-width="3.4" stroke-linecap="round"><path d="M5 25C5 8 27 24 27 6" stroke="#79e4d2"/><path d="M5 6C5 24 27 8 27 25" stroke="#b39aff"/><path d="M10 5H22M10 26H22" stroke="#b39aff"/></svg><b>BioDesk</b>
 <i>/</i>
 <button class="border" id="open">↑ 上传文件</button>
@@ -169,8 +170,9 @@ button:disabled{opacity:.45;cursor:default}
 <div class="label"><strong id="name"></strong><small id="info"></small></div>
 <footer><span class="status">本地渲染</span><i>|</i><span id="count"></span><span class="end">左拖旋转　滚轮或右拖缩放　Ctrl 拖动平移</span></footer></section>
 <aside><details open id="objects"><summary>对象与选区　<small>右键查看操作</small></summary><div id="rows"></div></details><div class="row"><span class="spark" aria-hidden="true"></span><div class="modebar"><button id="flowMode" aria-pressed="true">科研工作流</button><button id="quickMode" aria-pressed="false">快捷指令</button></div><small hidden id="engine"></small><button id="historyBtn" class="end" title="查看对话与回执" aria-haspopup="dialog">历史</button><button class="icon" id="clear" title="清空对话" aria-label="清空对话"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"><path d="M4 5v5h5 M4 10a8 8 0 1 1 2 8"/></svg></button></div>
-<div class="row" style="padding:12px 18px">
+<div class="row" id="providerRow" style="padding:12px 18px">
 <select id="provider" aria-label="模型来源"><option value="cloud">云端 API</option><option value="local">本地模型</option><option value="rules">本地规则</option></select>
+<button class="border" id="cloudOpen" type="button" aria-haspopup="dialog" aria-controls="cloudPanel" title="配置云端 API 地址、密钥和模型"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M6 19a5 5 0 0 1-1-9.9A7 7 0 0 1 18.6 10a4.5 4.5 0 0 1-.1 9Z"/></svg>接口设置</button>
 <button id="ray" class="border end">渲染 PNG</button></div>
 <div hidden id="desktopStatus" role="status"><span id="desktopText"></span><button id="unlink">断开</button></div>
 <div id="local" hidden style="padding:0 18px 10px"><small>OpenAI 兼容 · 127.0.0.1</small><br><input id="port" type="number" value="11434" style="width:70px" aria-label="端口"> </div>
@@ -201,6 +203,40 @@ button:disabled{opacity:.45;cursor:default}
   <div id="sampleState"></div><p id="sampleWarning"></p>
   <div id="sampleGrid"></div>
   <div id="sampleStatus" role="status">程序只在本机运行。可逐项查看结果，无需调用模型。</div>
+ </div>
+</dialog>
+<dialog id="cloudPanel" aria-labelledby="cloudTitle" aria-describedby="cloudHelp">
+ <div class="cloudTop">
+  <div><h2 id="cloudTitle">云端 API 设置</h2><p id="cloudHelp">连接兼容 OpenAI Chat Completions 的服务。</p></div>
+  <button id="cloudClose" type="button" aria-label="关闭云端设置">×</button>
+ </div>
+ <div id="cloudFields">
+  <label for="cloudBase">接口地址 <span>Base URL</span></label>
+  <input type="url" id="cloudBase" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="https://api.example.com/v1" maxlength="2048">
+  <small>填服务商提供的根地址，系统会自动拼接 /models 和 /chat/completions。</small>
+  <label for="cloudKey">API Key <span id="cloudKeyState"></span></label>
+  <div class="cloudInput">
+   <input type="password" id="cloudKey" autocomplete="new-password" spellcheck="false" autocapitalize="off" placeholder="粘贴 API Key，无需输入 Bearer" maxlength="4096">
+   <button id="cloudReveal" type="button" aria-pressed="false">显示</button>
+  </div>
+  <div class="cloudProbe">
+   <button id="cloudTest" type="button">测试连接并获取模型</button>
+   <span id="cloudFeedback" role="status" aria-live="polite"></span>
+  </div>
+  <div class="cloudModelLabel"><label for="cloudModel">模型 ID</label><span id="cloudCount"></span></div>
+  <div id="cloudPicker">
+   <div class="cloudInput">
+    <input id="cloudModel" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="cloudOptions" aria-haspopup="listbox" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="获取列表后搜索或选择模型，也可手动输入" maxlength="180">
+    <button type="button" aria-label="展开模型列表" id="cloudExpand" aria-controls="cloudOptions"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.7" aria-hidden="true"><path d="m3 6 5 5 5-5"/></svg></button>
+   </div>
+   <div id="cloudOptions" role="listbox" aria-label="可用模型" hidden></div>
+  </div>
+  <p id="cloudPrivacy">密钥仅在本次服务运行期间使用，不写入项目。保存后将切换到云端模式，发送指令时相关内容会交给所选服务商。</p>
+ </div>
+ <div class="cloudActions">
+  <button type="button" id="cloudClear" hidden>清除本次配置</button>
+  <button type="button" id="cloudCancel">取消</button>
+  <button type="button" id="cloudSave">保存并使用</button>
  </div>
 </dialog>
 <dialog id="cxPanel" aria-labelledby="cxHeading">
@@ -391,4 +427,4 @@ button:disabled{opacity:.45;cursor:default}
   <div id="mdDrop" hidden>松开以导入模拟文件</div>
 </dialog>
 <script src="3Dmol-min.js"></script><script src="models.js"></script><script src="app.js"></script><script src="viewer.js"></script><script src="blast.js"></script><script src="desktop.js"></script><script src="analysis.js"></script><script src="geometry.js"></script><script src="geometry_view.js"></script><script src="geometry_panel.js"></script><script src="table_actions.js"></script><script src="session.js"></script><script src="activity.js"></script><script src="workflow.js"></script><script src="recommendations.js"></script><script src="completion.js"></script><script src="palette.js"></script><script src="sample.js"></script><script src="chimerax.js"></script><script src="links.js"></script>
-<script src="md_files.js"></script><script src="md_player.js"></script><script src="simulation.js"></script></html>
+<script src="md_files.js"></script><script src="md_player.js"></script><script src="simulation.js"></script><script src="workspace_sync.js"></script><script src="cloud_settings.js"></script></html>

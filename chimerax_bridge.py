@@ -235,6 +235,9 @@ def open_structure(pdb, frames, project, current=1, label='PDB', host='127.0.0.1
         args.extend(['--script','biodesk_scene.py'])
         env = {k:v for k,v in os.environ.items() if not k.startswith(('BIODESK_', 'PYTHON'))
                and not any(part in k.upper() for part in ('API_KEY','TOKEN','SECRET','PASSWORD','CREDENTIAL'))}
+        # The standalone ChimeraX application carries its own Qt libraries.
+        for name in ('QT_PLUGIN_PATH','QT_QPA_PLATFORM_PLUGIN_PATH','QML2_IMPORT_PATH','DYLD_FALLBACK_LIBRARY_PATH'):
+            env.pop(name,None)
         env['BIODESK_CX_ROOT'] = str(root)
         # The optional diagnostic destination is local administrator configuration only.
         log_path = os.environ.get('BIODESK_CHIMERAX_LOG') or root/'native.log'
