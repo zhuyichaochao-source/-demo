@@ -8,10 +8,10 @@ const readline = require('node:readline');
 
 const ROUTES = new Set([
   '/render', '/tool', '/desktop', '/chimerax', '/links', '/models', '/workflow',
-  '/project', '/recommend', '/plan', '/simulation', '/simulation/files',
+  '/project', '/recommend', '/plan', '/simulation', '/simulation/files', '/data',
   '/ai/vmd', '/ai/pymol', '/ai/chimerax', '/shared', '/cloud'
 ]);
-const LARGE = new Set(['/tool', '/desktop', '/chimerax', '/simulation/files']);
+const LARGE = new Set(['/tool', '/desktop', '/chimerax', '/simulation/files', '/data']);
 
 function request(port, route, body, key) {
   if (!Number.isInteger(port) || port < 1 || port > 65535 || !ROUTES.has(route)) {

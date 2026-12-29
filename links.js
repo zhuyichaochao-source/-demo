@@ -84,6 +84,8 @@ window.links=(()=>{
    if(!dialog.open&&!document.querySelector('dialog[open]'))dialog.showModal()
  }
  let previous='',requesting=false,ack=0,seen=0,resuming=false,labelOverride=''
+ let waiting='',eventCursor=null,retryTimer=null,again=false
+ const connected=()=>location.protocol!=='file:'&&!resuming&&!!(mol.context()||vmd.hasVMD()||cx?.context())
  const label=()=>labelOverride||(idx===0||window.sampleDesk.active()?'1CRN':idx===1?'双链':idx===frameSlot?'轨迹':'PDB')
  const selected=()=>[...chosen].map(i=>atoms[i].serial)
  const postLink=async data=>(await rawPost('links',{project:projectID,page,...data})).json()
@@ -99,6 +101,7 @@ window.links=(()=>{
    if(previous===next)return
    window.sampleDesk.refresh()
    previous=next
+   if(connected())queueMicrotask(poll)
    // The last desktop may leave before another poll runs. Drop its membership
    // immediately so a subsequently opened window cannot inherit the old opt-in.
    if(members.some(m=>!available(m)))updateMembers(members)
@@ -121,7 +124,7 @@ window.links=(()=>{
    if(!resuming)history.replaceState({biodesk:count>1?{page,project:projectID}:null},'')
  }
  function changed(){
-   ack=seen=0;previous='';labelOverride=''
+   ack=seen=0;previous='';labelOverride='';eventCursor=null;clearTimeout(retryTimer)
    members=[];version=-1;revision++
    showSync()
  }
@@ -142,8 +145,31 @@ window.links=(()=>{
    }
    if(!document.hidden&&document.hasFocus())ack=seq
  }
+ // A lightweight, versioned notification never carries a stale selection.
+ // The owner separately submits its latest snapshot on wake or UI change.
+ async function waitForEvent(){
+   if(!connected()||waiting===projectID||eventCursor===null)return
+   const project=projectID
+   waiting=project
+   let retry=false
+   try{
+     const reply=await postLink({op:'wait',after:eventCursor})
+     retry=!!reply.error
+   }catch{retry=true}
+   if(waiting===project)waiting=''
+   if(project!==projectID||!connected())return
+   if(retry)scheduleRetry()
+   else poll()
+ }
+ function scheduleRetry(){
+   clearTimeout(retryTimer)
+   if(connected())retryTimer=setTimeout(poll,2000)
+ }
  async function poll(){
-   if(resuming||requesting||!mol.context()&&!vmd.hasVMD()&&!cx?.context())return
+   if(!connected())return
+   if(requesting){again=true;return}
+   clearTimeout(retryTimer)
+   let ok=false
    const project=projectID
    requesting=true
    try{
@@ -155,6 +181,10 @@ window.links=(()=>{
        return msg('桌面连接已移交给新标签页。此页面保留独立副本。')
      }
      if(state.error)return
+     eventCursor=Number.isSafeInteger(state.event)?state.event:null
+     if(state.closed?.pymol)mol.closed(state.closed.pymol)
+     if(state.closed?.vmd)vmd.closed(state.closed.vmd)
+     if(state.closed?.chimerax)cx?.closed(state.closed.chimerax)
      if(state.lookup){
        const ids=state.lookup.kind==='cx_selection'
          ?(window.bioGeometry?.dirty?[]:selected())
@@ -171,8 +201,14 @@ window.links=(()=>{
        focusPage(state.seq)
        if(ack===state.seq)await postLink({op:'poll',ack})
      }
+     ok=true
    }catch(e){if(project===projectID&&e.message)console.warn('窗口连接',e.message)}
-   finally{requesting=false}
+   finally{
+     requesting=false
+     if(again){again=false;queueMicrotask(poll)}
+     else if(ok&&eventCursor!==null)waitForEvent()
+     else scheduleRetry()
+   }
  }
  async function resume(){
    if(!ticket&&!reload?.project)return refresh()
@@ -227,7 +263,16 @@ window.links=(()=>{
  $('projectCx').onclick=()=>{dialog.close();$('linkCx').click()}
  $('showSample').onclick=()=>{dialog.close();window.sampleDesk.show()}
  if(location.protocol!=='file:'){
-   setInterval(poll,500)
+   // History recording can be disabled. A fresh frame and selection are
+   // still needed for explicit resume and one-time desktop lookup requests.
+   let previousSnapshot=''
+   const observe=new MutationObserver(()=>{
+     if(!connected())return
+     const key=[projectID,frameNo,...chosen].join(',')
+     if(key!==previousSnapshot){previousSnapshot=key;poll()}
+   })
+   observe.observe($('selection'),{childList:true})
+   observe.observe($('timeline'),{childList:true,subtree:true})
    window.addEventListener('focus',poll)
    document.addEventListener('visibilitychange',poll)
  }

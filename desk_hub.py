@@ -17,7 +17,7 @@ import threading
 import time
 import webbrowser
 
-VERSION = "1.1.4"
+VERSION = "2.0.0"
 APP = Path(__file__).resolve().parent
 LIMIT = 64 * 1024 * 1024
 PARTS = frozenset(("model", "view", "geometry", "files", "turns", "operations", "tasks", "messages", "preferences"))
@@ -67,7 +67,7 @@ def exclusive(directory):
 class Workspace:
     """Optimistic revisions prevent a stale browser tab overwriting a newer project."""
     def __init__(self):
-        self.guard = threading.Lock()
+        self.guard = threading.Condition()
         self.version = 0
         self.parts = {}
         self.updated = {}
@@ -86,9 +86,10 @@ class Workspace:
                 return {"instance": self.instance, "version": VERSION}
             if op == "exit":
                 self.closed = True
+                self.guard.notify_all()
                 return {"closed": True}
             peer = data.get("peer")
-            if op not in ("read", "write") or not isinstance(peer, str) or not UUID.fullmatch(peer):
+            if op not in ("read", "write", "wait") or not isinstance(peer, str) or not UUID.fullmatch(peer):
                 raise ValueError("Invalid workspace operation")
             base = data.get("revision")
             if type(base) is not int or base < -1:
@@ -96,6 +97,11 @@ class Workspace:
             self.last = time.monotonic()
             self.members = {k:v for k,v in self.members.items() if self.last-v < 12}
             self.members[peer] = self.last
+            if op == "wait":
+                self.guard.wait_for(lambda: self.version != base or self.closed or
+                                    data.get("instance") != self.instance, timeout=9)
+                return dict(instance=self.instance, revision=self.version, closed=self.closed,
+                            peers=len(self.members))
             if op == "write":
                 changes = data.get("changes")
                 if not isinstance(changes, dict) or not changes or not PARTS.issuperset(changes):
@@ -112,6 +118,7 @@ class Workspace:
                 if sum(len(v.encode("utf-8")) for v in merged.values()) > LIMIT:
                     raise OverflowError("Shared workspace exceeds 64 MiB")
                 self.version += 1
+                self.guard.notify_all()
                 self.parts = merged
                 for k in changes:
                     self.updated[k] = self.version

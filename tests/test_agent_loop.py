@@ -21,8 +21,8 @@ class WorkflowTest(unittest.TestCase):
         defaults = {"decide": lambda _: next(responses), "execute": Mock(side_effect=AssertionError)}
         return run_turn(self.turn, self.calls, **{**defaults, **options})
 
-    def test_training_protocol_stays_compatible(self):
-        self.assertEqual(protocol_sha256(), "6490eca1393996c226f994e6bec911a1d83fceef155c8559d772d77ae01a3321")
+    def test_default_skill_c_protocol(self):
+        self.assertEqual(protocol_sha256(), "1e070990e33b83c9db7b61a0b0ea677cce80718ecc16850201aee9347c0ccffd")
         menu = "namd=log | gromacs=time series"
         self.assertTrue(system_prompt(menu).endswith(menu))
         self.assertNotIn("inspect_scene", system_prompt(menu))
@@ -89,6 +89,13 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(result, "0")
         self.assertEqual(execute.call_count, 2)
         self.assertEqual(self.calls[0]["receipt"], {"ok": False, "error": "Bad file"})
+
+    def test_preselected_backend_also_stops_duplicate_failure(self):
+        execute = Mock(return_value={"ok": False})
+        action = {"call": {"tool": "read", "args": []}}
+        with self.assertRaises(ValueError):
+            self.run_actions([action, action], active="reader", execute=execute)
+        execute.assert_called_once()
 
     def test_duplicate_failure_stops_before_a_second_execution(self):
         execute = Mock(return_value={"ok": False, "error": "Unavailable"})

@@ -1,0 +1,139 @@
+/* The web viewer owns the colours of its existing dialogs and tool overlays.
+   Their sizing, positioning, hidden states and event targets stay unchanged. */
+body.pv :is(dialog, #popup, #hint, #geometryPanel, #workspace, #taskPanel, #blastReport) {
+  --line: var(--pv-border);
+  --dim: var(--pv-dim);
+  --pv-active: #d9ebe3;
+  --pv-alert: #9c302c;
+  color-scheme: light;
+  background: var(--pv-bg);
+  color: var(--pv-ink);
+  border-color: var(--pv-border);
+  border-radius: 4px;
+  box-shadow: 0 8px 30px #382c1c27;
+  scrollbar-color: #aea99d transparent;
+  accent-color: var(--pv-accent);
+}
+body.pv dialog[id]::backdrop { background: #302a2145; backdrop-filter: none }
+/* Preview and shared-project dialogs are constructed with inline colours. */
+body.pv dialog:is(#preview, :not([id]))[style] {
+  background: var(--pv-bg) !important;
+  color: var(--pv-ink) !important;
+  border-color: var(--pv-border) !important;
+  border-radius: 4px !important;
+}
+body.pv #preview #download { color: var(--pv-accent) !important }
+body.pv dialog h3 { color: var(--pv-ink) }
+body.pv :is(dialog, #popup, #geometryPanel, #workspace, #taskPanel, #blastReport)
+  :is(button, input:not([type=range],[type=color]), select, textarea) {
+  color: var(--pv-ink);
+  background: var(--pv-cell);
+  border-color: var(--pv-border);
+  border-radius: 3px;
+  accent-color: var(--pv-accent);
+}
+body.pv :is(dialog, #popup, #geometryPanel, #workspace, #taskPanel, #blastReport)
+  :is(button:hover:enabled, button[aria-pressed=true], [role=option][aria-selected=true], [role=option]:hover) {
+  color: #105e4b;
+  background: var(--pv-active);
+  border-color: var(--pv-accent);
+  filter: none;
+}
+body.pv :is(dialog, #popup, #geometryPanel, #workspace, #taskPanel, #blastReport)
+  :is(button, select, input, a, summary):focus-visible {
+  outline: 2px solid var(--pv-accent);
+  outline-offset: -2px;
+}
+body.pv :is(dialog, #popup, #geometryPanel, #workspace, #taskPanel, #blastReport)
+  :is(small, p, label, pre, th, .muted) { color: var(--pv-dim) }
+body.pv :is(dialog, #workspace, #taskPanel, #blastReport) a { color: var(--pv-accent) }
+body.pv :is(dialog, #workspace, #taskPanel, #blastReport) :is(th, td, details) { border-color: var(--pv-border) }
+body.pv #hint { color: #754816; background: var(--pv-cell) }
+/* These labels are the colour samples themselves, including white and yellow. */
+body.pv #popup button[style*="color"] { background: #2e2b27 }
+body.pv #popup button[style*="color"]:hover { background: #171511 }
+
+/* History, example picker, peer selection and command palette. */
+body.pv dialog :is(.paletteTitle, .commandFooter, .commandContext, #suggestNote, .linkHint,
+  #linkDetail, .sampleBody > .row, .operationEntry span, #historyList details, .commandLatency) {
+  color: var(--pv-dim); border-color: var(--pv-border);
+}
+body.pv dialog :is(.historySwitch, #peers > div, #sampleGrid > div, .commandSearch, #commandResults small) {
+  background: var(--pv-cell); color: var(--pv-ink); border-color: var(--pv-border); border-radius: 3px;
+}
+body.pv dialog :is(#commandSource, #commandResults button span:last-child, #samplePdb, #sampleState,
+  #sampleStatus, #sampleGrid .success, #sampleGrid a, #sampleGrid button:not(.end), #linkBody #syncState,
+  .operationEntry small) { color: var(--pv-accent) }
+body.pv #sampleDesk .sampleBody > .row { color: var(--pv-dim) }
+body.pv #sampleDesk .sampleBody strong { color: var(--pv-ink) }
+body.pv dialog :is(#commandResults, #historyList, #operationList) { color-scheme: light; scrollbar-color: #aea99d transparent }
+body.pv #commandPalette .commandSearch:focus-within { border-color: var(--pv-accent) }
+body.pv #commandPalette #commandQuery { color: var(--pv-ink); background: transparent; outline: none }
+body.pv dialog :is(#commandResults [aria-selected=true], #commandResults button:hover,
+  #commandResults [aria-selected=true] small, #peers > div:has(input:checked), #peers button.connected) {
+  background: var(--pv-active); color: #105e4b; box-shadow: none;
+}
+
+/* Interface configuration and structure controls. */
+body.pv #cloudPanel :is(.cloudTop, .cloudActions, .cloudInput, #cloudOptions) { border-color: var(--pv-border) }
+body.pv #cloudPanel :is(#cloudHelp, #cloudPrivacy, #cloudCount, label span, #cloudFeedback,
+  .cloudModelLabel span, .cloudEmpty) { color: var(--pv-dim) }
+body.pv #cloudPanel :is(.cloudInput, #cloudOptions, #cloudOptions [role=option]) {
+  color: var(--pv-ink); background: var(--pv-cell); border-radius: 3px;
+}
+body.pv #cloudPanel :is(#cloudBase:focus, .cloudInput:focus-within) { border-color: var(--pv-accent); box-shadow: none }
+body.pv #cloudPanel :is(#cloudTest, #cloudReveal, #cloudExpand, #cloudKeyState, #cloudFeedback[data-kind=ok]) {
+  color: var(--pv-accent); background: transparent; border-color: var(--pv-border);
+}
+body.pv #cloudPanel :is(#cloudTest:hover:enabled, #cloudOptions [role=option]:hover, #cloudOptions [aria-selected=true]) {
+  background: var(--pv-active); color: #105e4b;
+}
+body.pv #cloudPanel #cloudClose, body.pv #cxPanel :is(#cxClose, #cxRaise, #cxTitle) { color: var(--pv-ink) }
+body.pv #cxPanel :is(.cxTop, .cxStage, .cxCanvas, #cxTimeline), body.pv #geometryPanel .geomHead { background: var(--pv-bg) }
+body.pv #cxPanel :is(.cxDetails, .cxBottom, #cxEmpty, #cxPicked, #cxTime) { color: var(--pv-dim) }
+body.pv #cxPanel :is(#cxMode, #cxSync, #cxStyles button[aria-pressed=true], #cxRender, #cxResult),
+body.pv #geometryPanel :is(.geomTabs [aria-pressed=true], #geoStatus) {
+  color: #105e4b; background: var(--pv-active); border-color: var(--pv-border);
+}
+body.pv #geometryPanel :is(.geomTabs, .geomNumbers > *) { background: var(--pv-cell); border-color: var(--pv-border); border-radius: 3px }
+body.pv #geometryPanel :is(.geomCaption, .geomTabs button:not([aria-pressed=true])) { color: var(--pv-dim) }
+body.pv #geometryPanel :is(.geomNumbers strong, .geomGrid label, #geoSpan label) { color: var(--pv-ink) }
+body.pv #geometryPanel :is(#geomPosition, #geoCSV, #geoCursor, #geoDemo) { color: var(--pv-accent) }
+body.pv #workspace :is(#mapping input[type=number], #result, #receipt, #receipt pre),
+body.pv #blastReport .pair { color: var(--pv-ink); background: var(--pv-cell); border-color: var(--pv-border) }
+body.pv #workspace :is(#mapped, #available, #native, #execute, #mdLaunch, #mdSetup, #blastRun),
+body.pv #taskPanel #jobs summary small { color: var(--pv-accent); background: transparent; border-color: var(--pv-border) }
+body.pv #blastReport :is(.pair details, td button) { color: var(--pv-accent) }
+body.pv :is(#blastReport, #workspace) tbody tr:is(:hover, .selected) { background: var(--pv-active) }
+
+/* Simulation replay uses light chart labels painted directly into a canvas. */
+body.pv #mdStudio {
+  --ink: var(--pv-ink); --muted: var(--pv-dim); --tile: var(--pv-cell);
+  --edge: var(--pv-border); --mint: var(--pv-accent);
+}
+body.pv #mdStudio :is(.mdTop, .mdTabs, .mdSystem, .mdAr, #mdLog, #mdEmptyReplay, #mdPickFiles, select option,
+  .mdParams input, .mdParams select, #mdEngines button, #mdToVmd, #mdDcd, .mdJob[data-state=cancelled] .mdState) {
+  background: var(--pv-bg); color: var(--pv-ink); border-color: var(--pv-border); border-radius: 3px;
+}
+body.pv #mdStudio :is(.mdApp, .mdHistory, .mdConfig, .mdMetric) { border-radius: 4px }
+body.pv #mdStudio :is(.mdApp h3, .mdApp .mdAvail, #mdLog summary, #mdLog pre, legend, .mdLabel, #mdK, #mdE,
+  .mdMetric button, #mdClose, #mdClearFiles, #mdRequired, .mdDetails, .mdFootnote, #mdNativeParams input:disabled) { color: var(--pv-ink) }
+body.pv #mdStudio :is(.mdTabs button[aria-pressed=true], #mdEngines button[aria-pressed=true], #mdLoop[aria-pressed=true],
+  #mdPickFiles:hover, #mdToVmd:hover:enabled, #mdNotice, .mdState) {
+  background: var(--pv-active); color: #105e4b; border-color: var(--pv-accent);
+}
+body.pv #mdStudio :is(.mdMetric canvas, .mdStage), body.pv #workspace #curveBox canvas { background: #192532 }
+body.pv #mdStudio .mdStage :is(strong, small, .mdTrack) { color: #f5f4f0 }
+body.pv dialog input::placeholder, body.pv #mdStudio #mdNativeParams input::placeholder { color: var(--pv-dim) }
+
+/* Distinguish destructive controls, failed jobs and primary actions. */
+body.pv :is(dialog, #geometryPanel, #taskPanel, #workspace)
+  :is(#cloudClear, #cloudFeedback[data-kind=error], #cxDetach, #cxResult.problem, #sampleGrid .problem,
+    #jobs summary .problem, #geoStatus.problem, #mdDetected.error, #mdNotice.error, .mdJob[data-state=failed] .mdState,
+    .mdCancel, .problem) { color: var(--pv-alert); background: #f6e5e1 }
+body.pv :is(dialog, #geometryPanel) :is(#cloudSave, #cxAsk, #applySync, #sampleBoth, .mdPrimary, .geomPrimary) {
+  background: var(--pv-accent); color: white; border-color: var(--pv-accent);
+}
+body.pv :is(dialog, #geometryPanel) :is(#cloudSave, #cxAsk, #applySync, #sampleBoth, .mdPrimary, .geomPrimary):enabled:hover {
+  background: #0b604a; color: white;
+}

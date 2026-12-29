@@ -19,7 +19,7 @@ PYTHON = """
 activity_commands adapters chimerax_agent chimerax_bridge chimerax_plugin chimerax_session cloud_settings desk_hub suite_env
 desktop_vmd frames geometry_commands md_engines md_inputs md_native md_openmm md_results
 openmm_argon protein_search pymol_bridge pymol_plugin recommendations
-render server shared_project simulations vmd_agent vmd_simulation web_commands workbench workflow
+render server shared_project simulations vmd_agent vmd_simulation web_commands workbench workflow workflow_tools desk_data
 """.split()
 EXT_FILES = [
     "package.json", "README.md", "media/icon.png", "media/biodesk.svg", "media/webview.js",
@@ -54,9 +54,10 @@ def application():
     names = re.findall(r'(?:src|href)="([\w.-]+\.(?:js|css))"', html)
     if set(names) != {p.name for p in WEB.iterdir() if p.suffix in (".js", ".css")}:
         raise ValueError("Review the web resource list before packaging.")
-    files = ["index.html", "3Dmol-LICENSE.txt", "3Dmol-min.js.LICENSE.txt",
+    files = ["index.html", "3Dmol-LICENSE.txt", "ThirdParty.txt", "requirements-data.txt", "3Dmol-min.js.LICENSE.txt",
              "vmd_agent.tcl", "vmd_simulation.tcl", SKILL + "SKILL.md",
-             SKILL + "scripts/agent_loop.py", SKILL + "references/biodesk-files.md"]
+             SKILL + "scripts/agent_loop.py", SKILL + "references/biodesk-files.md",
+             SKILL + "references/scenes.md"]
     files.extend(names)
     files.extend(name + ".py" for name in PYTHON)
     result = {name: contents(WEB, name) for name in files}

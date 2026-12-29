@@ -57,6 +57,9 @@ class Release(unittest.TestCase):
             offline = {"reading_history.py", "offline_activity.py", "offline_chimerax.py",
                        "offline_geometry.py", "offline_web.py"}
             self.assertTrue(offline.isdisjoint(files))
+            skill = '.agents/skills/bio-research-workflow/'
+            for name in ('SKILL.md', 'scripts/agent_loop.py', 'references/scenes.md', 'references/biodesk-files.md'):
+                self.assertIn(skill + name, files)
             self.assertEqual(set(f.name for f in WEB.glob("*.py")) - offline,
                              {f for f in files if "/" not in f and f.endswith(".py")})
             for name in files:

@@ -22,9 +22,10 @@ window.bioTables = (() => {
   }
 
   function parseTable(name,txt,backend){
-    const rows=[],legends=new Map()
+    const rows=[],lineNumbers=[],legends=new Map()
     let header=[],order=null,sections=0,warning='',comment=[],xLabel='',yLabel=''
-    const lines=txt.split(/\r?\n/).map(x=>x.trim()).filter(Boolean)
+    const lines=txt.split(/\r?\n/).map(x=>x.trim())
+    while(lines.length&&!lines.at(-1))lines.pop()
     function setHeader(cols){
       const names=namesOf(cols)
       if(backend==='namd'&&!/^(ts|step)$/.test(names[0]))fail('NAMD 日志首列必须是步号 TS 或 STEP。')
@@ -38,6 +39,7 @@ window.bioTables = (() => {
     }
 
     for(const [index,line] of lines.entries()){
+      if(!line)continue
       let values
       if(backend==='namd'){
         if(line.startsWith('ETITLE:'))setHeader(split(line.slice(7).trim()))
@@ -76,6 +78,7 @@ window.bioTables = (() => {
       const width=order?header.length:rows[0]?.length
       if(width!==undefined&&values.length!==width)fail(name+' 列数不一致。')
       rows.push(order?order.map(i=>+values[i]):values.map(Number))
+      lineNumbers.push(index+1)
     }
     if(!rows.length||rows[0].length<2)fail(name+' 没有可读取的数值行。')
     if(backend==='gromacs'){
@@ -89,7 +92,7 @@ window.bioTables = (() => {
     }
     const units=header.map(col=>unitFor(col,backend))
     if(backend==='gromacs'&&header.length===2&&!units[1])units[1]=unitFor(yLabel,backend)
-    return {header,rows,unit:units[1],units,xLabel,warning}
+    return {header,rows,lineNumbers,unit:units[1],units,xLabel,warning}
   }
 
   function column(f,name){

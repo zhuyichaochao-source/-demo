@@ -12,7 +12,8 @@ function environment(){
   const ids=new Map()
   const $=id=>{if(!ids.has(id))ids.set(id,fake());return ids.get(id)}
   for(const [id,name] of [['syncWeb','web'],['syncMol','pymol'],['syncVmd','vmd']])$(id).value=name
-  return {$,crypto,URL,performance:{getEntriesByType:()=>[]},history:{replaceState(){}},
+  return {$,crypto,URL,MutationObserver:class {observe(){}},queueMicrotask,
+    setTimeout:()=>1,clearTimeout(){},performance:{getEntriesByType:()=>[]},history:{replaceState(){}},
     location:{protocol:'http:',href:'http://127.0.0.1/'},document:{querySelector:()=>null,addEventListener(){}},
     window:{addEventListener(){},sampleDesk:{active:()=>false,refresh(){}}},
     idx:0,projectID:crypto.randomUUID(),chosen:new Set(),atoms:[{serial:7},{serial:9}],
@@ -186,4 +187,33 @@ test('24-frame sample preserves atom identities, first frame and rigid distances
     assert.deepEqual(lines.map(l=>l.slice(0,27)),original.map(l=>l.slice(0,27)))
     assert.ok(Math.abs(distance(lines)-distance(original))<.002)
   }
+})
+test('versioned desktop waits publish fresh state on wake and never block owner interaction',async()=>{
+  const c=environment(),sent=[],waiting=[]
+  let serial=1,lookup=false
+  c.window.bioDesktop={context:()=>({}),syncChanged(){}}
+  c.window.analysisDesk={hasVMD:()=>false,refreshStatus(){},syncChanged(){}}
+  c.rawPost=async(route,body)=>{
+    assert.equal(route,'links')
+    sent.push(body)
+    if(body.op==='wait')await new Promise(resolve=>waiting.push(resolve))
+    return {json:async()=>({version:0,event:serial,seq:0,sync:[],
+      ...(lookup&&body.op==='poll'?{lookup:{kind:'cx_selection',request:'now'}}:{})})}
+  }
+  vm.runInNewContext(code('links.js'),c)
+  const settled=()=>new Promise(resolve=>setImmediate(resolve))
+  await settled()
+  assert.deepEqual(sent.map(s=>s.op),['poll','wait'])
+  assert.equal(sent[1].after,1)
+  assert.ok(!('selected' in sent[1]))
+  c.chosen.add(0)
+  await c.window.links.poll()
+  assert.deepEqual([...sent.at(-1).selected],[7])
+  assert.equal(waiting.length,1)
+  c.chosen.clear();c.chosen.add(1)
+  serial=2;lookup=true;waiting.shift()()
+  await settled()
+  assert.deepEqual(sent.slice(-3).map(s=>s.op),['poll','atoms','wait'])
+  assert.deepEqual([...sent.at(-2).ids],[9])
+  assert.equal(sent.at(-1).after,2)
 })

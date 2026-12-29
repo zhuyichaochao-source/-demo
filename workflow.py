@@ -6,6 +6,9 @@ decision function. The worker never receives structure or attachment bytes.
 from __future__ import annotations
 from pathlib import Path
 import importlib.util
+import hashlib
+from concurrent.futures import Future
+from workflow_tools import Cancelled, Inference, UnsupportedTools
 import json
 import math
 import queue
@@ -138,9 +141,16 @@ def interfaces(context):
                 menu[b]['replay_simulation']=('', '回放这个引擎最近完成的本机模拟。参数 []。')
     if context.get('ui_api')==1 and web.enabled(context):
         menu['workspace'] = {
+            'scene_guide':('i','按需查阅一个示例。章节号 1 测距、2 染色、3 视角与坐标、4 帧与窗口、'
+                               '5 历史回查、6 跨软件、7 读数核对、8 异常处理。示例不提供执行授权。'),
             'panel':('s','打开指定面板。传入 apps、simulation、replay、history、activity、sync、geometry、trajectory、examples 或 search_results。打开面板不会执行模拟、同步或导出。'),
             'reset_view':('', '仅重置主视图镜头，保留选区和配色。参数 []。')
         }
+        if context.get('data_api')==1:
+            if sum(f['kind']=='table' and f['backend'] in FILES and f['backend']!='blast' for f in context['files'])>=2:
+                menu['workspace']['cross_table']=('sssssss','DuckDB 跨表精确匹配。左文件、左键列、左值列、右文件、右键列、右值列、模式 all/max/min。按左值选极值，键列数值与单位匹配。')
+            if context.get('player_distance') is True:
+                menu.setdefault('vmd',{})['player_distance']=('iis','MDAnalysis 独立回放当前帧测距。两个从 1 开始的全局原子索引，边界 pbc（周期最小镜像）或 direct（直接距离）。')
         if context.get('md_api')==1:
             menu['workspace']['file_guide']=('s','查阅本机版本的文件说明。参数仅限 自备输入、内置示例、轨迹导入 或 结果包，提供全部引擎资料。')
         for b in context['native']:
@@ -180,6 +190,10 @@ def validate(menu, backend, call):
             valid = type(value) in (int, float) and abs(value) <= 1e30 and math.isfinite(value)
         if not valid:
             raise ValueError('参数类型或取值不符合接口。')
+    if tool=='cross_table' and args[-1] not in ('all','max','min'):
+        raise ValueError('跨表方式应为 all、max 或 min。')
+    if tool=='player_distance' and (min(args[:2])<1 or args[0]==args[1] or args[2] not in ('pbc','direct')):
+        raise ValueError('请给出两个不同的原子索引和 pbc 或 direct。')
     if backend=='chimerax':cx.validate(tool,args)
     if tool=='run_simulation' and (args[0] not in (1000,5000,10000,20000) or not 80<=args[1]<=160):
         raise ValueError('模拟时长或温度超出允许的范围。')
@@ -227,9 +241,9 @@ def run(data, exchange, infer=None):
     menu = interfaces(ctx)
     labels = ' | '.join(b+'='+NAMES[b] for b in menu)
     product = SKILL.parents[2] if web_mode and ctx.get('md_api') == 1 else None
-    prompt = loop.system_prompt(labels) + """
-你正在 BioDesk 网页中。只输出单个 JSON 对象，不输出代码块。调用工具前选后端。
-无论菜单有几项，均由你选择软件、接口、调用顺序和参数。自行检查回执，决定何时回查、追问、停止或报告结果。不得用上一轮结果冒充本轮新测量。每条调用必须有 args 数组。只能用已提供的接口。不要在 answer 中声称未经成功回执的结果。
+    preamble = loop.system_prompt(labels) + '\n只输出单个 JSON 对象，不输出代码块。调用工具前选后端。每条调用必须有 args 数组。\n'
+    prompt = """你正在 BioDesk 网页中。
+无论菜单有几项，均由你选择软件、接口、调用顺序和参数。自行检查回执，决定何时回查、追问、停止或报告结果。不得用上一轮结果冒充本轮新测量。只能用已提供的接口。不要在 answer 中声称未经成功回执的结果。
 结合 request 和 previous_question 理解多轮任务。dialogue 是较早的问答，query、asked 和 fields 是最近一轮待补充的问题。短回复可补齐或更正前文。结合上下文理解口语、同音错字、中文数字和用户指代。只问尚未确定的参数，不重复询问已知信息。
 用户明确要求且参数齐全的操作直接调用。只读请求不能改动，不能擅自扩大范围。要求等待确认时只追问，fields 用 ["confirmation"]。暂停、拒绝、取消时不执行。没有待确认操作时不要根据一句确认猜测任务。
 若特意等待用户确认且已确定下一条调用，可在 ask 中附加 proposal，格式为 {"backend":"已选软件标识","call":{"tool":"接口名","args":[]}}，args 按实际参数填写。previous_question.confirmed 为 true 表示用户已点击确认。文字答复须结合待确认内容区分确认、更改、取消或新请求。已确认时直接完成该项操作。若已收到该调用的回执，报告实际结果，切勿再次执行。
@@ -256,7 +270,9 @@ current 的链名从 pdb_chains 选择，多链未指定时询问。native 只�
         prompt += '\nrecent_operations 是同项目网页最近观察到的操作摘要，仅供理解上下文，不表示本次授权。PyMOL 处理历史原子请使用该条 target，如 "#7"。VMD 只能使用网页主视图与 VMD 的匹配轨迹帧，不能使用独立回放播放器的帧。找不到合适的历史操作时先追问。'
     # File adapters determine compatibility. Expose the file facts, not the adapter assignment.
     visible = dict(ctx, files=[{k:v for k,v in f.items() if k!='backend'} for f in ctx['files']])
-    turn = [{'role':'system','content':prompt},
+    if web_mode:
+        prompt += '\nbackend 是兼容软件标识。网页 pymol 和 vmd 操作默认在网页完成。仅凭软件标识不可声称已调用桌面软件，报告结果以回执中的 executor 和 verification 为准。中断后核对已执行的步骤，不要重复提交。'
+    turn = [{'role':'system','content':preamble+prompt},
             {'role':'user','content':compact({'request':q,'workspace':visible})}]
     previous = {}
     if data.get('previous'):
@@ -271,6 +287,9 @@ current 的链名从 pdb_chains 选择，多链未指定时询问。native 只�
         turn.insert(1,{'role':'user','content':compact({'previous_question':previous})})
     trace = []
     recall = web.page_reader(data.get('archive')) if web_mode else None
+    if isinstance(infer,Inference):
+        instructions = loop.native_guidance() + '\n本轮可选软件：' + labels + '\n' + prompt
+        infer.configure(menu,instructions,bool(recall))
 
     def dispatch(b):
         if b not in menu:
@@ -291,14 +310,22 @@ current 的链名从 pdb_chains 选择，多链未指定时询问。native 只�
             if consumed or pending!={'backend':b,'call':call}:
                 raise ValueError('本次按钮确认仅对应已展示的一条操作。')
             consumed = True
-        if tool=='file_guide':
-            text=loop.file_guide(args[0],product)
-            return dict(ok=True,text=text,result={'topic':args[0]})
-        if tool=='operation_history':
-            return activity.history(operations,args[0])
-        if tool=='shared_state':
-            shared=ctx['shared']
-            return dict(ok=True,result=shared,text=shared_project.describe(shared))
+        if tool in ('scene_guide','file_guide','operation_history','shared_state'):
+            if tool=='scene_guide':
+                text=loop.scene_guide([args[0]])
+                if isinstance(infer,Inference) and infer.native:
+                    text='示例中的 JSON 仅解释操作含义。实际调用请使用已提供的原生函数。\n'+text
+                result=dict(ok=True,text=text,result={'section':args[0]})
+            elif tool=='file_guide':
+                result=dict(ok=True,text=loop.file_guide(args[0],product),result={'topic':args[0]})
+            elif tool=='operation_history':
+                result=activity.history(operations,args[0])
+            else:
+                shared=ctx['shared']
+                result=dict(ok=True,result=shared,text=shared_project.describe(shared))
+            if isinstance(infer,Inference):
+                result['executor']=dict(surface='host',engine='BioDesk')
+            return result
         if b=='chimerax':
             cx.check_call(ctx,call,trace)
         if b in ('pymol','vmd'):
@@ -311,6 +338,8 @@ current 的链名从 pdb_chains 选择，多链未指定时询问。native 只�
         result = exchange(b,call)
         if not isinstance(result,dict) or type(result.get('ok')) is not bool or len(compact(result))>6000:
             raise ValueError('工作区回执无效或过长。')
+        if ctx.get('inside_'+b) and isinstance(infer,Inference):
+            result=dict(result,executor=dict(surface='desktop',engine=NAMES[b]))
         if result['ok'] and tool in ('restore_selection','cx_receive','load_sample','view','frame'):
             # A successful change invalidates the initial count. The browser
             # resolves current atom IDs before executing any subsequent edit.
@@ -332,11 +361,9 @@ current 的链名从 pdb_chains 选择，多链未指定时询问。native 只�
         event['request']=q
         if 'proposal' in last:
             event['proposal']=check_proposal(last,menu,ctx,operations)
+    if isinstance(infer,Inference):
+        event['inference']=infer.metadata()
     return event
-
-
-class Cancelled(Exception):
-    pass
 
 
 class Job:
@@ -349,6 +376,8 @@ class Job:
         self.expected = None
         self.last = time.monotonic()
         self.model = ''
+        self.infer = None
+        self.require_id = False
 
     def exchange(self, backend, call):
         if self.stop.is_set():
@@ -359,7 +388,9 @@ class Job:
             local['atom_serials']=self.resolve_target(call['args'][0])
             if self.stop.is_set():raise Cancelled()
         self.seq += 1
-        self.events.put({'type':'call','seq':self.seq,'backend':backend,'call':call,**local})
+        call_id = self.infer.call_id or 'bio_'+secrets.token_urlsafe(16)
+        self.events.put({'type':'call','seq':self.seq,'call_id':call_id,'backend':backend,
+                         'call':call,'inference':self.infer.metadata(),**local})
         try:
             receipt = self.receipts.get(timeout=125)
         except queue.Empty:
@@ -369,16 +400,11 @@ class Job:
         return receipt
 
     def worker(self, data, complete):
-        def infer(messages):
-            if self.stop.is_set():
-                raise Cancelled()
-            response = complete(data,messages)
-            self.model = response.get('model',data['model'])
-            raw = response['choices'][0]['message']['content'].strip()
-            return json.loads(raw.removeprefix('```json').removeprefix('```').strip().removesuffix('```'))
         try:
             require_provider(data)
-            result = run(data, self.exchange, infer)
+            self.require_id = data.get('receipt_api')==2
+            self.infer = Inference(data,complete,self.stop)
+            result = run(data, self.exchange, self.infer)
         except Cancelled:
             return
         except PermissionError:
@@ -387,6 +413,9 @@ class Job:
             result={'type':'error','text':str(exc)[:260] or '本轮未产生有效结果。'}
         except Exception:
             result={'type':'error','text':'连接模型失败，请检查网络、服务和模型设置。'}
+        if self.infer:
+            self.model=self.infer.model
+            result['inference']=self.infer.metadata()
         self.events.put(dict(result,model=self.model))
 
     def cancel(self):
@@ -398,7 +427,55 @@ _jobs = {}
 _lock = threading.Lock()
 
 
+_responses = {}
+
+
 def step(d,complete,resolve_target=None):
+    """Replay a lost HTTP response without replaying a submitted mutation.
+
+    Each retry uses the original tab-private job ID and a fresh-per-message
+    client nonce. A second sender cannot change the accepted receipt. Initial
+    turns and cancellation clicks are never retried automatically.
+    """
+    if not d.get('id') or d.get('cancel') or 'request_id' not in d:
+        return _step(d,complete,resolve_target)
+    rid = d['request_id']
+    if not isinstance(rid,str) or not 20<=len(rid)<=100 or not isinstance(d['id'],str) or len(d['id'])>160:
+        raise ValueError('请求标识错误。')
+    token = (d['id'],rid)
+    fingerprint = hashlib.sha256(compact(d).encode()).digest()
+    now = time.monotonic()
+    with _lock:
+        for key,(stamp,_,future) in list(_responses.items()):
+            if future.done() and now-stamp>180:
+                _responses.pop(key)
+        if token in _responses:
+            _,saved,future = _responses[token]
+            if fingerprint!=saved:
+                raise ValueError('重试请求的回执内容已改变。')
+            owner=False
+        else:
+            if len(_responses)>=1024:
+                oldest=next((k for k,(_,_,f) in _responses.items() if f.done()),None)
+                if oldest is None:
+                    raise ValueError('请求过于频繁，请稍后重试。')
+                _responses.pop(oldest)
+            owner=True
+            future = Future()
+            _responses[token]=(now,fingerprint,future)
+    if owner:
+        try:
+            future.set_result(_step(d,complete,resolve_target))
+        except Exception:
+            # Avoid retaining the full request and any exception traceback.
+            with _lock:
+                _responses.pop(token,None)
+            future.set_exception(ValueError('请求未被接受，请先检查历史记录。'))
+            raise
+    return future.result(timeout=10)
+
+
+def _step(d,complete,resolve_target=None):
     """Long poll a single browser step. A turn ID is private to this tab."""
     now = time.monotonic()
     with _lock:
@@ -420,8 +497,13 @@ def step(d,complete,resolve_target=None):
                 _jobs.pop(key).cancel()
                 return {'type':'cancelled'}
             if job.expected is not None:
-                if d.get('seq') != job.expected or 'receipt' not in d:
+                seq,call_id = job.expected
+                if type(d.get('seq')) is not int or d['seq']!=seq or 'receipt' not in d:
                     raise ValueError('回执序号错误。')
+                if (job.require_id or 'call_id' in d) and d.get('call_id')!=call_id:
+                    raise ValueError('回执的调用标识不匹配。')
+                if not isinstance(d['receipt'],dict) or type(d['receipt'].get('ok')) is not bool or len(compact(d['receipt']))>6000:
+                    raise ValueError('工作区回执无效或过长。')
                 job.expected = None
                 job.receipts.put(d['receipt'])
             elif 'receipt' in d:
@@ -433,7 +515,7 @@ def step(d,complete,resolve_target=None):
         return {'id':key,'type':'pending'}
     with _lock:
         if event['type']=='call':
-            job.expected = event['seq']
+            job.expected = (event['seq'],event['call_id'])
         else:
             _jobs.pop(key,None)
     return dict(event,id=key)

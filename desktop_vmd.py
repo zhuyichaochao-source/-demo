@@ -96,7 +96,10 @@ def _watch(proc,folder,key):
     try:
         proc.wait()
     finally:
-        with _lock:_sessions.pop(key,None)
+        with _lock:closed=_sessions.pop(key,None)
+        if closed:
+            import workbench
+            workbench.desktop_closed(closed.get('project'),key)
         proc.stdin.close()
         folder.cleanup()
 

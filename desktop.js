@@ -137,7 +137,11 @@ window.bioDesktop=(()=>{
      status.hidden=false;launch.classList.add('linked')
      launch.title='将已连接的 PyMOL 窗口带到前台'
      window.recommendations?.record('openMol')
-     monitor=setInterval(()=>poll(),500)
+     // Confirm startup once before switching an independent window to its heartbeat.
+     let idle=7
+     monitor=setInterval(()=>{
+       if(shared()||++idle>=8){idle=0;return poll()}
+     },500)
      launch.textContent='显示 PyMOL';window.links?.refresh()
  }
  async function join(id){
@@ -166,7 +170,7 @@ window.bioDesktop=(()=>{
    coordinateFrame=null;lastWeb={};lastRemote=null
    if(!syncing)poll()
  }
- return {open,loaded,join,detach,syncChanged,refreshActivity:async()=>{
+ return {open,loaded,join,detach,syncChanged,closed:id=>{if(session===id)detach(false)},refreshActivity:async()=>{
    if(syncing)await syncing
    if(session)await poll()
  },context:()=>meta}

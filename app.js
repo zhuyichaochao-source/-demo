@@ -29,27 +29,31 @@ log.scrollTop=0;log.innerHTML='<h3>想怎么看这个结构？</h3><p>选择「�
 ;['切换到球棍模型','把结构染成紫色','开始自动旋转','载入双链示例并测量首个 Cα 距离'].forEach((q,i)=>{const b=document.createElement('button');b.className='card';b.innerHTML='<span>'+['◈','◉','⟳','↔'][i]+'</span>'+q;b.onclick=()=>send(q);log.append(b)})
 }
 suggestions()
-const v=$3Dmol.createViewer($('view'),{backgroundAlpha:0,antialias:true,preserveDrawingBuffer:true})
+const v=window.bioRenderer=BioMol.primary($('view'))
+function ribbonStyle(color){
+ return window.viewerLayout ? {color:color||window.viewerLayout.ribbon(),arrows:true,thickness:.38} : {color:color||'spectrum',thickness:.5}
+}
 function paint(){
 window.bioSelection?.track()
 window.geometryUI?.refresh()
 const c=tint?{color:colors[tint]}:{colorscheme:'Jmol'}
-v.setStyle({},[{cartoon:{color:colors[tint]||'spectrum',thickness:.5}},{stick:{...c,radius:.15},sphere:{...c,scale:.23}},{sphere:c},{line:{...c,linewidth:2}}][mode])
+v.setStyle({},[{cartoon:ribbonStyle(colors[tint])},{stick:{...c,radius:.15},sphere:{...c,scale:.23}},{sphere:c},{line:{...c,linewidth:2}}][mode])
 decorate();v.render();Array.from($('styles').children).forEach((b,i)=>b.classList.toggle('active',mode===i))
 window.commandCompletion?.refresh()
 }
 function rotate(on){const changed=spin!==on;spin=on;if(changed)window.recommendations?.record(on?'rotate':'stop');v.spin(on?'y':false,.6);document.querySelector('.float').lastChild.classList.toggle('active',on)}
 function reset(){
  window.viewTools?.beforeReset()
- const view=$('view'),aspect=view.clientWidth/Math.max(1,view.clientHeight)
  rotate(false);v.setView([0,0,0,0,0,0,0,1]);v.zoomTo()
- v.zoom(Math.min(1.17,Math.max(.5,aspect*1.12)));v.render();window.viewTools?.afterReset()
+ // Orient only the bundled example, leaving model coordinates untouched.
+ if(idx===0&&window.viewerLayout){v.rotate(-35,'y');v.rotate(30,'x')}
+ v.zoom(1.14);v.render();window.viewTools?.afterReset()
 }
 const formats={}
 function load(i,advance=false){
 if(typeof frameSlot!=='undefined'&&i!==frameSlot)stop()
 if(!formats[i]&&!samples[i].match(/^(ATOM  |HETATM)/m))throw Error('未找到 PDB 原子记录。')
-const m=v.addModel(samples[i],formats[i]||'pdb'), a=m.selectedAtoms({})
+const m=window.bioData?.modelFor(i)||v.addModel(samples[i],formats[i]||'pdb'), a=m.selectedAtoms({})
 if(!a.length||a.some(p=>![p.x,p.y,p.z].every(Number.isFinite))){v.removeModel(m);throw Error('坐标无效。')}
 if(formats[i]==='xyz')a.forEach((p,k)=>{p.serial=k+1})
 if(current&&idx!==i){projectID=crypto.randomUUID();window.links?.changed()}
@@ -58,7 +62,7 @@ const sameAtoms=advance&&idx===i&&a.length===atoms.length&&a.every((p,k)=>{
  return p.serial===old.serial&&p.atom===old.atom&&p.resi===old.resi&&p.chain===old.chain&&p.resn===old.resn&&p.icode===old.icode
 })
 if(current)v.removeModel(current);current=m
-idx=i;model.selectedIndex=i;atoms=a
+idx=i;model.selectedIndex=i;atoms=a;v.use(m)
 window.bioFlow?.syncSession?.()
 if(!sameAtoms){mode=a.filter(p=>p.atom==='CA').length>=4?0:1;tint=''}
 if(!sameAtoms)window.deskActivity?.clear()
@@ -132,12 +136,13 @@ function previewImage(blob,web=false){
  $('download').href=$('img').src=URL.createObjectURL(blob)
  $('preview').showModal()
 }
-$('save').onclick=()=>{
+$('save').onclick=async()=>{
  const end=window.analysisDesk.begin('网页 · 导出 PNG')
  const fail=()=>{end('图片生成失败。',null,true);msg('无法生成当前画面，请检查 WebGL。')}
  try{
    v.render()
-   const canvas=v.getCanvas(),size=canvas.width+' × '+canvas.height
+   await window.bioRenderer?.ready()
+   const canvas=window.bioRenderer?.capture?.()||v.getCanvas(),size=canvas.width+' × '+canvas.height
    canvas.toBlob(blob=>{
      if(!blob?.size)return fail()
      end(size+' · '+Math.ceil(blob.size/1024)+' KB',()=>previewImage(blob,true))
@@ -313,6 +318,7 @@ function annotate(ids){
  window.deskActivity?.atom('label',[a.index])
 }
 function row(label,ids,selected=false,savedName){
+ if(window.viewerLayout)return window.viewerLayout.row(label,ids,selected,savedName)
  const el=make('div',$('rows'),'');el.className='obj'
  const b=make('button',el,label,e=>selected?focusOn(ids):choose(ids,e.shiftKey))
  b.title=label+' · 点击选择';if(selected)b.className='chosen'
@@ -327,7 +333,7 @@ let chains,residues
 function decorate(){
  for(const [color,ids] of colorGroups()){
  const key=selection(ids)
- const style=mode===0?{cartoon:{color,thickness:.5},sphere:{color,scale:.28}}:mode===1?{stick:{color,radius:.15},sphere:{color,scale:.26}}:mode===2?{sphere:{color}}:{line:{color,linewidth:3},sphere:{color,scale:.16}}
+ const style=mode===0?{cartoon:ribbonStyle(color),sphere:{color,scale:.28}}:mode===1?{stick:{color,radius:.15},sphere:{color,scale:.26}}:mode===2?{sphere:{color}}:{line:{color,linewidth:3},sphere:{color,scale:.16}}
  v.setStyle(key,style)
  }
  // Local styles and local colors are independent. Neither the global render
@@ -350,7 +356,7 @@ function decorate(){
  $('undoColor').disabled=!historyColors.length
  $('dropColor').disabled=!dyes.size
  const highlight=[...chosen].filter(i=>!overrides.has(i))
- if(highlight.length)v.setStyle(selection(highlight),{...(mode===0?{cartoon:{color:'#ff52bc',thickness:.5}}:{}),sphere:{color:'#ff52bc',scale:mode===2?1.035:.36},stick:{color:'#ff74c8',radius:.16}})
+ if(highlight.length)v.setStyle(selection(highlight),{...(mode===0?{cartoon:ribbonStyle('#ff52bc')}:{}),sphere:{color:'#ff52bc',scale:mode===2?1.035:.36},stick:{color:'#ff74c8',radius:.16}})
  if(hiddenAtoms.size)v.setStyle(selection(hiddenAtoms),{})
  $('rows').replaceChildren()
  row(model.options[idx].text,indices(atoms))
@@ -361,6 +367,7 @@ function decorate(){
  $('ruler').classList.toggle('active',ruling)
  $('selection').textContent=ruling?(first?'再点一个原子':'点击第一个原子'):chosen.size?(ident(atoms[chosen.values().next().value])+(chosen.size>1?' 等 '+chosen.size+' 原子':'')):''
  hint.hidden=true
+ window.viewerLayout?.refresh()
 }
 function distance(a,b,announce=true){
  const text=Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z).toFixed(2)+' Å'
@@ -408,6 +415,7 @@ function initPicking(sameAtoms=false){
    residues.get(key).push(a.index)
   }
   seq.scrollLeft=0
+  window.viewerLayout?.sequence()
  }
  v.setClickable({},true,pick)
  v.setHoverDuration(110)
@@ -574,27 +582,17 @@ function readCurve(txt,n,name){
 function chart(txt,n,name='数据曲线',save=true){
  const {header:headers,rows,legend=[],units,warning}=readCurve(txt,n,name)
  const size=rows[0].length
+ if(graph)window.bioCharts?.dispose(graph)
  $('curveBox').hidden=false;$('curveBox').replaceChildren()
  if(warning)make('small',$('curveBox'),warning).className='problem'
  const row=make('div',$('curveBox'),'');row.className='row'
  const pick=make('select',row,'');for(let i=1;i<size;i++)pick.add(new Option(headers[i]||legend[i-1]||'列 '+(i+1),i))
- const readout=make('small',row,''),cv=make('canvas',$('curveBox'),'');cv.width=960;cv.height=300
- const c=cv.getContext('2d')
+ const readout=make('small',row,''),cv=make('div',$('curveBox'),'')
  function draw(at=rows.length-1){
- const j=+pick.value;let lo=Infinity,hi=-Infinity,x0=Infinity,x1=-Infinity
- for(const r of rows){lo=Math.min(lo,r[j]);hi=Math.max(hi,r[j]);x0=Math.min(x0,r[0]);x1=Math.max(x1,r[0])}
- const x=r=>120+810*(r[0]-x0)/(x1-x0||1),y=r=>250-210*(r[j]-lo)/(hi-lo||1)
- c.clearRect(0,0,960,300);c.font='19px monospace';c.fillStyle='#cad1e2';c.fillText(hi.toPrecision(5),2,45);c.fillText(lo.toPrecision(5),2,254);c.fillText(x0,120,285);c.fillText(x1,850,285)
- c.strokeStyle='#75e6c8';c.lineWidth=3;c.beginPath();for(const r of rows)c.lineTo(x(r),y(r));c.stroke()
- c.fillStyle='#ffa6da';c.beginPath();c.arc(x(rows[at]),y(rows[at]),7,0,Math.PI*2);c.fill()
- c.beginPath();c.moveTo(x(rows[at]),40);c.lineTo(x(rows[at]),250);c.setLineDash([5,5]);c.strokeStyle='#ffa6da';c.stroke();c.setLineDash([])
- const unit=units?.[j]
- readout.textContent=(headers[0]||'X')+' '+rows[at][0]+' · '+rows[at][j]+(unit?' '+unit:'')+'　共 '+rows.length+' 点'
- cv.onclick=e=>{
-   const target=e.offsetX*960/cv.clientWidth
-   const at=rows.reduce((best,r,i)=>Math.abs(x(r)-target)<Math.abs(x(rows[best])-target)?i:best,0)
-   window.analysisDesk.point(at).catch(e=>msg(e.message))
- }
+   const j=+pick.value,unit=units?.[j]
+   readout.textContent=(headers[0]||'X')+' '+rows[at][0]+' · '+rows[at][j]+(unit?' '+unit:'')+'　共 '+rows.length+' 点'
+   window.bioCharts?.plot(cv,{rows,x:r=>r[0],y:j,index:at,unit,xUnit:units?.[0],
+     label:pick.selectedOptions[0].text,onPick:k=>window.analysisDesk.point(k).catch(e=>msg(e.message))})
  }
  graph=cv;pick.setAttribute('aria-label','曲线指标')
  pick.onchange=()=>{draw($('rowMatch')?.checked&&rows.length===frames.length?frameNo:undefined);window.analysisDesk.clearPoint()};draw()
@@ -618,6 +616,7 @@ function hits(txt){
  }
 }
 async function readFile(f){
+ if(window.bioData?.handlesOne(f))return window.bioData.importFiles([f])
  if(/\.(xtc|dcd)$/i.test(f.name)){
  if(f.size>20000000)throw Error('轨迹预览支持 20 MB 以内文件。')
  if(formats[idx]&&formats[idx]!=='pdb')throw Error('请先加载配套的 PDB。')

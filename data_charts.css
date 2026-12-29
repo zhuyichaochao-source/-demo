@@ -1,0 +1,55 @@
+/* SVG series use measured coordinates. The active sample is kept separate
+   so that scrubbing a frame does not rebuild the full trace. */
+.bd-trace, #geoChart.bd-trace {
+  position: relative; display: block; min-width: 0; width: 100%; height: 132px;
+  box-sizing: border-box; border: 0; border-radius: 4px; background: #192532;
+  overflow: hidden; cursor: crosshair; touch-action: pan-y;
+}
+.bd-trace:focus-visible { outline: 2px solid #5aafa0; outline-offset: 2px }
+.mdMetric .bd-trace { height: clamp(125px, 18vh, 194px) }
+.bd-trace .bd-plot { position: absolute; inset: 0 }
+.bd-cursor { position: absolute; top: 18px; bottom: 24px; border-left: 1px dashed #ffd2ae; pointer-events: none }
+.bd-point {
+  position: absolute; width: 9px; height: 9px; transform: translate(-60%,-50%);
+  border-radius: 50%; background: #ffd2ae; box-shadow: 0 0 0 2px #192532;
+}
+.bd-trace-hint {
+  position: absolute; z-index: 1; top: 4px; background: #f7f5ee; color: #253a4d;
+  font: 11px/18px ui-monospace, monospace; pointer-events: none; box-shadow: 0 1px 3px #11223355;
+  padding: 1px 5px; border-radius: 2px; white-space: nowrap; max-width: 100%; overflow: hidden;
+}
+@media (max-height: 600px) { #curveBox .bd-trace { height: 100px } }
+
+/* Zoomable Saguaro feature track with ordinary residue buttons above. */
+#bd-sequence {
+  display: flex; align-items: center; height: 24px; flex: none; min-width: 0;
+  padding: 0 10px 3px; gap: 6px; background: var(--pv-cell,#f8f7f4);
+  color: var(--pv-dim,#334554); border-bottom: 1px solid var(--pv-border,#cfd1d4);
+}
+#bd-sequence > button {
+  font: 11px system-ui; color: inherit; width: 49px; min-height: 18px;
+  padding: 0; border: 0; background: none; text-align: left;
+}
+#bd-sequence > button:hover, #bd-sequence > button[aria-pressed=true] {
+  color: #146d59; text-decoration: underline; text-underline-offset: 3px;
+}
+#bd-sequence.bd-expanded { height: 53px; padding-top: 3px }
+#bd-sequence.bd-expanded #bd-sequence-track { height: 46px }
+body.pv .pv-center #sequence:has(+ #bd-sequence.bd-expanded) {
+  height: 0; min-height: 0; padding-block: 0; overflow: hidden; visibility: hidden
+}
+#bd-sequence-track { flex: 1; height: 19px; min-width: 0; overflow: hidden }
+#bd-sequence[hidden] { display: none }
+body.pv .pv-center #sequence:has(+ #bd-sequence) {
+  min-height: 39px; padding-bottom: 1px; border-bottom: 0;
+}
+body:not(.pv) #bd-sequence {
+  position: absolute; bottom: 106px; left: 12px; right: 12px; z-index: 2; border-radius: 4px;
+}
+
+/* The editor keeps the original floating toolbar and a bottom detail strip. */
+body:not(.pv) section:has(#bd-sequence:not([hidden])) { --bd-track-height: 24px }
+body:not(.pv) section:has(#bd-sequence.bd-expanded:not([hidden])) { --bd-track-height: 53px }
+body:not(.pv) section:has(#bd-sequence) :is(#view,.float,#workspace) {
+  margin-bottom: var(--bd-track-height,0px);
+}

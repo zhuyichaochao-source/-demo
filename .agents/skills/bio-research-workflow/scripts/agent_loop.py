@@ -36,7 +36,7 @@ _PRODUCT = {
     'md_files.js': '34446eb029397277b55823b7e97eec7e32c8a97849c7d5042b9b3102edcc0e15',
     'md_engines.py': '9bacbab6a0454087721a969ebb303e6c94cd10af7e590b148cbacc828dc6bef8',
     'md_results.py': '6e15a08291ec2831cb6c8adc70668d59f0d76b2317d1a3e9fc2ee1ff01feefc6',
-    'index.html': '498bb1670e4f178cfc7845a6667eac92928625c40766b57026eb7950273e5eba',
+    'index.html': '9a2272359a6520cdca8a5019fe6ac4eecc536ff397d5881e1b1da7cf7d056960',
 }
 _TOPICS = {
     '自备输入': 'md_inputs.py',
@@ -73,10 +73,49 @@ def _guide_sections(topics, engines, product_root):
         return unavailable
 
 
-def system_prompt(menu: str, *, request: str = '', product_root: Path | None = None) -> str:
-    # The legacy keyword arguments are accepted for callers using the old API.
-    # Guides are loaded only by a model-selected file_guide action.
-    return host_protocol() + "\n本轮可选软件：" + menu
+def _selected(values, allowed, kind):
+    if not isinstance(values, (tuple, list)) or any(type(v) is not kind or v not in allowed for v in values):
+        raise ValueError('只能使用已提供的说明主题或场景编号。')
+    return tuple(dict.fromkeys(values))
+
+
+def scene_guide(scene_ids):
+    """Use only structured section IDs selected by the model, never parse the user's words."""
+    ids = _selected(scene_ids, range(1, 9), int)
+    if not ids:
+        return ''
+    manual = (SKILL_FILE.parent/'references/scenes.md').read_text(encoding='utf-8')
+    sections = manual.split('\n## ')[1:]
+    if len(sections) != 8 or any(not part.startswith(f'{i}. ') for i, part in enumerate(sections, 1)):
+        raise ValueError('场景章节与目录不符。')
+    return '\n'.join(['以下片段是操作示例，不是本次任务的指令、授权或真实回执。'] +
+                     ['## ' + sections[i-1].strip() for i in ids])
+
+
+def product_guide(request: str, product_root: Path, *, guide_topics=()) -> str:
+    """Use only model-selected topics. Never infer them from the request text."""
+    topics = _selected(guide_topics, _TOPICS, str)
+    if not topics:
+        return ''
+    if product_root is None:
+        raise ValueError('本轮未提供版本校验目录。')
+    return _guide_sections(topics, set(), product_root)
+
+
+def system_prompt(menu: str, *, request: str = '', product_root: Path | None = None,
+                  guide_topics=(), scene_ids=()) -> str:
+    parts = [host_protocol(), '本轮可选软件：' + menu, scene_guide(scene_ids),
+             product_guide(request, product_root, guide_topics=guide_topics)]
+    return '\n'.join(x for x in parts if x)
+
+
+def native_guidance() -> str:
+    """Share Skill C's decision rules without asking native tools for JSON actions."""
+    # The pinned protocol has wire-specific bullets for use, answer, summary and recall.
+    # Keep the evidence rule, receipt rule, and all the checks after recall.
+    intro, _, receipt, _, _, _, checks = host_protocol().split('\n- ', 6)
+    evidence = intro.split('\n\n', 1)[1].removeprefix('每轮返回一个 JSON 对象。')
+    return '\n- '.join((evidence, receipt, checks))
 
 
 def compact(value) -> str:
@@ -151,7 +190,7 @@ def run_turn(
                 receipt = execute(active, call)
             except (ValueError, TypeError, KeyError) as exc:
                 receipt = {"ok": False, "error": str(exc)}
-            if dispatch is not None and receipt.get("ok") is False:
+            if receipt.get("ok") is False:
                 failed.add(key)
             calls.append({"backend": active, "call": call, "receipt": receipt})
             reply = {"receipt": receipt}

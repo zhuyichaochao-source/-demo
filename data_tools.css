@@ -1,0 +1,16 @@
+#dataDesk{box-sizing:border-box;width:min(740px,94vw);max-height:88dvh;overflow:auto;padding:18px 22px 22px;color:inherit;background:var(--pv-bg,#1b2537);border:1px solid var(--line,#435267);border-radius:8px}
+#dataDesk h3{font-size:14px;margin:20px 0 8px}
+#dataDesk :is(p,small,.dataNotice),#dataPbcResult{font-size:13px;line-height:1.6;overflow-wrap:anywhere}
+#dataDesk .dataNotice{color:var(--pv-alert,#ffaeae)}
+#dataDesk .dataClose{margin-left:auto}
+#dataDesk .dataScroll{overflow:auto;max-height:34dvh}
+#dataDesk table{width:100%;font-size:12px;white-space:nowrap;font-variant-numeric:tabular-nums;border-collapse:collapse}
+#dataDesk :is(th,td){padding:6px 8px;text-align:left;border-bottom:1px solid var(--line,#435267)}
+#dataDesk th{position:sticky;top:0;background:var(--pv-bg,#1b2537);font-weight:600}
+#dataDesk .dataJoin{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+#dataDesk label{font-size:12px;display:flex;flex-direction:column;gap:3px}
+#dataDesk select{min-width:0;max-width:100%}
+:is(#dataDesk,#dataWindow) .dataRow{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:8px 0}
+#dataWindow{font-size:12px;border-block:1px solid var(--line,#435267);padding:0 0 6px;margin-block:10px}
+#dataWindow input{width:7em;min-width:0}
+@media(max-width:560px){#dataDesk{padding:10px}#dataDesk .dataJoin{grid-template-columns:repeat(2,minmax(0,1fr))}#dataDesk .dataJoin label:nth-child(3n+1){grid-column:1/-1}}

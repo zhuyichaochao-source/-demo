@@ -16,6 +16,26 @@ _tickets={}
 _lock=threading.RLock()
 NAMES={'pymol':'PyMOL','vmd':'VMD','chimerax':'ChimeraX','web':'网页'}
 DESKTOPS={'vmd','pymol'}
+EVENT_TIMEOUT=8.0
+
+
+def _signal(room):
+    '''Wake every owner request. The event cursor is independent of edit permission versions.'''
+    with room['wake']:
+        room['event']+=1
+        room['wake'].notify_all()
+
+
+def desktop_closed(project,sid):
+    # Called after releasing the adapter's lock, so these locks always nest in
+    # the same order as an ordinary control request.
+    if not project:return
+    with _lock:room=_rooms.get(project)
+    if not room:return
+    with room['guard']:
+        if any(room.get(k)==sid for k in ('pymol','vmd','chimerax')):
+            _announce(room)
+
 
 
 def _live(room,kind):
@@ -57,9 +77,10 @@ def _create(d):
         ids=_ids(pdb)
         if not ids or len(set(ids))!=len(ids) or (frames and ids!=_ids(frames[0])):ids=[]
     except ValueError:ids=[]
+    guard=threading.RLock()
     return dict(project=key,page=d['page'],label=d.get('label','PDB'),pdb=pdb,frames=frames,
                 demo=d.get('demo') is True,ids=set(ids),selected=[],frame=1,seen=time.monotonic(),
-                guard=threading.RLock(),web_seq=0,web_ack=0,peers=None,members=[],version=0,
+                guard=guard,wake=threading.Condition(guard),event=0,waiters=0,web_seq=0,web_ack=0,peers=None,members=[],version=0,
                 picked=0,last_frame=None,last_selection=None,open_sync=False)
 
 
@@ -71,9 +92,10 @@ def _update(r,data):
     ids=data.get('selected')
     if isinstance(ids,list) and len(ids)<=60000 and all(type(i) is int and i in r['ids'] for i in ids):
         r['selected']=list(dict.fromkeys(ids))
-    if data.get('ack')==r['web_seq']:
+    if data.get('ack')==r['web_seq'] and r['web_ack']<r['web_seq']:
         r['web_ack']=r['web_seq']
         r['open_sync']=False
+        r['wake'].notify_all()
     if 'operations' in data:
         history=data['operations']
         r.pop('operations',None)
@@ -96,9 +118,9 @@ def agent_history(data,key,kind,sid):
     with r['guard']:
         if r.get(kind)!=sid or not _live(r,kind):return
         page=r['page']
-        if 'operations' not in r and time.monotonic()-r['seen']>6:return
+        if 'operations' not in r and not r['waiters'] and time.monotonic()-r['seen']>6:return
         refresh=r.setdefault('refresh_history',threading.Event())
-    # A click immediately followed by a desktop prompt can beat the 500 ms poll.
+        _signal(r)
     # Require the owner to refresh its snapshot without holding the room lock.
     if not refresh.wait(2):return
     with r['guard']:
@@ -117,6 +139,7 @@ def agent_history(data,key,kind,sid):
         with r['guard']:
             if r.get('lookup') or r['page']!=page or r.get(kind)!=sid:raise ValueError(error)
             r['lookup']=(lookup,done)
+            _signal(r)
         try:
             done.wait(4)
             with r['guard']:
@@ -145,6 +168,7 @@ def send_selection_to_chimerax(project,sid):
         page=r['page']
         r.pop('response',None)
         r['lookup']=(request,done)
+        _signal(r)
     try:
         if not done.wait(4):raise ValueError(error)
         with r['guard']:
@@ -187,6 +211,7 @@ def _announce(r):
     signature=(*flags,r['version'])
     if signature!=r['peers']:
         r['peers']=signature
+        _signal(r)
         for kind,s in (('pymol',mol),('vmd',vm),('chimerax',cx)):
             if not s:continue
             root=s.get('root') or s['path']
@@ -199,13 +224,14 @@ def _announce(r):
                     tmp.replace(root/(name+'.txt'))
                 except OSError:pass
     return dict(pymol=flags[0],vmd=flags[1],chimerax=flags[2],seq=r['web_seq'],sync=r['members'],
-                version=r['version'],openSync=r['open_sync'])
+                version=r['version'],event=r['event'],openSync=r['open_sync'],
+                closed={k:r[k] for k in ('pymol','vmd','chimerax') if not live[k] and r.get(k)})
 
 
 def _relay(r):
     """Only bridge explicit desktop pairs. No web state enters this path."""
     if not DESKTOPS.issubset(r['members']):return
-    if 'web' in r['members'] and time.monotonic()-r['seen']<2:return
+    if 'web' in r['members'] and (r['waiters'] or time.monotonic()-r['seen']<2):return
     mol=_live(r,'pymol')
     if not mol or not _live(r,'vmd'):
         _announce(r)
@@ -334,11 +360,9 @@ def _web(r,settings=False):
         r['open_sync']=settings
         r['web_seq']+=1
         seq=r['web_seq']
-    # Give the linked tab first chance to focus itself. Never open a URL from the client.
-    deadline=time.monotonic()+1.8
-    while time.monotonic()<deadline:
-        if r['web_ack']>=seq:return '已定位到原网页。'
-        time.sleep(.075)
+        _signal(r)
+        if r['wake'].wait_for(lambda:r['web_ack']>=seq,timeout=1.8):
+            return '已定位到原网页。'
     with _lock:
         if r['web_ack']>=seq:return '已定位到原网页。'
         token=secrets.token_urlsafe(24)
@@ -364,6 +388,7 @@ def _resume(data):
             _set_members(r,keep if len(keep)>1 else [])
         r.pop('operations',None)
         r['page']=data['page'];r['web_ack']=r['web_seq'];r['seen']=time.monotonic()
+        _signal(r)
         return dict(_announce(r),project=key,pdb=_pdb(r),frames=r['frames'],label=r['label'],
                     frame=r['frame'],selected=r['selected'],demo=r['demo'],
                     settings=shared_project.settings(key),mdJob=r.get('md_job'))
@@ -377,6 +402,22 @@ def handle(data):
         with _lock:r=_rooms.get(key)
         if not r:raise ValueError('桌面项目已结束。')
         with r['guard']:
+            if data.get('op')=='wait':
+                # Waiting never publishes state. This avoids resurrecting the
+                # selection or history that was active when the wait started.
+                if data.get('page')!=r['page']:return {'moved':True}
+                after=data.get('after')
+                if type(after) is not int or after<0:raise ValueError('窗口事件版本无效。')
+                r['waiters']+=1
+                try:
+                    r['wake'].wait_for(lambda:r['event']!=after or data['page']!=r['page'],
+                                       timeout=EVENT_TIMEOUT)
+                finally:r['waiters']-=1
+                if data['page']!=r['page']:return {'moved':True}
+                # Keep the web owner live between the end of this wait and
+                # its next snapshot. The autonomous VMD relay must not race it.
+                r['seen']=time.monotonic()
+                return {'event':r['event']}
             if data.get('op')=='atoms':
                 pending=r.get('lookup')
                 if not pending or data.get('page')!=r['page'] or data.get('request')!=pending[0]['request']:

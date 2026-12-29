@@ -160,18 +160,20 @@ window.geometryUI=(()=>{
   function place(){
     if(root.hidden)return
     const h=root.parentElement.clientHeight,w=root.parentElement.clientWidth
-    const top=Math.round($('pickbar').offsetTop+$('pickbar').offsetHeight+10)
+    const web=!!window.viewerLayout
+    const top=web?10:Math.round($('pickbar').offsetTop+$('pickbar').offsetHeight+10)
     // On small screens the close button stays inside the scrollable panel.
     const start=h<520?8:Math.min(top,h-315)
     root.style.top=start+'px'
     root.style.maxHeight=Math.max(140,h-start-(h>=600?101:9))+'px'
     const view=$('view'),fit=w>=690
-    const inset=fit?(start-15)+'px 350px 102px 0px':'0px'
+    const fitted=web?'0px 360px 0px 0px':(start-15)+'px 350px 102px 0px'
+    const inset=fit?fitted:'0px'
     if(view.style.inset!==inset){view.style.inset=inset;v.resize()}
   }
   function open(next=0){
     if(root.hidden){
-      v.setBackgroundColor(0x101421,1)
+      if(!window.viewerLayout)v.setBackgroundColor(0x101421,1)
       previousWorkspace=!panel.hidden
       panel.hidden=true;root.hidden=false
       manual=false;origin.value='current'
@@ -181,7 +183,9 @@ window.geometryUI=(()=>{
   }
   function close(){
     resetChart();root.hidden=true;$('geometryOpen').setAttribute('aria-expanded','false')
-    $('view').style.inset='';v.setBackgroundColor(0xffffff,0);v.resize()
+    $('view').style.inset=''
+    if(!window.viewerLayout)v.setBackgroundColor(0xffffff,0)
+    v.resize()
     if(previousWorkspace)panel.hidden=false
     $('geometryOpen').focus()
   }
@@ -253,13 +257,6 @@ window.geometryUI=(()=>{
     updateFields();refresh();$('geoCalculate').click()
   })
   const graph=$('geoChart')
-  function svg(shape,attrs){
-    const el=document.createElementNS('http://www.w3.org/2000/svg',shape)
-    for(const [key,val] of Object.entries(attrs))el.setAttribute(key,val)
-    graph.append(el);return el
-  }
-  const xPos=i=>chart.count===1?177:48+i*258/(chart.count-1)
-  const yPos=v=>chart.min===chart.max?51:88-73*(v-chart.min)/(chart.max-chart.min)
   function render(r){
     const atomAxis=Object.hasOwn(rmsfLabels,r.metric)
     if(atomAxis){
@@ -270,32 +267,10 @@ window.geometryUI=(()=>{
     chart=r;message();$('geoPlot').hidden=false
     annotate(r)
     $('geoPlotTitle').textContent=(rmsfLabels[r.metric]||M.labels[r.metric])+' · '+r.unit
-    graph.setAttribute('aria-label',atomAxis?'按范围内原子次序显示 RMSF':'几何指标随帧号的变化')
-    graph.replaceChildren()
-    // Keep both extrema in each pixel group. The cursor and download
-    // retain the full, ordered measurements even on large atom sets.
-    const pts=[]
-    const stride=Math.ceil(r.count/512)
-    for(let i=0;i<r.count;i+=stride){
-      let lo=i,hi=i
-      for(let j=i+1;j<Math.min(i+stride,r.count);j++){
-        if(r.values[j]<r.values[lo])lo=j
-        if(r.values[j]>r.values[hi])hi=j
-      }
-      for(const k of [...new Set([lo,hi])].sort((a,b)=>a-b))pts.push(xPos(k)+','+yPos(r.values[k]))
-    }
-    for(const t of [0,.5,1]){
-      const y=15+73*t
-      svg('line',{x1:48,x2:306,y1:y,y2:y,stroke:'#303447','stroke-dasharray':'3 4'})
-      if(r.max!==r.min||t===.5)svg('text',{x:43,y:y+3,'text-anchor':'end',fill:'#a6acc9','font-size':9}).textContent=Number((r.max-(r.max-r.min)*t).toPrecision(4))
-    }
-    for(const i of new Set([0,Math.floor((r.count-1)/2),r.count-1]))
-      svg('text',{x:xPos(i),y:107,'text-anchor':'middle',fill:'#acb2ca','font-size':10}).textContent=atomAxis?'#'+r.serials[i]:r.start+i
-    svg('polygon',{points:[xPos(0)+',88',...pts,xPos(r.count-1)+',88'].join(' '),fill:'#72dac623'})
-    svg('polyline',{points:pts.join(' '),fill:'none',stroke:'#8ae5d1','stroke-linejoin':'round','stroke-width':2})
-    if(r.count<=30)r.values.forEach((v,i)=>svg('circle',{cx:xPos(i),cy:yPos(v),r:2.2,fill:'#8ae5d1'}))
-    svg('line',{id:'geoLine',y1:8,y2:90,stroke:'#cec2ff','stroke-dasharray':'3 3'})
-    svg('circle',{id:'geoDot',r:4,fill:'#d3c5ff',stroke:'#171923','stroke-width':1.3})
+    window.bioCharts.plot(graph,{rows:r.values,x:(_,k)=>r.start+k,index:0,unit:r.unit,
+      label:$('geoPlotTitle').textContent,integer:true,
+      xLabel:no=>atomAxis?'#'+r.serials[no-1]:String(no),xUnit:atomAxis?'':'帧',
+      onPick:k=>goto(r.start+k)})
     const cell=(id,name,val,no)=>{
       const el=$(id);el.replaceChildren()
       make('small',el,name+(no?atomAxis?' · #'+r.serials[no-1]:' · 帧 '+no:''));make('strong',el,val==null?'无定义':fmt(val))
@@ -313,10 +288,9 @@ window.geometryUI=(()=>{
   }
   function cursor(no){
     if(!chart)return
-    const i=no-chart.start,v=chart.values[i],x=xPos(i)
+    const i=no-chart.start,v=chart.values[i]
     $('geoSlider').value=no;$('geoCursor').textContent=(chart.serials?'#'+chart.serials[i]:'第 '+no+' 帧')+' · '+fmt(v)+' '+chart.unit
-    $('geoLine').setAttribute('x1',x);$('geoLine').setAttribute('x2',x)
-    $('geoDot').setAttribute('cx',x);$('geoDot').setAttribute('cy',yPos(v))
+    window.bioCharts.move(graph,i)
   }
   async function goto(no){
     if(!chart||window.bioFlow?.busy)return
@@ -328,11 +302,6 @@ window.geometryUI=(()=>{
   }
   $('geoSlider').oninput=e=>cursor(+e.target.value)
   $('geoSlider').onchange=e=>goto(+e.target.value)
-  graph.onclick=e=>{
-    const rect=graph.getBoundingClientRect()
-    const t=Math.max(0,Math.min(1,((e.clientX-rect.left)/rect.width*320-48)/258))
-    goto(chart.start+Math.round(t*(chart.count-1)))
-  }
   $('geoCSV').onclick=()=>{
     if(!chart)return
     const r=chart

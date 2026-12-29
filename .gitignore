@@ -18,3 +18,5 @@ __pycache__/
 *.xtc
 *.pdb
 /.tools/
+
+.deps/

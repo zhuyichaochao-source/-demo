@@ -9,7 +9,6 @@ from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
-import re
 import tempfile
 import threading
 import time
@@ -17,6 +16,7 @@ from unittest.mock import patch
 
 from browser_smoke import browser, server, QuietHandler
 import chimerax_bridge as cx
+from test_workflow import scripted
 
 
 def wait(page, expr, timeout=35):
@@ -42,8 +42,8 @@ def capture(p, name):
 def viewport(p,width,height):
     p.call('Emulation.setDeviceMetricsOverride',width=width,height=height,deviceScaleFactor=1,mobile=False)
     p.js("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true))))")
-    extents=p.js("""[...document.querySelectorAll('header button')].map(b=>{
-        const r=b.getBoundingClientRect();return [b.id,r.left,r.right,r.bottom,document.querySelector('header').getBoundingClientRect().bottom]})""")
+    extents=p.js("""[...document.querySelectorAll('.pv-rail button, .pv-actions button')].map(b=>{
+        const r=b.getBoundingClientRect();return [b.id,r.left,r.right,r.bottom,innerHeight]})""")
     assert all(a>=-1 and b<=width+1 and c<=d+1 for _,a,b,c,d in extents),(width,extents)
     if p.js("$('cxPanel').open"):
         assert p.js("$('cxPanel').scrollWidth<=$('cxPanel').clientWidth+1"),width
@@ -65,11 +65,29 @@ def assert_render(p):
     })()"""), 'ChimeraX returned a blank snapshot'
 
 
-def submit(p,text):
+@contextmanager
+def scripted_model(*commands):
+    """Stub only the model. Distances and operation results come from ChimeraX."""
+    decide=scripted(*(('chimerax',*call) for call in commands))
+    def complete(data,messages,**_):
+        action=decide(messages) if 'context' in data else []
+        return dict(model='test',choices=[dict(message=dict(content=json.dumps(action)))])
+    with patch.object(server,'complete',side_effect=complete) as provider:
+        yield
+        assert provider.called,'The model endpoint was not reached'
+
+
+def submit(p,text,*commands):
     wait(p,"!$('go').disabled")
     p.js(f"$('input').value={json.dumps(text)}")
-    p.click('#go')
-    wait(p,"!$('go').disabled",130)
+    with scripted_model(*commands):
+        p.click('#go')
+        wait(p,"!$('go').disabled",130)
+    turn=p.js('bioFlow.turns().at(-1)')
+    assert turn['status']=='answer' and turn['query']==text,turn
+    steps=turn['receipts']
+    assert [(r['call']['tool'],*r['call']['args']) for r in steps]==list(commands),steps
+    assert all(r['ok'] and r['backend']=='chimerax' for r in steps),steps
     return p.js("$('log').innerText.slice(-1300)")
 
 
@@ -79,10 +97,12 @@ def application():
         server.host=server.workbench.HOST=f'127.0.0.1:{http.server_port}'
         threading.Thread(target=http.serve_forever,daemon=True).start()
         try:
-            with browser() as p:
+            with patch.object(server,'catalog',return_value={'models':['test']}), \
+                    patch.dict(os.environ,BIODESK_TOOL_MODE='json'),browser() as p:
                 p.call('Page.navigate',url='http://'+server.host+'/')
                 wait(p,"document.readyState==='complete' && window.bioFlow?.enabled && window.links!=null")
-                p.js("provider.value='rules';provider.onchange();true")
+                p.js("provider.value='local';provider.dispatchEvent(new Event('change'));true")
+                wait(p,"selectedModel()==='test'")
                 yield p
         finally:
             with cx.lock:
@@ -98,6 +118,7 @@ def exercise(p):
     for w,h in [(1440,960),(1100,820),(990,780),(790,800),(390,844),(1440,960)]:
         viewport(p,w,h)
     capture(p,'home')
+    p.click('#pv-programs')
     p.click('#launch')
     wait(p,"$('mdAppList').querySelectorAll('[data-engine]').length===9")
     capture(p,'apps')
@@ -114,30 +135,32 @@ def exercise(p):
     wait(p,"$('cxResult').innerText.includes('5.000 Å')")
     capture(p,'distance')
     p.click('#cxClose')
-    result=submit(p,'在 ChimeraX 将选区染成蓝色并聚焦，然后测量距离')
+    result=submit(p,'在 ChimeraX 将选区染成蓝色并聚焦，然后测量距离',
+                  ('cx_color','selected','蓝'),('cx_focus','selected'),('cx_distance',))
     assert '5.000 Å' in result,result
     assert p.js("!$('log').innerText.includes('data:image/png')")
     before=p.js("bioChimeraX.context()")
     submit(p,'先不要在 ChimeraX 清除选择')
     assert p.js('bioChimeraX.context()')==before
-    direct=submit(p,'在 ChimeraX 测量 1 号原子和 2 号原子之间的距离')
+    direct=submit(p,'在 ChimeraX 测量 1 号原子和 2 号原子之间的距离',('cx_pair',1,2))
     assert '1.200 Å' in direct.split('在 ChimeraX 测量')[-1],direct
-    result=submit(p,'在 ChimeraX 测量当前选区的原子距离')
+    result=submit(p,'在 ChimeraX 测量当前选区的原子距离',('cx_distance',))
     assert '5.000 Å' in result.split('在 ChimeraX 测量')[-1],result
-    result=submit(p,'在 ChimeraX 选中 1 和 2 号原子并测距')
+    result=submit(p,'在 ChimeraX 选中 1 和 2 号原子并测距',('cx_pick','1,2'),('cx_distance',))
     assert '1.200 Å' in result,result
     assert p.js('[...chosen]')==[1,9]
-    result=submit(p,'把 ChimeraX 选区取回网页')
+    result=submit(p,'把 ChimeraX 选区取回网页',('cx_receive',))
     assert p.js('[...chosen]')==[0,1],result
     capture(p,'agent')
     print('PASS direct controls, real distances, AI and explicit one-time transfer',flush=True)
+    p.click('#pv-panel-tree .pv-group summary')
     p.click('#syncViews')
     p.click('#syncWeb');p.click('#syncCx');p.click('#applySync')
     wait(p,"links.enabled('chimerax')")
     p.click('#closeConnections')
     p.js('choose([2],false,false);true')
     wait(p,"bioChimeraX.context().selected===1")
-    submit(p,'在 ChimeraX 选中 2 和 10 号原子')
+    submit(p,'在 ChimeraX 选中 2 和 10 号原子',('cx_pick','2,10'))
     wait(p,"[...chosen].join(',')==='1,9'")
     p.click('#syncViews');p.click('#stopSync')
     wait(p,"!links.enabled('chimerax')")
@@ -156,6 +179,7 @@ def exercise(p):
     p.js('sampleDesk.show();true')
     p.click('#sampleLoad')
     p.js('frame(3);true')
+    p.click('#pv-programs')
     p.click('#linkCx')
     assert_render(p)
     state=p.js("bioChimeraX.context()")
@@ -169,7 +193,7 @@ def exercise(p):
         assert not p.js("$('cxResult').classList.contains('problem')")
         if style=='分子表面':capture(p,'surface')
     p.click('#cxClose')
-    answer=submit(p,'在 ChimeraX 切换到第 7 帧并渲染图片')
+    answer=submit(p,'在 ChimeraX 切换到第 7 帧并渲染图片',('cx_frame',7),('cx_image',))
     assert_render(p)
     assert p.js("[bioChimeraX.context().frame,frameNo+1]")==[7,4],answer
     p.click('#cxSync')
@@ -179,7 +203,7 @@ def exercise(p):
     p.click('#closeConnections')
     p.js("frame(7);true")
     wait(p,'bioChimeraX.context().frame===8')
-    submit(p,'在 ChimeraX 切换到第 9 帧')
+    submit(p,'在 ChimeraX 切换到第 9 帧',('cx_frame',9))
     wait(p,'frameNo===8')
     p.click('#linkCx');assert_render(p)
     p.click('#cxDetach')
@@ -189,6 +213,7 @@ def exercise(p):
 
 
 def charmm_handoff(p):
+    p.click('#pv-programs')
     """Compare the same two atoms at the same time point in both applications."""
     p.click('#mdOpen')
     p.click('#mdDemo')
@@ -209,8 +234,8 @@ def charmm_handoff(p):
     assert (state['atoms'],state['frame'],state['total'])==(500,19,101),state
     capture(p,'charmm-cx')
     p.click('#cxClose')
-    answer=submit(p,'在 ChimeraX 测量 1 号和 2 号原子的距离')
-    value=float(re.findall(r'距离为 ([0-9.]+) Å',answer)[-1])
+    submit(p,'在 ChimeraX 测量 1 号和 2 号原子的距离',('cx_pair',1,2))
+    value=p.js('bioFlow.turns().at(-1).receipts.at(-1).result.distance_A')
     # Both coordinates and displayed distance are rounded to 0.001 Å.
     assert abs(value-expected)<.003,(value,expected)
     assert not p.errors,p.errors

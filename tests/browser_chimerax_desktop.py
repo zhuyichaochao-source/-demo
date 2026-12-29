@@ -1,7 +1,7 @@
 """Optional four-window test. Run with a display, Chromium, ChimeraX, PyMOL and VMD.
 
 This starts and closes real desktop programs in a disposable loopback project.
-Only built-in 1CRN coordinates and the local rules provider are used.
+Only built-in 1CRN coordinates and a scripted local model fixture are used.
 """
 import json
 import os
@@ -10,7 +10,7 @@ import time
 from unittest.mock import patch
 from urllib.request import Request, urlopen
 
-from browser_chimerax import application, assert_render, capture, server, submit, wait
+from browser_chimerax import application, assert_render, capture, scripted_model, server, submit, wait
 import chimerax_bridge as cx
 import desktop_vmd as vmd
 import pymol_bridge as pymol
@@ -18,6 +18,7 @@ import workbench
 
 
 def exercise(p, project):
+    p.click('#pv-programs')
     p.click('#linkMol')
     wait(p,"bioDesktop.context()?.atoms===327",45)
     p.click('#linkVmd')
@@ -55,11 +56,13 @@ def exercise(p, project):
     # The real AI endpoint asks this specific Chrome tab for its current selection.
     url='http://'+server.host
     request=Request(url+'/ai/chimerax',headers={'Content-Type':'application/json','Origin':url},
-                    data=json.dumps(dict(id=room['chimerax'],query='把网页选区发送到 ChimeraX，测量这两个原子的距离')).encode())
-    with urlopen(request,timeout=20) as response:
+                    data=json.dumps(dict(id=room['chimerax'],provider='local',model='test',port='11434',
+                                         query='把网页选区发送到 ChimeraX，测量这两个原子的距离')).encode())
+    with scripted_model(('cx_selection',),('cx_distance',)),urlopen(request,timeout=20) as response:
         answer=json.load(response)
     assert answer['type']=='answer' and 'Å' in answer['text'],answer
     assert state()==dict(before,chimerax=[[2,10],1]) and not room['members']
+    p.click('#pv-panel-tree .pv-group summary')
     p.click('#syncViews')
     for selector in ('#syncWeb','#syncMol','#syncVmd','#syncCx'):
         p.click(selector)
@@ -68,7 +71,7 @@ def exercise(p, project):
     capture(p,'fourviews')
     p.click('#closeConnections')
     expect([2,10],4)
-    submit(p,'在 ChimeraX 选中 3 和 11 号原子并切换到第 7 帧')
+    submit(p,'在 ChimeraX 选中 3 和 11 号原子并切换到第 7 帧',('cx_pick','3,11'),('cx_frame',7))
     expect([3,11],7)
     cx.handle(dict(id=room['chimerax'],op='act',patch=dict(selected=[4,12])))
     expect([4,12],7)

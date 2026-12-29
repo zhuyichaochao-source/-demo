@@ -165,7 +165,7 @@ window.analysisDesk=(()=>{
    if(link&&link.slot!==idx)disconnect()
    if(frameSlot!==undefined&&idx!==frameSlot){
      stop();frames=[];frameSlot=undefined;frameNo=0;frameStarted=false
-     clearPoint();curveData=null;graph=null
+     clearPoint();curveData=null;if(graph)window.bioCharts?.dispose(graph);graph=null
      for(const id of ['timeline','curveBox']){$(id).hidden=true;$(id).replaceChildren()}
    }
    if(idx!==frameSlot&&software.value==='VMD'&&(!formats[idx]||formats[idx]==='pdb')){
@@ -230,7 +230,12 @@ window.analysisDesk=(()=>{
    const current=link={...r,slot:idx}
    await control()
    if(link!==current)return
-   polling=setInterval(()=>{if(link&&!link.pending)control().catch(()=>{})},420)
+   let idle=0
+   polling=setInterval(()=>{
+     if(link&&!link.pending&&(synced()||link.playing||++idle>=10)){
+       idle=0;control().catch(()=>{})
+     }
+   },420)
    window.deskActivity?.add('open',{source:'vmd',frame:current.frame})
    vmdButtons()
  }
@@ -281,7 +286,7 @@ window.analysisDesk=(()=>{
    if(cursor&&cursor.x!==curveData.rows[index][0])clearPoint()
  }
  function clearCurve(){
-   curveData=null;graph=null;clearPoint()
+   curveData=null;if(graph)window.bioCharts?.dispose(graph);graph=null;clearPoint()
    $('curveBox').replaceChildren();$('curveBox').hidden=true
  }
  function curve(data,save=true){
@@ -400,7 +405,7 @@ window.analysisDesk=(()=>{
  }
  const context=()=>({vmd_frame:synced()?link.frame:null,vmd_playing:synced()&&link.playing||false,
    curve:curveData?{file:curveData.name,metric:curveData.pick.selectedOptions[0].text,axis:curveData.axis,point:cursor}:null})
- return {tracked,begin,compare,hasVMD,synced,syncChanged,refreshStatus:vmdButtons,openVMD,join,disconnect,control,seek,jump,playing,toggle,curve,point,peak,
+ return {tracked,begin,compare,closed:id=>{if(link?.id===id)disconnect(false)},hasVMD,synced,syncChanged,refreshStatus:vmdButtons,openVMD,join,disconnect,control,seek,jump,playing,toggle,curve,point,peak,
    sharedTasks:()=>jobs.filter(j=>j.done).map(({title,log,elapsed,failed,cancelled})=>({title,log,elapsed,failed,cancelled})),
    resumeTasks:rows=>{
      const pending=jobs.filter(j=>!j.done)

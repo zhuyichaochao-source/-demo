@@ -413,3 +413,47 @@ test('previous geometry is one read-only result and expires on changed scope, co
   journal.clear()
   assert.equal(journal.snapshot().previous_geometry,undefined)
 })
+
+test('transport retries use one nonce and never repeat an already executed call',async()=>{
+  const {flow,page,journal}=fixture()
+  let mutations=0
+  const submissions=[]
+  page.window.crypto={randomUUID:()=> '01234567-89ab-cdef-a123-000000000000'}
+  page.window.bioGeometry={context:()=>({api:1}),perform:()=>{
+    mutations++
+    return {ok:true,text:'完成变换'}
+  }}
+  page.post=async(_,body)=>{
+    if(body.cancel)return {json:()=>({type:'cancelled'})}
+    if(!body.id)return {json:()=>({type:'call',id:'job',seq:1,call_id:'first',...proposal})}
+    submissions.push(body)
+    if(submissions.length===1)throw Error('连接中断')
+    return {json:()=>({type:'call',id:'job',seq:2,call_id:'first',...proposal})}
+  }
+  await flow.send('按上述参数旋转')
+  assert.equal(mutations,1)
+  assert.equal(submissions.length,2)
+  assert.equal(submissions[0].request_id,submissions[1].request_id)
+  assert.equal(submissions[0].call_id,'first')
+  const turn=journal.archive().at(-1)
+  assert.equal(turn.status,'interrupted')
+  assert.equal(turn.receipts.length,1)
+  assert.equal(turn.receipts[0].executor.surface,'web')
+  assert.equal(turn.receipts[0].ok,true)
+})
+
+test('interrupted records are read-only in a refreshed tab and excluded from the new conversation',()=>{
+  const {page,journal,$}=fixture()
+  const values=new Map()
+  page.window.sessionStorage={getItem:k=>values.get(k),setItem:(k,v)=>values.set(k,v),removeItem:k=>values.delete(k)}
+  journal.checkpoint('旧页面的旋转',[],{...proposal,call_id:'old'})
+  const restored=page.window.createDeskSession({scope:()=>1,stamp:()=>2,clearFollow:noop,run:()=>assert.fail('replayed')})
+  restored.show()
+  assert.equal(restored.archive().length,0)
+  assert.equal(restored.snapshot().recent_turns.length,0)
+  assert.match($('historyList').children[0].children[0].textContent,/中断/)
+  assert.match($('historyList').children[0].children[2].textContent,/未收到回执/)
+  assert.equal($('pendingAction').hidden,true)
+  restored.forgetRecovery()
+  assert.equal(values.size,0)
+})

@@ -35,14 +35,14 @@ function fixture(){
     },
     removeAllLabels(){labels.length=0},addLabel(s){labels.push(s)},
     setClickable:noop,setHoverDuration:noop,setHoverable:noop,removeAllShapes:noop,
-    spin:noop,render:noop,getView:()=>[],setView:noop,zoomTo:noop,zoom:noop,removeModel:noop
+    spin:noop,render:noop,getView:()=>[],setView:noop,zoomTo:noop,zoom:noop,removeModel:noop,use:noop
   }
   const sandbox=vm.createContext({
     document:{getElementById:get,createElement:element,querySelectorAll:()=>[],
       querySelector:()=>({lastChild:element('button')}),addEventListener:noop},
     navigator:{platform:'Linux'},Option:function(text,value){this.text=text;this.value=String(value)},
     window:{},location:{protocol:'file:'},innerWidth:1024,innerHeight:768,
-    performance,setInterval:noop,clearInterval,crypto:{randomUUID:()=> 'sample'},$3Dmol:{createViewer:()=>viewer}
+    performance,setInterval:noop,clearInterval,crypto:{randomUUID:()=> 'sample'},BioMol:{primary:()=>viewer}
   })
   const run=code=>vm.runInContext(code,sandbox)
   run(script('models.js'))

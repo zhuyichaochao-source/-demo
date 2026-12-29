@@ -1,4 +1,4 @@
-// Orthographic projection of the recorded coordinates. No interpolation between snapshots.
+// Mol* sphere geometry uses the coordinates of the selected frame, without interpolation.
 window.mdPlayer=(()=>{
   let data=null,i=0,timer=null,yaw=.51,pitch=-.29,zoom=1,drag,center,extent,radius
   let version=0
@@ -6,27 +6,14 @@ window.mdPlayer=(()=>{
     if(!data)return null
     const [step,time_ps,temperature_K,potential_kcal_mol,kinetic_kcal_mol,total_kcal_mol]=data.rows[i]
     const engine=['NAMD','OpenMM','GROMACS','CHARMM','PDB','XYZ','DCD','XTC'].includes(data.engine)?data.engine:'轨迹'
-    return {engine,version,frame:data.initial?i:i+1,total:data.rows.length-Number(!!data.initial),
+    return {engine,version,frame:data.window?data.window.first+i:data.initial?i:i+1,total:data.window?.total??(data.rows.length-Number(!!data.initial)),
       initial:!!data.initial,playing:timer!==null,step,time_ps,temperature_K,potential_kcal_mol,kinetic_kcal_mol,total_kcal_mol}
   }
   const record=action=>window.deskActivity?.replay(action,context())
   const scene=$('mdScene'),finite=Number.isFinite,fmt=n=>finite(n)?n.toFixed(2):'—'
   const ps=n=>Number(n.toFixed(6))+' ps'
   const mint='#87e7d0',blue='#98c3ff'
-  function canvas(el){
-    const {width:w,height:h}=el.getBoundingClientRect(),r=Math.min(2,window.devicePixelRatio||1)
-    if(el.width!==Math.round(w*r)||el.height!==Math.round(h*r)){el.width=Math.round(w*r);el.height=Math.round(h*r)}
-    const g=el.getContext('2d')
-    g.setTransform(r,0,0,r,0,0);g.clearRect(0,0,w,h)
-    return [g,w,h]
-  }
-  const dot=document.createElement('canvas')
-  dot.width=dot.height=96
-  {
-    const g=dot.getContext('2d'),shade=g.createRadialGradient(32,28,2,47,45,50)
-    for(const [a,c] of [[0,'#f1ffff'],[.19,'#b1ebfa'],[.5,'#64bce0'],[.86,'#327ba7'],[1,'#1a4c73']])shade.addColorStop(a,c)
-    g.fillStyle=shade;g.beginPath();g.arc(48,48,47,0,Math.PI*2);g.fill()
-  }
+  let renderer
   function fit(){
     const lo=[Infinity,Infinity,Infinity],hi=lo.map(()=>-Infinity)
     const {coords,cell}=data
@@ -41,93 +28,15 @@ window.mdPlayer=(()=>{
   }
   function render(){
     if(!data||!scene.clientWidth)return
-    const [g,w,h]=canvas(scene),s=zoom*Math.min(w,h)/(extent*(data.cell?1.69:1.55)),cy=Math.cos(yaw),
-      sy=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch)
-    function project(x,y,z){
-      const a=x*cy+z*sy,b=-x*sy+z*cy
-      return [w/2+s*a,h/2-s*(y*cp-b*sp),y*sp+b*cp]
-    }
-    function box(front){
-      if(!data.cell)return
-      const corners=Array.from({length:8},(_,k)=>project(...[1,2,4].map(v=>(k&v?1:-1)*data.cell/2)))
-      g.lineWidth=1;g.strokeStyle=front?'#9ddef176':'#97cde141';g.beginPath()
-      corners.forEach((v,k)=>{
-        for(const n of [1,2,4])if(!(k&n)){
-          const u=corners[k|n]
-          if((u[2]+v[2]>=0)===front){g.moveTo(v[0],v[1]);g.lineTo(u[0],u[1])}
-        }
-      });g.stroke()
-    }
-    const points=[],{coords:c,atoms:n}=data,r=Math.max(.85,radius*s)
-    for(let k=i*n*3;k<(i+1)*n*3;k+=3)
-      points.push(project(c[k]-center[0],c[k+1]-center[1],c[k+2]-center[2]))
-    box(false)
-    points.sort((a,b)=>a[2]-b[2])
-    for(const [x,y,z] of points){
-      g.globalAlpha=Math.max(.33,Math.min(1,.8+z*.32/extent))
-      g.drawImage(dot,x-r,y-r,2*r,2*r)
-    }
-    g.globalAlpha=1;box(true)
-  }
-  const position=k=>{
-    const last=data.rows.length-1
-    if(!last)return .5
-    if(!data.timed)return k/last
-    const first=data.rows[0][1]
-    return (data.rows[k][1]-first)/(data.rows[last][1]-first)
+    renderer ||= window.bioTrajectoryRenderer=BioMol.player(scene)
+    renderer.show({data,i,center,extent,radius,yaw,pitch,zoom})
   }
   function chart(id,col,color){
-    const el=$(id)
-    if(!el.clientWidth)return
-    const [g,w,h]=canvas(el),values=data.rows.map(r=>r[col]),actual=values.filter(finite)
-    if(!actual.length)return
-    if(col===2&&finite(data.target))actual.push(data.target)
-    const min=Math.min(...actual),max=Math.max(...actual),unit=(max-min||Math.abs(min)*.05||1)/4
-    const order=10**Math.floor(Math.log10(unit)),tick=([1,2,2.5,5,10].find(v=>v*order>=unit)||10)*order
-    const lo=Math.floor(min/tick)*tick-(max===min?tick:0),hi=Math.ceil(max/tick)*tick+(max===min?tick:0)
-    const left=48,right=24,width=Math.max(1,w-left-right),top=14,base=h-27
-    const x=k=>left+width*position(k),y=a=>top+(base-top)*(hi-a)/(hi-lo)
-    function line(a,b,c,d,stroke,dash=[]){
-      g.beginPath();g.strokeStyle=stroke;g.lineWidth=1;g.setLineDash(dash);g.moveTo(a,b);g.lineTo(c,d);g.stroke();g.setLineDash([])
-    }
-    g.font='11px -apple-system,system-ui,sans-serif';g.textAlign='right';g.textBaseline='middle';g.fillStyle='#a1b3ca'
-    for(let j=0;j<=Math.round((hi-lo)/tick);j++){
-      const a=+(lo+tick*j).toPrecision(8)
-      line(left,y(a),left+width,y(a),'#354055')
-      g.fillText(String(a),left-7,y(a),left-7)
-    }
-    g.textAlign='center'
-    const last=values.length-1,marks=Math.min(w<300?2:4,last)
-    for(let j=0;j<=marks;j++){
-      const t=marks?j/marks:.5,num=data.timed?data.rows[0][1]+t*(data.rows[last][1]-data.rows[0][1]):1+Math.round(last*t)
-      g.fillText(String(+num.toPrecision(5))+(j===marks?(data.timed?' ps':' 帧'):''),left+width*t,h-9,60)
-    }
-    if(col===2&&finite(data.target))line(left,y(data.target),left+width,y(data.target),color+'91',[4,4])
-    g.beginPath();g.strokeStyle=color;g.lineWidth=1.8;g.lineJoin='round'
-    values.forEach((v,k)=>{
-      if(!finite(v))return
-      if(!finite(values[k-1]))g.moveTo(x(k),y(v))
-      else g.lineTo(x(k),y(v))
-      if(!finite(values[k-1])&&!finite(values[k+1]))g.fillRect(x(k)-1.5,y(v)-1.5,3,3)
-    });g.stroke()
-    if(actual.length>=values.length&&values.every(finite)){
-      g.lineTo(x(last),base);g.lineTo(x(0),base);g.closePath()
-      const grad=g.createLinearGradient(0,top,0,base);grad.addColorStop(0,color+'2f');grad.addColorStop(1,color+'00')
-      g.fillStyle=grad;g.fill()
-    }
-    line(x(i),top,x(i),base,color+'aa',[4,3])
-    if(finite(values[i])){
-      g.fillStyle=color;g.strokeStyle='#152037';g.lineWidth=2;g.beginPath()
-      g.arc(x(i),y(values[i]),4.6,0,Math.PI*2);g.fill();g.stroke()
-    }
-    el.onpointerdown=e=>{el.setPointerCapture(e.pointerId);seek(e)}
-    el.onpointermove=e=>{if(el.hasPointerCapture(e.pointerId))seek(e)}
-    function seek(e){
-      const at=e.clientX-el.getBoundingClientRect().left
-      let nearest=0
-      for(let k=1;k<=last;k++)if(Math.abs(x(k)-at)<Math.abs(x(nearest)-at))nearest=k
-      jump(nearest)
-    }
+    const thermal=col===2
+    window.bioCharts.plot($(id),{rows:data.rows,x:(r,k)=>data.timed?r[1]:k+(data.window?.first??1),y:col,
+      index:i,color,target:thermal?data.target:null,integer:!data.timed,
+      label:thermal?'温度':$('mdQ').selectedOptions[0].text,
+      xUnit:data.timed?'ps':'帧',unit:thermal?'K':'kcal/mol',onPick:k=>jump(k)})
   }
   function draw(){
     if(!data||!scene.clientWidth)return
@@ -140,10 +49,11 @@ window.mdPlayer=(()=>{
     const last=data.rows.length-1
     i=Math.max(0,Math.min(last,Math.round(n)))
     const row=data.rows[i]
-    $('mdSeek').value=i;$('mdPrev').disabled=i===0;$('mdNext').disabled=i===last
-    $('mdTime').textContent=data.timed?ps(row[1]):'第 '+(i+1)+' 帧'
+    const first=data.window?.first??1,number=first+i,total=data.window?.total??(last+1)
+    $('mdSeek').value=i;$('mdPrev').disabled=number===1;$('mdNext').disabled=number===total
+    $('mdTime').textContent=data.timed?ps(row[1]):'第 '+number+' 帧'
     $('mdStep').textContent=finite(row[0])?'第 '+row[0].toLocaleString('en-US')+' 步':''
-    $('mdFrame').textContent=data.initial&&!i?'初始结构':'第 '+(data.initial?i:i+1)+' / '+(data.initial?last:last+1)+' 帧'
+    $('mdFrame').textContent=data.initial&&!i?'初始结构':'第 '+(data.initial?i:number)+' / '+(data.initial?last:total)+' 帧'
     $('mdK').textContent=fmt(row[2]);$('mdE').textContent=fmt(row[+$('mdQ').value])
     draw()
   }
@@ -151,30 +61,44 @@ window.mdPlayer=(()=>{
     if(timer!==null){clearInterval(timer);record('pause')}
     timer=null;$('mdPlay').textContent='▶ 播放'
   }
+  function goFrame(n,play=false){
+    window.bioData.seek(n,play).catch(e=>{
+      if($('dataPbcResult'))$('dataPbcResult').textContent=e.message
+    })
+  }
+  function step(delta){
+    if(data?.window){
+      const n=data.window.first+i+delta
+      if(n>=1&&n<=data.window.total)goFrame(n)
+    }else jump(i+delta)
+  }
   function play(){
-    if(!data||data.rows.length<2)return
+    if(!data||(data.window?.total??data.rows.length)<2)return
     pause()
-    if(i===data.rows.length-1)update(0)
+    if(data.window?.first>1 && data.window.first+i===data.window.total)return goFrame(1,true)
+    if(i===data.rows.length-1&&!(data.window?.last<data.window?.total))update(0)
     record('play')
     $('mdPlay').textContent='Ⅱ 暂停'
     timer=setInterval(()=>{
+      if(i===data.rows.length-1&&data.window&&window.bioData?.advance(data)){pause();return}
       if(i===data.rows.length-1)update(0)
       else update(i+1)
-      if(i===data.rows.length-1&&$('mdLoop').getAttribute('aria-pressed')!=='true')pause()
+      if(i===data.rows.length-1&&!(data.window?.last<data.window?.total)&&$('mdLoop').getAttribute('aria-pressed')!=='true')pause()
     },1000/Number($('mdSpeed').value))
   }
   function jump(k,action='frame'){pause();update(k);record(action)}
   function reset(){yaw=.51;pitch=-.29;zoom=1;render()}
   function set(d,at=d.rows.length-1){
+    const continuing=window.bioData?.sameSource(data,d)
     pause();data=d;version++
     const last=d.rows.length-1,frames=d.rows.length-Number(!!d.initial)
     $('mdEmptyReplay').hidden=true;$('mdPlayback').hidden=false
     $('mdTitle').textContent=d.title
-    $('mdSummary').textContent=[d.atoms.toLocaleString('en-US')+' 个原子',frames+' 帧',d.timed?ps(d.rows[0][1])+' – '+ps(d.rows[last][1]):'按帧查看',
+    $('mdSummary').textContent=[d.atoms.toLocaleString('en-US')+' 个原子',(d.window?.total??frames)+' 帧',d.timed?ps(d.rows[0][1])+' – '+ps(d.rows[last][1]):'按帧查看',
       d.target?'目标温度 '+d.target+' K':''].filter(Boolean).join(' · ')
-    $('mdSeek').max=last;$('mdPlay').disabled=!last
-    $('mdFrom').textContent=d.timed?ps(d.rows[0][1]):'1'
-    $('mdTo').textContent=d.timed?ps(d.rows[last][1]):String(last+1)
+    $('mdSeek').max=last;$('mdPlay').disabled=(d.window?.total??(last+1))<2
+    $('mdFrom').textContent=d.timed?ps(d.rows[0][1]):String(d.window?.first??1)
+    $('mdTo').textContent=d.timed?ps(d.rows[last][1]):String(d.window?.last??(last+1))
     $('mdThermal').hidden=!d.thermal;$('mdEnergy').hidden=!d.energy;$('mdNoMetrics').hidden=d.energy||d.thermal
     const temps=d.rows.slice(d.initial?1:0).map(r=>r[2]).filter(finite)
     $('mdAverage').textContent=temps.length?'平均 '+fmt(temps.reduce((a,b)=>a+b)/temps.length)+' K':''
@@ -188,7 +112,8 @@ window.mdPlayer=(()=>{
       $(id).disabled=!d.pdb||limited
       $(id).title=!d.pdb?'需要配套 PDB':limited?'联动限 120 帧且总坐标不超过 10 万':id==='mdToMain'?'在主视图中打开轨迹':id==='mdToCx'?'载入主视图并从当前帧打开 ChimeraX':'载入主视图并打开 VMD'
     }
-    yaw=.51;pitch=-.29;zoom=1;fit();update(at)
+    if(!continuing){yaw=.51;pitch=-.29;zoom=1}
+    fit();update(at)
     record('load')
   }
   function extreme(col,dir){
@@ -199,7 +124,7 @@ window.mdPlayer=(()=>{
   $('mdPeak').onclick=()=>extreme(2,1);$('mdLow').onclick=()=>extreme(+$('mdQ').value,-1)
   $('mdPlay').onclick=()=>timer===null?play():pause()
   $('mdSeek').oninput=e=>jump(+e.target.value)
-  $('mdPrev').onclick=()=>jump(i-1);$('mdNext').onclick=()=>jump(i+1)
+  $('mdPrev').onclick=()=>step(-1);$('mdNext').onclick=()=>step(1)
   $('mdReset').onclick=reset;$('mdQ').onchange=()=>update(i)
   $('mdLoop').onclick=e=>e.target.setAttribute('aria-pressed',String(e.target.getAttribute('aria-pressed')!=='true'))
   $('mdSpeed').onchange=()=>{if(timer!==null)play()}
@@ -214,9 +139,9 @@ window.mdPlayer=(()=>{
     e.preventDefault();zoom=Math.max(.45,Math.min(5,zoom*Math.exp(-e.deltaY*.0015)));render()
   },{passive:false})
   $('mdStudio').addEventListener('keydown',e=>{
-    if(e.altKey||e.ctrlKey||e.metaKey||!data||!scene.clientWidth||e.target.tagName==='SELECT')return
+    if(e.altKey||e.ctrlKey||e.metaKey||!data||!scene.clientWidth||['SELECT','INPUT'].includes(e.target.tagName))return
     if(e.code==='Space'&&e.target.tagName!=='BUTTON'){e.preventDefault();$('mdPlay').click()}
-    if(e.code==='ArrowRight'||e.code==='ArrowLeft'){e.preventDefault();jump(i+(e.code==='ArrowRight'?1:-1))}
+    if(e.code==='ArrowRight'||e.code==='ArrowLeft'){e.preventDefault();step(e.code==='ArrowRight'?1:-1)}
   })
   document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()})
   new ResizeObserver(draw).observe(scene)

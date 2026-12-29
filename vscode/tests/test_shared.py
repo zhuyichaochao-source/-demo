@@ -37,6 +37,19 @@ class Revisions(unittest.TestCase):
         return self.hub.exchange({"op":"write","peer":who,"revision":revision,
                                   "instance":self.id,"changes":changes})
 
+    def test_event_revisions_and_service_exit(self):
+        def listen(n):
+            return self.hub.exchange(dict(op='wait', peer=self.b, instance=self.id, revision=n))
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            change = pool.submit(listen, 0)
+            self.write(self.a, 0, self.full)
+            self.assertEqual(change.result(timeout=2)["revision"], 1)
+            self.assertEqual(listen(0)["revision"], 1)
+            self.assertTrue(self.write(self.a, 0, self.full)["conflict"])
+            shutting_down = pool.submit(listen, 1)
+            self.hub.exchange(dict(op="exit"))
+            self.assertTrue(shutting_down.result(timeout=2)["closed"])
+
     def test_full_snapshot_then_delta(self):
         self.assertEqual(self.read(self.a,-1)["revision"],0)
         self.assertEqual(self.write(self.a,0,self.full)["revision"],1)

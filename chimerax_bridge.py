@@ -274,6 +274,8 @@ def open_structure(pdb, frames, project, current=1, label='PDB', host='127.0.0.1
         proc.wait()
         with lock:
             sessions.pop(key, None)
+        import workbench
+        workbench.desktop_closed(project,key)
         temp.cleanup()
     shared_project.bind(project, 'chimerax', latest)
     threading.Thread(target=watch, name='ChimeraX lifecycle', daemon=True).start()

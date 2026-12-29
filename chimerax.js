@@ -159,7 +159,10 @@ window.bioChimeraX=(()=>{
    window.links.refresh()
    window.recommendations?.record('openCx')
    clearInterval(monitor)
-   monitor=setInterval(poll,650)
+   let idle=0
+   monitor=setInterval(()=>{
+     if(synced()||panel.open||++idle>=6){idle=0;poll()}
+   },650)
    return c
  }
  async function join(id){
@@ -306,5 +309,5 @@ window.bioChimeraX=(()=>{
    button.title='染成'+name+'色';button.setAttribute('aria-label',button.title)
    button.style.setProperty('--cxColor',hex)
  }
- return {open,perform,loaded,join,detach,syncChanged,context,poll}
+ return {open,perform,loaded,join,detach,syncChanged,context,poll,closed:id=>{if(connection?.id===id)detach(false)}}
 })()

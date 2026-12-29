@@ -104,6 +104,65 @@ class WindowGroups(unittest.TestCase):
             msg=dict(tool='VMD',kind='control',id=self.b,frame=3,selected=[1],playing=True,**{'raise':True},**stamp)
         return wb.web_control(kind,msg,lambda d:d)
 
+    def wait_event(self,after,**extra):
+        return wb.handle(dict(op='wait',project=self.key,page=self.page,after=after,**extra))
+
+    def wait_for_owner(self):
+        for _ in range(200):
+            with self.room['guard']:
+                if self.room['waiters']:return
+            time.sleep(.005)
+        self.fail('owner did not subscribe')
+
+    def test_event_wait_releases_room_and_cannot_overwrite_current_selection(self):
+        first=self.poll(selected=[1],frame=2)
+        with ThreadPoolExecutor(max_workers=1) as worker:
+            reply=worker.submit(self.wait_event,first['event'],selected=[8],frame=4)
+            self.wait_for_owner()
+            self.choose('web','vmd')
+            after=reply.result(timeout=1)['event']
+        self.assertGreater(after,first['event'])
+        self.assertEqual((self.room['selected'],self.room['frame']),([1],2))
+        self.assertEqual(self.room['waiters'],0)
+        self.assertEqual(self.wait_event(first['event'])['event'],after)
+        self.assertIn('error',self.wait_event(True))
+        with patch.object(wb,'EVENT_TIMEOUT',.01):
+            self.assertEqual(self.wait_event(after),dict(event=after))
+
+    def test_close_and_handoff_wake_owner_without_granting_sync(self):
+        self.choose('web','pymol','vmd')
+        first=self.poll()
+        with ThreadPoolExecutor(max_workers=1) as worker:
+            reply=worker.submit(self.wait_event,first['event'])
+            self.wait_for_owner()
+            self.vmd['proc'].poll.return_value=0
+            wb.desktop_closed(self.key,self.b)
+            event=reply.result(timeout=1)['event']
+            self.assertEqual(self.poll()['closed'],{'vmd':self.b})
+            self.assertEqual(self.room['members'],['web','pymol'])
+            moved=worker.submit(self.wait_event,event)
+            self.wait_for_owner()
+            ticket=uid()
+            wb._tickets[ticket]=(self.key,time.monotonic()+60)
+            wb.handle(dict(op='resume',ticket=ticket,page=uid()))
+            self.assertEqual(moved.result(timeout=1),{'moved':True})
+            self.assertEqual(self.wait_event(event),{'moved':True})
+
+    def test_desktop_history_lookup_wakes_owner_with_no_fixed_poll(self):
+        event=self.poll()['event']
+        body={'context':{}}
+        row=dict(id=2,source='web',action='select',target='#2',count=1)
+        with ThreadPoolExecutor(max_workers=1) as worker:
+            ask=worker.submit(wb.agent_history,body,self.key,'pymol',self.a)
+            self.assertGreater(self.wait_event(event)['event'],event)
+            sent=self.poll(operations=dict(enabled=True,epoch=1,items=[row]))
+            resolve=ask.result(timeout=1)
+            task=worker.submit(resolve,'#2')
+            self.assertGreater(self.wait_event(sent['event'])['event'],sent['event'])
+            lookup=self.poll()['lookup']
+            wb.handle(dict(op='atoms',project=self.key,page=self.page,request=lookup['request'],ids=[7]))
+            self.assertEqual(task.result(timeout=1),[7])
+
     def test_poll_and_locate_are_independent_by_default(self):
         self.assertEqual(self.poll(frame=4,selected=[3])['sync'],[])
         for root in (self.mol['root'],self.vmd['path']):

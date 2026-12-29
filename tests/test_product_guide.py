@@ -13,6 +13,35 @@ loop = workflow.loop
 
 
 class ProductTests(unittest.TestCase):
+    def test_skill_c_default_and_selected_guides(self):
+        menu = 'workspace=BioDesk'
+        base = loop.system_prompt(menu)
+        self.assertEqual(base, loop.host_protocol() + '\n本轮可选软件：' + menu)
+        self.assertNotIn('## 5.', base)
+        for n in range(1, 9):
+            text = loop.system_prompt(menu, scene_ids=[n, n])
+            self.assertEqual(text.count('\n## '), 1)
+            self.assertIn(f'## {n}. ', text)
+        for bad in (True, 0, 9, '5', -1):
+            with self.assertRaises(ValueError):
+                loop.scene_guide([bad])
+        self.assertIn('.bdsim', loop.system_prompt(menu, product_root=ROOT, guide_topics=['轨迹导入']))
+
+    def test_model_requests_one_scene_without_browser_operation(self):
+        data = dict(query='查询当时的读数', context=dict(web_api=2, ui_api=1,
+                    files=[], frames=0, native=[], step_ps=None, selected=0))
+        exchange = Mock(side_effect=AssertionError)
+        model = Mock(side_effect=[{'use':'workspace'}, {'call':{'tool':'scene_guide','args':[5]}},
+                                  {'answer':'ok'}])
+        workflow.run(data, exchange, model)
+        history = model.call_args.args[0]
+        system = history[0]['content']
+        self.assertTrue(system.startswith(loop.host_protocol()))
+        self.assertEqual(system.count('回查先确定编号对象'), 1)
+        self.assertIn('## 5.', history[-2]['content'])
+        self.assertNotIn('## 6.', history[-2]['content'])
+        exchange.assert_not_called()
+
     def test_preset_files_are_taken_from_the_pinned_version(self):
         for name, expected in md_engines.INPUTS.items():
             text = loop._guide_sections(['内置示例'], {name.lower()}, ROOT)

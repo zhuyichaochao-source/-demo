@@ -1,0 +1,1 @@
+{"private":true,"name":"biodesk-viewer","version":"2.0.0","dependencies":{"@rcsb/rcsb-saguaro":"3.3.0","echarts":"6.1.0","esbuild":"0.28.2","fflate":"0.8.4","molstar":"5.14.0"}}

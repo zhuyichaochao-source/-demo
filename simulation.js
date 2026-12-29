@@ -344,6 +344,7 @@ window.mdStudio=(()=>{
     $('mdDcd').title=job?'下载已校验的 DCD 轨迹':'将回放采样点导出为 DCD 坐标，不含原生附加数据'
     $('mdPdb').hidden=!data.pdb
     player.set(data,at)
+    window.bioData?.shown(data)
     if(job&&data.pdb&&$('mdToVmd').disabled){
       $('mdToVmd').disabled=false
       $('mdToVmd').title='在独立 VMD 窗口直接读取完整 DCD，保留主视图'
@@ -386,6 +387,12 @@ window.mdStudio=(()=>{
         $('mdSteps').value=config.steps;$('mdTemp').value=config.temperature
         presetOK=true;configure(config.engine)
         notify('已载入 '+config.engine+' 输入，核对参数后点「运行 '+config.engine+'」。')
+        return
+      }
+      if(isServer&&window.bioData?.acceptsTrack(list)){
+        const data=await window.bioData.readTrack(list,notify,()=>serial===readSerial)
+        if(serial!==readSerial){window.bioData.release(data);return}
+        display(data,null,0)
         return
       }
       const data=await files.load(list,async payload=>(await rawPost('tool',payload)).json(),
@@ -519,6 +526,6 @@ window.mdStudio=(()=>{
   dialog.onclose=()=>{player.pause();reveal=null;readSerial++;$('mdDrop').hidden=true}
   setSource(true);workspaceButtons(software.value)
   if(new URLSearchParams(location.search).get('panel')==='simulation'&&!location.hash&&!window.links?.resuming())show('Run')
-  return {show,launch,workspace:workspaceButtons,importFiles,handles,fromViewer,start,latest,restoreJob,
+  return {show,launch,workspace:workspaceButtons,display,importFiles,handles,fromViewer,start,latest,restoreJob,
     enginesWithJobs:()=>[...new Set(jobs.map(job=>job.engine.toLowerCase()))]}
 })()

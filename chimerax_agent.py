@@ -210,10 +210,7 @@ def answer(payload,complete,resolve):
             rendered = True
         return receipt(result,tool)
 
-    def infer(messages):
-        response = complete(data,messages)
-        value = response['choices'][0]['message']['content'].strip()
-        return json.loads(value.removeprefix('```json').removeprefix('```').strip().removesuffix('```'))
+    infer = workflow.Inference(data,complete)
 
     try:
         event = workflow.run(data,execute,infer)

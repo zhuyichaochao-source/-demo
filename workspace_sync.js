@@ -46,9 +46,14 @@ window.deskLink = (() => {
       failure||('当前连接 '+peers+' 个界面。已同步的内容包括结构、视角、选区、附件、对话和任务记录。关闭所有入口后，服务空闲 30 分钟会清除临时项目。重要结果请先导出。')
   }
   badge.onclick=()=>{update();modal.showModal()}
+  let debounce
+  function localChange(){
+    clearTimeout(debounce)
+    debounce=setTimeout(()=>sync(),225)
+  }
   const noteEdit=event=>{
     if(event.target===badge||modal.contains(event.target))return
-    localEdit++;lastActivity=performance.now()
+    localEdit++;lastActivity=performance.now();localChange()
   }
   for(const name of ['pointerdown','pointerup','keyup','input','wheel','change'])
     document.addEventListener(name,noteEdit,{capture:true,passive:true})
@@ -120,6 +125,7 @@ window.deskLink = (() => {
       sourceStamp=source
       sourceCache={project:projectID,data:stringify({project:projectID,label:model.options[idx]?.text||'结构',
         example:idx<=1?idx:null,format:formats[idx]||'pdb',sample:movie&&window.sampleDesk.active(),
+        cifModel:formats[idx]==='cif'?window.bioData?.modelNumber(idx):undefined,
         ...(movie?{frames}:{text:samples[idx]})})}
     }
     if(lastFile!==bioFlow.fileStamp()){
@@ -139,10 +145,13 @@ window.deskLink = (() => {
       tasks:stringify(analysisDesk.sharedTasks()),
       messages:stringify(sharedMessages())}
   }
-  function setModel(s){
-    if(!/^[a-f\d-]{36}$/.test(s.project)||!['pdb','xyz','sdf','mol2','gro'].includes(s.format))
+  async function setModel(s){
+    if(!/^[a-f\d-]{36}$/.test(s.project)||!['pdb','xyz','sdf','mol2','gro','cif'].includes(s.format))
       throw Error('无法识别共享结构')
     if(projectID===s.project)return
+    const stamp=localEdit
+    const prepared=s.format==='cif'?await window.bioData.parse(s.text,s.cifModel):null
+    if(prepared&&(stamp!==localEdit||bioFlow.busy))throw Error('本端结构已更新，请重新同步。')
     stop()
     if(s.frames){
       if(s.sample)window.sampleDesk.loadDemo()
@@ -159,6 +168,7 @@ window.deskLink = (() => {
         model.options[remoteSlot].text=s.label
       }
       formats[remoteSlot]=s.format
+      if(prepared)await window.bioData.bind(remoteSlot,s.cifModel,prepared)
       load(remoteSlot)
     }
     projectID=s.project
@@ -200,9 +210,9 @@ window.deskLink = (() => {
     nextCatalog={models:id?[...new Set([id,...models])]:models,preferred:id}
     provider.onchange()
   }
-  function receive(changes){
+  async function receive(changes){
     const a=Object.fromEntries(Object.entries(changes).map(([k,v])=>[k,JSON.parse(v)]))
-    if(a.model)setModel(a.model)
+    if(a.model)await setModel(a.model)
     if(a.preferences)preferences(a.preferences)
     if(a.files)bioFlow.resumeFiles(a.files)
     if(Object.hasOwn(a,'geometry'))bioGeometry.resume(a.geometry)
@@ -238,7 +248,7 @@ window.deskLink = (() => {
     running=true
     try{
       const latest=await exchange('read',{revision:-1})
-      if(!local)receive(latest.changes)
+      if(!local)await receive(latest.changes)
       accept(latest);blocked=false
       const now=snapshot()
       if(local)await write(now,now)
@@ -268,12 +278,12 @@ window.deskLink = (() => {
           if(blocked&&initial){
             // Two empty windows opened at the same time. Follow the first one.
             const state=await exchange('read',{revision:-1})
-            receive(state.changes);accept(state);blocked=false;baseline=snapshot()
+            await receive(state.changes);accept(state);blocked=false;baseline=snapshot()
           }
         }else{
           if(Object.keys(reply.changes).length){
             if(!initial&&baseline&&Object.values(snapshot()).some((v,i)=>v!==Object.values(current)[i]))return
-            receive(reply.changes)
+            await receive(reply.changes)
             baseline=snapshot()
           }
           accept(reply)
@@ -283,7 +293,32 @@ window.deskLink = (() => {
     finally{running=false;update()}
   }
   const ready=sync(true)
-  setInterval(()=>sync(),750)
+  // Each authenticated waiter wakes on the next revision, with a presence heartbeat.
+  async function listen(){
+    await ready
+    while(true){
+      if(!instance||blocked||failure){
+        await new Promise(r=>setTimeout(r,2500))
+        if(!blocked)await sync()
+        continue
+      }
+      try{
+        const start=revision
+        const notice=await exchange('wait')
+        if(notice.closed)break
+        if(notice.revision!==revision||notice.instance!==instance){
+          await sync()
+          if(start===revision)await new Promise(r=>setTimeout(r,300))
+        }else{
+          peers=notice.peers
+          update()
+          if(start===revision)await sync()
+        }
+      }catch{failure='连接中断，正在重试。';update()}
+    }
+  }
+  void listen()
+  window.addEventListener('biodesk-state',localChange)
   window.addEventListener('focus',()=>sync())
   document.addEventListener('visibilitychange',()=>sync())
   return {ready,sync,cloudSettings,get revision(){return revision},get connected(){return !!instance&&!failure&&!blocked}}

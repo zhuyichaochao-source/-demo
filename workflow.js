@@ -2,7 +2,7 @@
 window.bioFlow = (() => {
   const names = {workspace:'BioDesk',pymol:'PyMOL',chimerax:'ChimeraX',vmd:'VMD',namd:'NAMD',gromacs:'GROMACS',
     charmm:'CHARMM',openbabel:'Open Babel',openmm:'OpenMM',blast:'BLAST+'}
-  const captions = {panel:'打开面板',reset_view:'重置镜头',open_app:'打开软件',file_guide:'读取文件说明',cx_status:'读取 ChimeraX 场景',cx_pick:'按序号选择',cx_clear:'清除选择',cx_style:'切换显示方式',
+  const captions = {cross_table:'跨表匹配',player_distance:'独立回放测距',panel:'打开面板',reset_view:'重置镜头',open_app:'打开软件',file_guide:'读取文件说明',cx_status:'读取 ChimeraX 场景',cx_pick:'按序号选择',cx_clear:'清除选择',cx_style:'切换显示方式',
     cx_color:'指定范围染色',cx_focus:'调整镜头',cx_frame:'定位帧',cx_image:'渲染快照',cx_distance:'两原子测距',cx_pair:'按序号测距',
     cx_selection:'发送网页选区',cx_receive:'取回选区',center_coordinates:'移动几何中心',align_coordinates:'叠合坐标',atom_rmsf:'逐原子 RMSF',coordinates:'读取坐标',measure_geometry:'几何测量',translate:'平移原子',rotate:'旋转原子',turn:'转动视角',
     undo_transform:'撤销变换',reset_coordinates:'恢复原坐标',trajectory_stats:'逐帧分析',atom_xyz:'原子坐标',
@@ -318,6 +318,7 @@ window.bioFlow = (() => {
   }
   async function perform(source,b,{tool,args}){
     if(b==='workspace'){
+      if(tool==='cross_table')return window.bioData.join(source,args)
       if(tool==='reset_view'){
         reset()
         return ok({reset:true},'已重置镜头，保留选区和配色。')
@@ -377,6 +378,7 @@ window.bioFlow = (() => {
     if(b==='pymol')return memory?memory.asAgent(()=>viewer(tool,args)):viewer(tool,args)
     if(b==='vmd'){
       const desk=window.analysisDesk
+      if(tool==='player_distance')return window.bioData.distance(args)
       if(['player_info','player_frame','player_control'].includes(tool)){
         const info=memory?.player(),player=window.mdPlayer
         if(!info||info.version!==args[0])fail('回放已切换或关闭操作记忆，请重新查看轨迹后再发送。')
@@ -384,7 +386,8 @@ window.bioFlow = (() => {
           const n=args[1]
           if(!Number.isInteger(n)||n<(info.initial?0:1)||n>info.total)fail('帧号超出当前回放范围。')
           window.mdStudio.show('Replay')
-          player.jump(info.initial?n:n-1)
+          if(player.current?.()?.window)await window.bioData.seek(n)
+          else player.jump(info.initial?n:n-1)
         }else if(tool==='player_control'){
           if(!['播放','暂停'].includes(args[1]))fail('仅支持播放或暂停。')
           window.mdStudio.show('Replay')
@@ -481,7 +484,103 @@ window.bioFlow = (() => {
     for(const btn of document.querySelectorAll('.flowIntro button'))btn.disabled=value
   }
   const scroll=()=>{log.scrollTop=log.scrollHeight}
-  const rpc=async body=>(await post('workflow',body)).json()
+  async function rpc(body){
+    // Only transport retries of a previously issued job ID are safe. Never
+    // retry a model request, button click or execution in the browser.
+    const nonce=body.id&&!body.cancel&&window.crypto?.randomUUID?.()
+    const payload=nonce?{...body,request_id:nonce}:body
+    const send=async()=>(await post('workflow',payload)).json()
+    try{return await send()}
+    catch(error){
+      if(!nonce||cancelled)throw error
+      return send()
+    }
+  }
+  const transforms=new Set(['rotate','translate','center_coordinates','align_coordinates','undo_transform','reset_coordinates'])
+  const geometricReads=new Set(['atom_xyz','atom_pair_distance','preview_translate','pdb_distance','measure_geometry','coordinates',
+    'atom_rmsf','trajectory_stats','frame_xyz','frames','distance','peak_x_frame','rightmost_marker','span_last_angstrom','first_to_last_dx_angstrom'])
+  function executor(b,{tool},result){
+    if(b==='chimerax')return {surface:result?.mode==='desktop'?'desktop':result?.mode==='offscreen'?'offscreen':'session',engine:names[b]}
+    if(tool==='desktop')return {surface:'desktop',engine:names[b]}
+    if(tool==='cross_table')return {surface:'local',engine:'DuckDB'}
+    if(tool==='player_distance')return {surface:'local',engine:'MDAnalysis'}
+    if(['native','open_app','blastp'].includes(tool))return {surface:'native',engine:tool==='blastp'?'BLASTP':names[b]}
+    if(['run_simulation','simulation_status'].includes(tool))return {surface:'job',engine:names[b]}
+    if(b==='workspace')return {surface:'web',engine:'BioDesk'}
+    if(b==='vmd'&&result?.desktop===true)return {surface:'synced',engine:'VMD'}
+    if(['player_control','player_frame','player_info','replay_simulation'].includes(tool))
+      return {surface:'web',engine:window.mdPlayer?.engine||'BioDesk 回放'}
+    if(geometricReads.has(tool)||transforms.has(tool))return {surface:'web',engine:'BioDesk 几何'}
+    if(b==='pymol'||b==='vmd')return {surface:'web',engine:window.bioRenderer?.engine||'BioDesk 视图'}
+    return {surface:'file',engine:names[b]+' 文件'}
+  }
+  const executorName=e=>({web:'网页',local:'本机',file:'读取',native:'原生',job:'任务',session:'会话',synced:'同步',offscreen:'离屏',desktop:'桌面'}[e.surface]||'')+' '+e.engine
+
+  function capture(b,{tool,args}){
+    if(b!=='pymol'||typeof atoms==='undefined')return null
+    const geometry=window.bioGeometry
+    if(['color','show_as','restore_selection','hide','show'].includes(tool)){
+      return {ids:[...window.bioSelection.ids(args[0])]}
+    }
+    if(!transforms.has(tool)||!geometry?.endpoints)return null
+    const before={revision:geometry.revision}
+    if(!['rotate','translate'].includes(tool))return before
+    before.xyz=atoms.map(a=>[a.x,a.y,a.z])
+    before.targets=new Set(geometry.endpoints(args[0]))
+    if(tool==='rotate'){
+      const pivot=args[3],idx='xyz'.indexOf(args[1].toLowerCase())
+      const vector=s=>s.replaceAll('，',',').split(',').map(Number)
+      before.center=pivot==='center'?window.bioMath.center([...before.targets].map(window.bioMath.xyz))
+        :pivot==='origin'?[0,0,0]:pivot.startsWith('#')?window.bioMath.xyz(geometry.endpoints(pivot)[0]):vector(pivot)
+      const axis=idx<0?vector(args[1]):[0,1,2].map(i=>+(i===idx))
+      const half=(args[2]%360)*Math.PI/360
+      before.vector=axis.map(x=>x*Math.sin(half)/Math.hypot(...axis))
+      before.scalar=Math.cos(half)
+    }
+    return before
+  }
+  function verify(before,{tool,args},result){
+    const require=(ok)=>{if(!ok)fail('操作已返回，但当前状态与请求不符。请检查实际结果，勿直接重复执行。')}
+    if(before?.ids){
+      const ids=before.ids
+      require(result.count===ids.length)
+      if(tool==='color')require(ids.every(i=>dyes.get(i)===colors[args[1]]))
+      if(tool==='restore_selection')require(chosen.size===ids.length&&ids.every(i=>chosen.has(i)))
+      if(tool==='hide'||tool==='show')require(ids.every(i=>hiddenAtoms.has(i)===(tool==='hide')))
+      if(tool==='show_as')require(ids.every(i=>args[1]==='reset'?!overrides.has(i):overrides.get(i)===({sticks:'stick',spheres:'sphere',lines:'line'})[args[1]]))
+      return {check:'atom_state',atoms:ids.length}
+    }
+    if(before&&transforms.has(tool)){
+      require(result.revision===window.bioGeometry.revision&&result.revision>before.revision)
+      if(!before.xyz)return {check:'geometry_revision',revision:result.revision}
+      // Verify the displayed coordinates independently of the geometry editor:
+      // quaternion rotation for all targets, unchanged positions elsewhere.
+      const cross=([a,b,c],[x,y,z])=>[b*z-c*y,c*x-a*z,a*y-b*x]
+      require(before.xyz.length===atoms.length&&result.atoms===before.targets.size)
+      let maxError=0
+      for(let i=0;i<atoms.length;i++){
+        const original=before.xyz[i],atom=atoms[i]
+        let expected=original
+        if(before.targets.has(atom)){
+          if(tool==='translate')expected=original.map((x,k)=>x+args[k+1])
+          else{
+            const dp=original.map((x,k)=>x-before.center[k])
+            const t=cross(before.vector,dp).map(x=>2*x),u=cross(before.vector,t)
+            expected=original.map((x,k)=>x+before.scalar*t[k]+u[k])
+          }
+        }
+        const error=Math.hypot(atom.x-expected[0],atom.y-expected[1],atom.z-expected[2])
+        maxError=Math.max(maxError,error)
+        require(error<=1e-7+1e-12*Math.hypot(...original,...expected))
+      }
+      return {check:'current_frame_xyz',atoms:atoms.length,frame:result.frame,max_error_A:maxError}
+    }
+    if(['frame','cx_frame','player_frame'].includes(tool)){
+      require(result.frame===args.at(-1))
+      return {check:'frame',frame:result.frame}
+    }
+    return {check:'receipt'}
+  }
   async function start(query,example=false,demo=false,timing,confirmed=false){
     if(busy||!query.trim())return
     if(!timing&&typeof timeCommand==='function')return timeCommand(query,t=>start(query,example,demo,t,confirmed))
@@ -507,7 +606,8 @@ window.bioFlow = (() => {
     const label=make('small',trace,(demo?'示例 · 步长 0.002 ps/步 · ':example?'示例 · ':'')+modelId)
     const waiting=make('div',trace,'正在选择工具…');waiting.className='pending'
     const selectionKey=()=>[...chosen].join(',')
-    let coordinateRevision=window.bioGeometry?.revision
+    let coordinateRevision=window.bioGeometry?.revision,inference,progress=false
+    const dispatched=new Set()
     let expected=current,expectedScope=scope(),expectedSelection=selectionKey(),lastId,done=false,failed=false
     lock(true);scroll()
     try{
@@ -520,6 +620,7 @@ window.bioFlow = (() => {
       if(prior&&(!validFollow(prior)||follow!==prior))fail('追问对应的工作区已变化，请重新发送完整指令。')
       const context={...window.analysisDesk.context(),
         web_api:2,ui_api:1,md_api:window.mdStudio?1:0,simulation_review:1,
+        renderer:window.bioRenderer?.engine,data_api:window.bioData?1:0,player_distance:!!window.bioData?.canMeasure?.(),
         simulation_engines:window.mdStudio?.enginesWithJobs?.()||[],selection:window.bioSelection.context(),geometry:window.bioGeometry?.context(),
         ...(memory&&!example?{operation_api:memory.enabled?1:0,player:memory.player()}:{}),
         web_frame:frameSlot===idx?frameNo+1:null,
@@ -533,13 +634,14 @@ window.bioFlow = (() => {
         native:Object.keys(names).filter(b=>b!=='workspace'&&b!=='chimerax'&&inventory.tools?.[names[b]]&&(b!=='blast'||inventory.db)),
         files:[...source.values()].map(f=>({name:f.name,backend:f.backend,kind:f.kind,version:f.version,frames:f.geometry?.frames.length,atoms:f.geometry?.atoms.length,columns:f.header?.slice(0,30),units:f.units?.slice(0,30),warning:f.warning||undefined}))
       }
-      let req={project:projectID,query:q,provider:engine,model:modelId,port:$('port').value,context,previous,archive:example?[]:journal.archive()}
+      let req={receipt_api:2,project:projectID,query:q,provider:engine,model:modelId,port:$('port').value,context,previous,archive:example?[]:journal.archive()}
       if(context.operation_api)req.operations=memory.archive()
       let expectedStamp=stamp()
       for(;;){
         if(cancelled)break
         const event=await rpc(req)
-        job=event.id
+        job=event.id||job
+        inference=event.inference||inference
         if(cancelled)break
         if(expectedScope!==scope())fail('工作区已切换，已停止本轮。')
         if(event.type==='pending'){req={id:job};continue}
@@ -548,25 +650,44 @@ window.bioFlow = (() => {
           if(current!==expected&&!(event.backend==='vmd'&&frameSlot===idx))fail('结构已切换，停止本轮。')
           if(coordinateRevision!==window.bioGeometry?.revision)fail('坐标已变化，停止本轮。')
           if(selectionKey()!==expectedSelection)fail('选区已改变，停止本轮。请确认选区后重新发送。')
-          const {backend:b,seq,call}=event
-          if(seq!==(lastId||0)+1)fail('回执序号异常，已停止。')
+          const {backend:b,seq,call,call_id}=event
+          if(seq!==(lastId||0)+1||call_id&&dispatched.has(call_id))fail('回执序号或调用标识异常，已停止。')
+          if(call_id)dispatched.add(call_id)
           lastId=seq
           const block=make('details',trace,'')
-          make('summary',block,seq+'　'+names[b]+' · '+captions[call.tool])
+          const title=make('summary',block,seq+'　'+executorName(executor(b,call))+' · '+captions[call.tool])
           trace.append(waiting);waiting.textContent=call.tool==='desktop'?'等待桌面窗口载入…':call.tool==='blastp'?'正在查询本机 pdbaa…':'正在读取…';scroll()
-          let receipt
-          if(!example)journal.beforeCall(call,source)
-          try{receipt=await perform(source,b,call)}
-          catch(error){receipt={ok:false,error:error.message||'读取失败'}}
-          receipts.push({backend:b,call,ok:receipt.ok,text:String(receipt.text||receipt.error||'').slice(0,400),
+          let receipt,observed
+          if(!example){
+            journal.beforeCall(call,source)
+            progress=true
+            journal.checkpoint(q,receipts,{backend:b,call,call_id})
+          }
+          try{
+            const before=capture(b,call)
+            observed=await perform(source,b,call)
+            receipt={...observed}
+            if(receipt.ok){
+              if(b==='pymol'&&!['desktop','native'].includes(call.tool))await window.bioRenderer?.ready?.()
+              receipt.verification=verify(before,call,receipt.result)
+            }
+          }catch(error){
+            receipt={ok:false,error:error.message||'读取失败'}
+            if(observed?.ok)receipt.verification={check:'unverified',applied:true}
+          }
+          receipt.executor=executor(b,call,observed?.result)
+          title.textContent=seq+'　'+executorName(receipt.executor)+' · '+captions[call.tool]
+          receipts.push({backend:b,call,call_id,executor:receipt.executor,verification:receipt.verification,
+            ok:receipt.ok,text:String(receipt.text||receipt.error||'').slice(0,400),
             result:JSON.stringify(receipt.result??null).length<=600?receipt.result:undefined})
+          if(!example)journal.checkpoint(q,receipts)
           if(b==='pymol')coordinateRevision=window.bioGeometry?.revision
           if(call.tool==='load_sample'&&receipt.ok)expectedScope=scope()
           if(b==='vmd'||b==='chimerax'&&call.tool==='cx_frame'||call.tool==='load_sample'||call.tool==='frame'||call.tool==='view'&&call.args[0]==='重置')expected=current
           if(b==='pymol'&&call.tool!=='native'||call.tool==='frame'||b==='chimerax'&&['cx_pick','cx_clear','cx_receive'].includes(call.tool))expectedSelection=selectionKey()
           expectedStamp=stamp()
           block.className=receipt.ok?'success':'failure'
-          make('pre',block,JSON.stringify({call,receipt},null,2))
+          make('pre',block,JSON.stringify({backend:b,call_id,call,receipt},null,2))
           const line=make('div',trace,receipt.text||receipt.error);line.className='readout'+(receipt.ok?'':' problem')
 
           if(['trajectory_stats','atom_rmsf'].includes(call.tool)&&receipt.ok){
@@ -582,9 +703,8 @@ window.bioFlow = (() => {
             make('button',trace,'查看比对表',()=>window.bioBlast.show(data)).className='reportLink'
           }
           trace.append(waiting);waiting.textContent='等待下一步…';scroll()
-          req={id:job,seq,receipt};continue
+          req={id:job,seq,call_id,receipt};continue
         }
-        done=true
         failed=event.type==='error'
         if(event.model)statusText.textContent='本次响应 · '+event.model
         const answer=event.text||'未返回结果。'
@@ -595,9 +715,12 @@ window.bioFlow = (() => {
           follow={scope:currentScope(),stamp:bind?expectedStamp:null,details:followDetails(q,answer,event,previous)}
         }
         if(!example){
-          if(approval)journal.stage(q,answer,receipts,timing,event.proposal)
-          else journal.record(q,answer,receipts,event.type,timing)
+          if(approval)journal.stage(q,answer,receipts,timing,event.proposal,inference)
+          else journal.record(q,answer,receipts,event.type,timing,inference)
         }
+        done=true
+        if(inference)label.textContent+=' · '+(inference.protocol==='native'?'原生工具':'JSON')+
+          (inference.usage_complete?' · '+inference.usage.total_tokens+' tokens':'')
         label.textContent+=' · '+(event.type==='error'?'已停止':event.type==='ask'?'等待补充':(lastId||0)+' 步')
         if(!lastId)trace.remove()
         if(lastId&&event.type==='answer')trace.classList.add('complete')
@@ -614,6 +737,14 @@ window.bioFlow = (() => {
           msg(held?'待确认操作未执行，已保留提议。请核对后重新确认或取消。':'已保留上次追问，请重新发送补充内容。')
         }else follow=null
       }
+      if(progress){
+        if(!done&&expectedScope===scope()){
+          const text=cancelled?'已停止。已执行的工具见下方回执。':'连接中断。请核对已完成的步骤，已执行的操作不会自动重试。'
+          journal.record(q,text,receipts,cancelled?'cancelled':'interrupted',timing,inference)
+          if(!cancelled)msg(text)
+        }
+        journal.settle()
+      }
       if(!done&&job)rpc({id:job,cancel:true}).catch(()=>{})
       job='';waiting.remove();lock(false);scroll()
     }
@@ -624,12 +755,12 @@ window.bioFlow = (() => {
   $('quickMode').onclick=()=>switchMode(false)
   provider.addEventListener('change',()=>{journal.clear();note()})
   for(const id of ['modelList','llm','port','model'])$(id).addEventListener('change',()=>journal.sync())
-  $('clear').addEventListener('click',()=>{if(enabled){journal.clear();memory?.clear()}})
+  $('clear').addEventListener('click',()=>{if(enabled){journal.clear();journal.forgetRecovery();memory?.clear()}})
   window.addEventListener('pagehide',()=>{
     stopReview?.()
     if(job)fetch('/workflow',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json'},body:JSON.stringify({id:job,cancel:true})}).catch(()=>{})
   })
-  const api={geometrySources:()=>[...files.values()].filter(f=>f.kind==='trajectory').map(f=>({name:f.name,frames:f.geometry.frames.length})),
+  const api={tables:()=>[...files.values()].filter(f=>f.rows),geometrySources:()=>[...files.values()].filter(f=>f.kind==='trajectory').map(f=>({name:f.name,frames:f.geometry.frames.length})),
     geometryRmsf:args=>window.bioGeometry.rmsf(files,args),
     geometrySeries:args=>window.bioGeometry.perform(files,'vmd',{tool:'trajectory_stats',args}),
     get busy(){return busy},syncSession:journal.sync,hasHistory:journal.hasHistory,filenames:()=>[...files.keys()],latestSummary,

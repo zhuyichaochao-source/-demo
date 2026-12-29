@@ -1,4 +1,6 @@
-# BioDesk · 分子工作台
+# BioDesk 2.0 · 分子工作台
+
+内置 Mol*、ECharts 和 RCSB Saguaro。mmCIF、长轨迹和跨表分析依赖 Gemmi、MDAnalysis 和 DuckDB，使用扩展的 runtime/requirements-data.txt 安装到 biodesk.pythonPath 对应的 Python 环境。建议使用 Python 3.12。
 
 在 VS Code 命令面板运行 **BioDesk: 打开工作台**，或点击活动栏的分子图标。右键 PDB、轨迹或日志文件可以用 BioDesk 打开。用 **BioDesk: 添加研究数据** 将附件送入科研工作流。
 

@@ -102,6 +102,8 @@ def start(data):
     def watch():
         proc.wait()
         with lock:sessions.pop(key,None)
+        import workbench
+        workbench.desktop_closed(project,key)
         temp.cleanup()
     threading.Thread(target=watch,daemon=True).start()
     return dict(id=key,root=root,proc=proc,seq=1,project=project)

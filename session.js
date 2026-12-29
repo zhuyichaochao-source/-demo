@@ -1,6 +1,34 @@
 // Keep a bounded journal. A linked workspace shares receipts, never pending approvals.
 window.createDeskSession=({scope,stamp,run,clearFollow,geometryStamp})=>{
   let key,turns=[],counter=0,pending=null,measurement=null
+  // A tab may close between a successful edit and its next model request.
+  // This temporary record is for human review only. Never merge it with
+  // another structure's prompt, restore an approval, or replay an action.
+  const progressKey='biodesk.tool-progress.v2',recoveryKey='biodesk.interrupted.v2'
+  let recovered
+  try{
+    const store=window.sessionStorage
+    const last=store.getItem(progressKey)||store.getItem(recoveryKey)
+    if(last){
+      const snapshot=JSON.parse(last)
+      if(Array.isArray(snapshot.receipts)){
+        recovered=snapshot
+        store.setItem(recoveryKey,last)
+      }
+      store.removeItem(progressKey)
+    }
+  }catch{}
+  function checkpoint(query,receipts,pending){
+    const snapshot={query,receipts:receipts.slice(-16),pending}
+    try{window.sessionStorage.setItem(progressKey,JSON.stringify(snapshot))}catch{}
+  }
+  function settle(){
+    try{window.sessionStorage.removeItem(progressKey)}catch{}
+  }
+  function forgetRecovery(){
+    recovered=null
+    try{window.sessionStorage.removeItem(recoveryKey)}catch{}
+  }
   const reads=new Set(['trajectory_stats','atom_rmsf','frame_xyz','peak_x_frame','max_x_index'])
   const readStamps=new WeakMap()
   function beforeCall(call,source){
@@ -21,7 +49,7 @@ window.createDeskSession=({scope,stamp,run,clearFollow,geometryStamp})=>{
     $('historyBtn').textContent='历史'
   }
   function sync(){if(key!==scope())clear()}
-  function record(query,answer,receipts=[],status='answer',timing){
+  function record(query,answer,receipts=[],status='answer',timing,inference){
     sync()
     // A single read-only measurement can be a basis for the next request.
     // Never retain editing operations as follow-up commands.
@@ -38,7 +66,7 @@ window.createDeskSession=({scope,stamp,run,clearFollow,geometryStamp})=>{
       }
     }
     turns.push({turn:++counter,query:limit(query,2000),status,answer:limit(answer,2000),
-      receipts:receipts.slice(-16),frame:frameSlot===idx?frameNo+1:null})
+      receipts:receipts.slice(-16),frame:frameSlot===idx?frameNo+1:null,...(inference?{inference}:{})})
     if(timing)timing.turn=turns.at(-1)
     if(turns.length>32)turns.shift()
     $('historyBtn').textContent='历史 '+turns.length
@@ -48,7 +76,7 @@ window.createDeskSession=({scope,stamp,run,clearFollow,geometryStamp})=>{
     sync()
     const recent=turns.slice(-5).map(t=>({turn:t.turn,status:t.status,query:limit(t.query,180),
       answer:limit(t.answer,250),frame:t.frame,receipts:t.receipts.slice(-3).map(r=>({
-        backend:r.backend,tool:r.call.tool,ok:r.ok,text:limit(r.text,130)}))}))
+        backend:r.backend,tool:r.call.tool,executor:r.executor,ok:r.ok,text:limit(r.text,130)}))}))
     const state={recent_turns:recent,archived_turns:turns.map(t=>t.turn)}
     if(measurement){
       const {identity,call,value,column}=measurement
@@ -60,16 +88,30 @@ window.createDeskSession=({scope,stamp,run,clearFollow,geometryStamp})=>{
     sync()
     const root=$('historyList')
     root.replaceChildren()
-    if(!turns.length)make('p',root,'当前结构和模型下还没有对话。')
+    if(recovered){
+      const item=make('details',root,'')
+      make('summary',item,'上次页面中断 · 仅供核对')
+      make('p',item,'以下记录来自刷新前的页面，可能属于其他结构。系统不会重复执行。')
+      if(recovered.pending)make('p',item,'最后一个调用未收到回执，请先检查目标软件状态。')
+      make('pre',item,JSON.stringify(recovered,null,2))
+      make('button',item,'移除此记录',()=>{forgetRecovery();item.remove()})
+    }
+    if(!turns.length&&!recovered)make('p',root,'当前结构和模型下还没有对话。')
     for(const t of [...turns].reverse()){
       const item=make('details',root,'')
       make('summary',item,'第 '+t.turn+' 轮 · '+limit(t.query,100))
       if(Number.isFinite(t.elapsedMs))showCommandLatency(item,t.elapsedMs)
       if(t.query.length>100)make('p',item,t.query)
       make('p',item,t.answer)
+      if(t.inference){
+        const detail=make('details',item,''),m=t.inference
+        const count=m.usage_complete?m.usage.total_tokens+' tokens':'用量未完整提供'
+        make('summary',detail,(m.protocol==='native'?'原生工具':'JSON')+' · '+m.requests+' 次推理 · '+count)
+        make('pre',detail,JSON.stringify(m,null,2))
+      }
       for(const r of t.receipts){
         const detail=make('details',item,'')
-        make('summary',detail,r.backend+' / '+r.call.tool+'　'+(r.ok?'成功':'未完成'))
+        make('summary',detail,(r.executor?r.executor.surface+' · '+r.executor.engine:r.backend)+' / '+r.call.tool+'　'+(r.ok?'成功':'未完成'))
         make('pre',detail,JSON.stringify(r,null,2))
       }
       item.open=t===turns.at(-1)
@@ -82,7 +124,7 @@ window.createDeskSession=({scope,stamp,run,clearFollow,geometryStamp})=>{
     $('pendingText').textContent=job.text
     $('pendingAction').hidden=false
   }
-  function stage(query,question,receipts,timing,proposal){
+  function stage(query,question,receipts,timing,proposal,inference){
     sync()
     let text=query
     if(proposal){
@@ -90,7 +132,7 @@ window.createDeskSession=({scope,stamp,run,clearFollow,geometryStamp})=>{
       text=backend+' · '+call.tool+' '+JSON.stringify(call.args)+' — '+question
     }
     present({stamp:stamp(),scope:scope(),text})
-    record(query,question,receipts,'pending',timing)
+    record(query,question,receipts,'pending',timing,inference)
   }
   // A request may fail before it can reach the viewer. Restoring the panel
   // never resends a request or restores an affirmative click.
@@ -134,7 +176,7 @@ window.createDeskSession=({scope,stamp,run,clearFollow,geometryStamp})=>{
     counter=turns.at(-1)?.turn||0
     $('historyBtn').textContent='历史'+(turns.length?' '+turns.length:'')
   }
-  // Keep UI timings in the shared project, never in a model's conversation context.
-  const archive=(withTiming=false)=>withTiming?turns.slice():turns.map(({elapsedMs,...turn})=>turn)
-  return {sync,clear,show,dismiss,suspend,restore,beforeCall,record,stage,snapshot,valid,resume,archive,hasHistory:()=>key===scope()&&turns.length>0}
+  // Provider telemetry and UI timings stay out of future model contexts.
+  const archive=(withTiming=false)=>withTiming?turns.slice():turns.map(({elapsedMs,inference,...turn})=>turn)
+  return {checkpoint,settle,forgetRecovery,sync,clear,show,dismiss,suspend,restore,beforeCall,record,stage,snapshot,valid,resume,archive,hasHistory:()=>key===scope()&&turns.length>0}
 }

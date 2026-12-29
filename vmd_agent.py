@@ -34,10 +34,7 @@ def answer(data,complete,resolve):
         r=desktop_vmd.control(dict(patch,id=key))
         if 'error' in r:return dict(ok=False,error=r['error'])
         return dict(ok=True,result=r,text=f"VMD 第 {r['frame']} / {r['total']} 帧，"+('播放中' if r['playing'] else '已暂停'))
-    def infer(messages):
-        res=complete(data,messages)
-        raw=res['choices'][0]['message']['content'].strip()
-        return json.loads(raw.removeprefix('```json').removeprefix('```').strip().removesuffix('```'))
+    infer=workflow.Inference(data,complete)
     try:
         return workflow.run(data,execute,infer)
     except (ValueError,KeyError,TypeError,PermissionError):

@@ -79,19 +79,58 @@ def desktop_model(data,project=None):
     data['model']=ids[0]
 
 
-def complete(d, messages, *, timeout=None):
+def _unsupported_tool_parameter(response):
+    # Retry only an explicit capability rejection before any action. Never
+    # reflect raw provider errors, request data, or credentials to the page.
+    if response.status not in (400,422):
+        return None
+    try:
+        body=json.loads(response.read(32768))
+        issue=body.get('error',body) if isinstance(body,dict) else {}
+        if isinstance(issue,dict) and issue.get('param') in ('tools','tool_choice','parallel_tool_calls') and issue.get('code') in (
+                'unsupported_parameter','unsupported_value','not_supported'):
+            return issue['param']
+        text=issue.get('message') if isinstance(issue,dict) else issue
+        value=text.lower() if isinstance(text,str) else ''
+        if any(word in value for word in ('not supported','does not support','unsupported','unknown parameter',
+                'not available','not enabled','--enable-auto-tool-choice','tool-call-parser')):
+            if 'parallel_tool_calls' in value:
+                return 'parallel_tool_calls'
+            if any(key in value for key in ('tools','tool_choice','tool calling','function calling','tool use','tool calls')):
+                return 'tools'
+    except (ValueError,TypeError):
+        pass
+    return None
+
+
+def complete(d, messages, *, timeout=None, tools=None):
     model=str(d.get('model','')).strip()
     if not model or len(model)>180:raise ValueError('请选择模型或输入模型 ID。')
-    c,headers,base=connection(d)
-    if timeout:c.timeout=timeout
-    try:
-        payload=json.dumps(dict(model=model,messages=messages)).encode()
-        c.request('POST',base+'/chat/completions',payload,headers)
-        r=c.getresponse()
-        if r.status!=200:raise ValueError('模型接口返回 HTTP '+str(r.status))
-        return json.loads(r.read(1000000))
-    finally:
-        c.close()
+    payload=dict(model=model,messages=messages)
+    if tools:
+        payload.update(tools=tools,parallel_tool_calls=False)
+    while True:
+        c,headers,base=connection(d)
+        if timeout:c.timeout=timeout
+        try:
+            c.request('POST',base+'/chat/completions',json.dumps(payload,allow_nan=False).encode(),headers)
+            r=c.getresponse()
+            if r.status==200:
+                return json.loads(r.read(1000000))
+            unsupported=_unsupported_tool_parameter(r) if tools else None
+            if unsupported=='parallel_tool_calls' and 'parallel_tool_calls' in payload:
+                # The driver still rejects simultaneous edits on older providers.
+                del payload['parallel_tool_calls']
+                continue
+            if unsupported in ('tools','tool_choice'):
+                raise workflow.UnsupportedTools('当前模型接口不支持原生函数调用。')
+            raise ValueError('模型接口返回 HTTP '+str(r.status))
+        finally:
+            c.close()
+
+
+complete.supports_tools=True
+
 
 def plan(d):
     workflow.require_provider(d)
@@ -115,7 +154,7 @@ class Handler(SimpleHTTPRequestHandler):
     def do_GET(self):
         if self.path in ('/workspace_sync.js','/cloud_settings.js','/cloud_settings.css') and self.headers.get('Host') == host:
             return super().do_GET()
-        if self.headers.get('Host')!=host or self.path.split('?')[0] not in ['/','/index.html','/app.js','/workflow.js','/table_actions.js','/geometry.js','/geometry_view.js','/geometry_panel.js','/geometry.css','/session.js','/activity.js','/blast.js','/viewer.js','/completion.js','/recommendations.js','/palette.js','/links.js','/chimerax.js','/chimerax.css','/sample.js','/desktop.js','/analysis.js','/workflow.css','/3Dmol-min.js','/models.js','/simulation.js','/simulation.css','/md_files.js','/md_player.js']:return self.send_error(404)
+        if self.headers.get('Host')!=host or self.path.split('?')[0] not in ['/','/index.html','/mol_engine.js','/scene.js','/data_charts.js','/data_tools.js','/data_charts.css','/data_tools.css','/scene.css','/app.js','/workflow.js','/table_actions.js','/geometry.js','/geometry_view.js','/geometry_panel.js','/geometry.css','/session.js','/activity.js','/blast.js','/viewer.js','/viewer_axes.js','/viewer_layout.js','/viewer_layout.css','/viewer_dialogs.css','/completion.js','/recommendations.js','/palette.js','/links.js','/chimerax.js','/chimerax.css','/sample.js','/desktop.js','/analysis.js','/workflow.css','/3Dmol-min.js','/models.js','/simulation.js','/simulation.css','/md_files.js','/md_player.js']:return self.send_error(404)
         super().do_GET()
     def end_headers(self):
         self.send_header('X-Frame-Options','DENY')
@@ -155,10 +194,19 @@ class Handler(SimpleHTTPRequestHandler):
             except (BrokenPipeError,ConnectionResetError):pass
             return
         if self.path=='/simulation' and n>2048:return self.send_error(413)
-        if not 0<n<(35000000 if self.path in ('/tool','/desktop','/chimerax','/simulation/files') else 4000000):return self.send_error(400)
+        if not 0<n<(35000000 if self.path in ('/tool','/desktop','/chimerax','/simulation/files','/data') else 4000000):return self.send_error(400)
         body=self.rfile.read(n)
         try:
-            if self.path in ('/simulation','/simulation/files'):
+            if self.path=='/data':
+                import desk_data
+                try:
+                    result=desk_data.request(json.loads(body))
+                except (ValueError,TypeError,RecursionError) as exc:
+                    result={'error':str(exc)[:240]}
+                except (ModuleNotFoundError, ImportError) as exc:
+                    result={'error':f'请在 BioDesk Python 环境安装数据组件 {exc.name or ""}，参见 requirements-data.txt。'}
+                data=json.dumps(result,allow_nan=False).encode();mime='application/json'
+            elif self.path in ('/simulation','/simulation/files'):
                 try:
                     payload=json.loads(body)
                     if self.path=='/simulation/files':

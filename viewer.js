@@ -1,4 +1,4 @@
-// Normalize wheel, pinch and right drag before 3Dmol's legacy wheel handler.
+// Normalize wheel, pinch and right drag for the shared Mol* camera.
 window.viewTools=(()=>{
  const surface=$('view'),distance=()=>v.CAMERA_Z-v.getView()[3]
  let base=distance(),pending=0,raf=0,drag=null
@@ -64,6 +64,13 @@ window.viewTools=(()=>{
      for(const f of files){
        const ext=f.name.toLowerCase().split('.').pop()
        try{
+         if(ext==='mvsx'){
+           if(f.size>64*1024**2)throw Error('场景超过 64 MiB。')
+           await window.bioScene.open(new Uint8Array(await f.arrayBuffer()));continue
+         }
+         if(window.bioData?.handlesOne(f)){
+           await window.bioData.importFiles([f]);continue
+         }
          if(f.size>3000000&&!['xtc','dcd'].includes(ext))throw Error('文本文件上限为 3 MB。')
          const engine={xtc:'VMD',dcd:'VMD',gro:'GROMACS',xvg:'GROMACS',tsv:'BLAST+',m8:'BLAST+',sdf:'Open Babel',mol2:'Open Babel',xyz:'Open Babel',csv:'OpenMM'}[ext]
          if(['crd','xml'].includes(ext)){
@@ -104,6 +111,7 @@ window.viewTools=(()=>{
 ;(()=>{
  const rack=$('workspace'),view=$('view'),paints=$('paints')
  function placePalette(){
+   if(window.viewerLayout)return
    const next=rack.hidden?$('sequence'):$('toolsHelp')
    if(paints.nextElementSibling!==next)next.before(paints)
  }
