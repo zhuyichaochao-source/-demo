@@ -15,11 +15,10 @@ loop = workflow.loop
 class ProductTests(unittest.TestCase):
     def test_preset_files_are_taken_from_the_pinned_version(self):
         for name, expected in md_engines.INPUTS.items():
-            question = f'内置 {name} 氩气示例的输入包有哪些文件？'
-            text = loop.product_guide(question, ROOT)
+            text = loop._guide_sections(['内置示例'], {name.lower()}, ROOT)
             self.assertIn('.bdrun', text)
             self.assertIn('无需自备', text)
-            self.assertEqual({s.lower() for s in loop._ENGINE.findall(text)}, {name.lower()})
+            self.assertEqual([s.split()[1].lower() for s in text.splitlines() if s.startswith('- ')], [name.lower()])
             for file in expected:
                 self.assertIn(file, text)
             other = set().union(*md_engines.INPUTS.values()) - set(expected)
@@ -32,21 +31,21 @@ class ProductTests(unittest.TestCase):
                     'GROMACS':['TPR','MDP','TOP','GRO','PDB','ITP','NDX'],
                     'OpenMM':['State XML','System XML','PDB','JSON','Python']}
         for name, tokens in expected.items():
-            guide = loop.product_guide(f'{name} 自备体系有哪些必需文件？', ROOT)
+            guide = loop._guide_sections(['自备输入'], {name.lower()}, ROOT)
             self.assertIn('我的文件',guide)
             for t in tokens:
                 self.assertIn(t,guide)
-        text = loop.product_guide('How can I upload a trajectory?',ROOT)
+        text = loop.file_guide('轨迹导入',ROOT)
         for t in ('.bdsim','ZIP','轨迹回放','DCD','XTC','PDB'):
             self.assertIn(t,text)
-        text = loop.product_guide('内置氩原子示例的结果包怎么查看？',ROOT)
+        text = loop.file_guide('结果包',ROOT)
         for t in ('trajectory.bdsim','energy.csv','argon.pdb','argon.dcd','VMD'):
             self.assertIn(t,text)
         self.assertNotIn('.bdrun',text)
 
-    def test_fail_closed_and_only_for_questions(self):
+    def test_only_explicit_tool_topics_and_verified_documents(self):
         for q in ('测量当前两点的距离','运行 NAMD 模拟 1000 步','查温度最高的帧是哪帧？'):
-            self.assertEqual(loop.product_guide(q,ROOT),'')
+            with self.assertRaises(ValueError):loop.file_guide(q,ROOT)
         q = 'NAMD 输入文件需要哪些？'
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp)
@@ -54,23 +53,18 @@ class ProductTests(unittest.TestCase):
             for value in (None, 'stale'):
                 if value:
                     (p/'md_inputs.py').write_text(value)
-                text = loop.product_guide(q,p)
+                text = loop.file_guide('自备输入',p)
                 self.assertIn('版本未核对', text)
                 self.assertNotIn('.conf', text)
         self.assertEqual(loop.system_prompt('m',request=q),loop.system_prompt('m'))
-        self.assertNotIn('token42',loop.product_guide(q+' token42',ROOT))
+        self.assertEqual(loop.system_prompt('m',request=q+' token42',product_root=ROOT),loop.system_prompt('m'))
 
     def test_only_requested_topics(self):
-        queries = {
-            '我有旧结果想回放，需要怎么准备？': {'轨迹导入'},
-            '不用内置的氩气示例。NAMD 我的文件要求哪些格式？': {'自备输入'},
-            '氩气示例算完会导出哪些文件，能量和回放分别用哪个？': {'结果包'},
-            'NAMD 的示例输入包和结果包分别有哪些文件？': {'内置示例','结果包'},
-            '怎么上传旧结果的 DCD 轨迹，结果包中还有哪些文件？': {'轨迹导入','结果包'},
-        }
-        for q,expected in queries.items():
-            text = loop.product_guide(q,ROOT)
-            self.assertEqual(set(text.splitlines()) & set(loop._TOPICS),expected,q)
+        for topic in loop._TOPICS:
+            text = loop.file_guide(topic,ROOT)
+            self.assertEqual(set(text.splitlines()) & set(loop._TOPICS),{topic})
+        for invalid in ('NAMD 输入文件需要哪些？','自备输入 token42',''):
+            with self.assertRaises(ValueError):loop.file_guide(invalid,ROOT)
 
     def test_live_message_does_not_add_operations(self):
         infer = Mock(return_value={'answer':'ok'})

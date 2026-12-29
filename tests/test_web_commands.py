@@ -86,13 +86,16 @@ class WebCommands(unittest.TestCase):
         self.assertEqual(event['fields'],['selection'])
         self.assertFalse(self.calls)
 
-    def test_explicit_wait_blocks_tool_execution_after_model_request(self):
+    def test_wait_returns_model_question_without_execution(self):
         for q in ('把选中的染成蓝色，等我确认','先不要执行，查一下 run.log','do nothing until I confirm'):
-            infer=Mock(side_effect=scripted(('pymol','scene')))
+            infer=Mock(return_value=dict(ask='确认后再继续吗？',fields=['confirmation']))
             exchange=Mock()
-            self.assertIn('未得到确认',workflow.run(dict(query=q,context=workspace()),exchange,infer)['text'])
+            event=workflow.run(dict(query=q,context=workspace()),exchange,infer)
+            self.assertEqual(event['type'],'ask')
+            self.assertEqual(event['fields'],['confirmation'])
+            self.assertIn('暂停、拒绝、取消时不执行',infer.call_args.args[0][0]['content'])
             exchange.assert_not_called()
-            self.assertEqual(infer.call_count,3)
+            self.assertEqual(infer.call_count,1)
         for q in ('不要把选区涂蓝色','不要隐藏选中原子','当前选区换成 cartoon 表示'):
             self.drive(q)
             self.assertFalse(self.calls)

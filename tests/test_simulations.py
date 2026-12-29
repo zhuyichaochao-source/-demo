@@ -32,7 +32,7 @@ class Presets(unittest.TestCase):
                 md_engines.options(*args)
 
     def test_agent_dispatch(self):
-        ctx=dict(web_api=2,md_api=1,frames=0,native=['openmm'],files=[],selected=0,step_ps=None)
+        ctx=dict(web_api=2,md_api=1,simulation_review=1,frames=0,native=['openmm'],files=[],selected=0,step_ps=None)
         request=dict(provider='local',model='offline-stub',context=ctx,query='用 OpenMM 运行 2 ps 氩原子模拟，温度 110 K')
         event=workflow.step(request,completion(('openmm','run_simulation',1000,110)))
         self.assertEqual(event.get('backend'),'openmm')
@@ -40,11 +40,19 @@ class Presets(unittest.TestCase):
         reply=workflow.step(dict(id=event['id'],seq=event['seq'],
                             receipt=dict(ok=True,text='已提交',result={'state':'queued'})),None)
         self.assertEqual(reply['text'],'已提交')
-        self.assertTrue(workflow.simulation_authorized(request['query'],'openmm',[1000,110]))
-        for q in ['不要运行 NAMD 模拟','帮我读 NAMD 的日志','如何运行 OpenMM 模拟？','用 NAMD 运行用户脚本模拟']:
-            self.assertFalse(workflow.simulation_authorized(q,'namd',[10000,100]))
 
-    def test_cannot_inject_or_change_requested_steps(self):
+    def test_review_is_bounded_and_single_submission_only(self):
+        from test_workflow import scripted
+        from unittest.mock import Mock
+        ctx=dict(web_api=2,md_api=1,simulation_review=1,frames=0,native=['openmm'],files=[],selected=0,step_ps=None)
+        model=scripted(*[('openmm','run_simulation',*args) for args in
+                       ((100,110),(1000,161),(5000,True),(1000,110),(20000,120))])
+        exchange=Mock(return_value=dict(ok=False,error='用户取消'))
+        result=workflow.run(dict(query='运行模拟',context=ctx),exchange,model)
+        exchange.assert_called_once_with('openmm',dict(tool='run_simulation',args=[1000,110]))
+        self.assertIn('一次',result['text'])
+
+    def test_legacy_clients_cannot_submit_without_review_ui(self):
         ctx=dict(web_api=2,md_api=1,frames=0,native=['openmm'],files=[],selected=0,step_ps=None)
         for q in ['用 OpenMM 运行 2 ps 氩原子模拟','读取当前结构']:
             ctx['md_intent']=('openmm','run_simulation',[20000,130])

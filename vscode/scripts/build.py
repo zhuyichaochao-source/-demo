@@ -18,7 +18,7 @@ SKILL = ".agents/skills/bio-research-workflow/"
 PYTHON = """
 activity_commands adapters chimerax_agent chimerax_bridge chimerax_plugin chimerax_session cloud_settings desk_hub suite_env
 desktop_vmd frames geometry_commands md_engines md_inputs md_native md_openmm md_results
-openmm_argon protein_search pymol_bridge pymol_plugin reading_history recommendations
+openmm_argon protein_search pymol_bridge pymol_plugin recommendations
 render server shared_project simulations vmd_agent vmd_simulation web_commands workbench workflow
 """.split()
 EXT_FILES = [
@@ -126,9 +126,9 @@ def build(out):
     extension = out / f"BioDesk-{version}.vsix"
     web = out / f"BioDesk-Web-{version}.zip"
     archive(extension, data)
-    extras = WEB_EXTRA + [p.relative_to(WEB).as_posix() for p in (WEB / "tests").iterdir()
-                          if p.suffix in (".py", ".js") and p.is_file()]
-    site = {**app, **{name: contents(WEB, name) for name in extras}}
+    # Offline dataset recipes and the test suite that depends on them stay in
+    # the source checkout. Both release formats ship the same runtime.
+    site = {**app, **{name: contents(WEB, name) for name in WEB_EXTRA}}
     archive(web, {"BioDesk-Web/" + k: v for k, v in site.items()})
     with ZipFile(extension) as a, ZipFile(web) as b:
         for name, content in app.items():

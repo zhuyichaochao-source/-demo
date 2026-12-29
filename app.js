@@ -710,13 +710,19 @@ window.bioSelection=(()=>{
    if(current.length)previous=current
    current=next;revision++
  }
+ function numbered(key){
+   return key.startsWith('#')&&key.length>1&&[...key.slice(1)].every(c=>c>='0'&&c<='9')
+ }
  function ids(key){
    track()
    if(typeof key!=='string'||!key)throw Error('请指定选区、链名或全部原子。')
    // Geometry resolves serial numbers against this structure, including filtered PDB atoms.
-   if(/^serial:#\d+(?:,#\d+)*$/.test(key)&&window.bioGeometry)
-     return indices(window.bioGeometry.endpoints(key.slice(7)))
-   if(/^#\d+$/.test(key)&&window.deskActivity)return window.deskActivity.resolve(key)
+   if(key.startsWith('serial:')&&window.bioGeometry){
+     const serials=key.slice(7)
+     if(!serials.split(',').every(numbered))throw Error('请按 serial:#2,#10 的格式指定原子序号。')
+     return indices(window.bioGeometry.endpoints(serials))
+   }
+   if(numbered(key)&&window.deskActivity)return window.deskActivity.resolve(key)
    if(key==='all')return indices(atoms)
    if(key==='selected'){
      if(!current.length)throw Error('请先点选原子、残基或链。')
@@ -746,8 +752,19 @@ window.bioSelection=(()=>{
    while(named.has('site'+n))n++
    return 'site'+n
  }
+ const words=typeof Intl.Segmenter==='function'?new Intl.Segmenter('und',{granularity:'word'}):null
+ function nameChar(c){
+   if(c==='_'||c==='-'||[...c.normalize('NFKC')].every(n=>n>='0'&&n<='9'))return true
+   // Older embedded webviews lack the Unicode word segmenter.
+   return words?words.segment(c).containing(0).isWordLike:c.toLowerCase()!==c.toUpperCase()||c>='一'&&c<='鿿'
+ }
+ function validName(name){
+   if(typeof name!=='string'||!name)return false
+   const chars=[...name]
+   return chars.length<=32&&chars.every(nameChar)
+ }
  function savePick(name,list){
-   if(typeof name!=='string'||!/^[\p{L}\p{N}_-]{1,32}$/u.test(name))throw Error('名称限 1 至 32 个字母、汉字、数字、下划线或短横线。')
+   if(!validName(name))throw Error('名称限 1 至 32 个字母、汉字、数字、下划线或短横线。')
    if(named.has(name))throw Error('选区名称已存在，请使用其他名称。')
    if(named.size>=16)throw Error('当前结构已保存 16 个选区，请先删除不用的名称。')
    if(!list.length)throw Error('不能保存空选区。')
@@ -821,7 +838,7 @@ window.bioSelection=(()=>{
    named.clear()
    for(const [name, group] of s.named.slice(0,16)){
      const ids=group.filter(valid)
-     if(ids.length && /^[\p{L}\p{N}_-]{1,32}$/u.test(name))named.set(name,ids)
+     if(ids.length && validName(name))named.set(name,ids)
    }
    current=[...chosen];previous=s.previous.filter(valid);revision++
  }
@@ -862,9 +879,17 @@ function useProfile(kind,data,ids){
  provider.dispatchEvent(new Event('change',{bubbles:true}))
  statusText.textContent='已启用 · '+data.model
 }
+function chatModel(id){
+ return !['image','embedding','audio','whisper','tts','moderation','rerank','dall-e','video'].some(s=>id.toLowerCase().includes(s))
+}
 function astra(ids){
- const candidates=ids.filter(id=>/^gpt-(astra-\d+(\.\d+)*|\d+(\.\d+)*-astra)$/i.test(id))
- const version=id=>id.match(/\d+(?:\.\d+)*/)[0]
+ const version=id=>{
+   const [base,a,b,...extra]=id.toLowerCase().split('-')
+   if(base!=='gpt'||extra.length||!b||a!=='astra'&&b!=='astra')return ''
+   const number=a==='astra'?b:a
+   return number.split('.').every(s=>s&&[...s].every(c=>c>='0'&&c<='9'))?number:''
+ }
+ const candidates=ids.filter(version)
  return candidates.sort((a,b)=>version(b).localeCompare(version(a),'en',{numeric:true})||Number(b==='gpt-astra-6.3')-Number(a==='gpt-astra-6.3'))[0]||''
 }
 async function configureModels(preset,refresh=false){
@@ -893,7 +918,7 @@ async function configureModels(preset,refresh=false){
  }
  if(token!==generation)return
  const prior=preset?.preferred || saved(key) || data.preferred || profiles.get(kind)?.model || ''
- const ids=(data.models||[]).filter(x=>provider.value==='cloud'||!/(?:image|embedding|audio|whisper|tts|moderation|rerank|dall-e|video)/i.test(x)).sort((a,b)=>b.localeCompare(a,'en',{numeric:true}))
+ const ids=(data.models||[]).filter(x=>provider.value==='cloud'||chatModel(x)).sort((a,b)=>b.localeCompare(a,'en',{numeric:true}))
  autoID=provider.value==='cloud'?astra(ids):''
  list.replaceChildren()
  if(autoID)list.add(new Option('自动 · '+autoID,':auto'))
@@ -901,7 +926,7 @@ async function configureModels(preset,refresh=false){
  list.add(new Option('手动输入模型 ID',':manual'))
  if(prior&&[...list.options].some(o=>o.value===prior))list.value=prior
  else if(prior&&prior!==':auto'){list.value=':manual';modelInput.value=prior}
- else if(!autoID&&provider.value==='cloud'&&ids.length)list.value=ids.find(x=>!/(?:image|embedding|audio|whisper|tts|moderation|rerank|dall-e|video)/i.test(x))||':manual'
+ else if(!autoID&&provider.value==='cloud'&&ids.length)list.value=ids.find(x=>chatModel(x))||':manual'
  list.disabled=false;modelInput.hidden=list.value!==':manual'
  statusText.textContent=data.error||(!modelInput.hidden?'手动指定模型 · 不自动切换':list.value===':auto'?'自动选择 Astra 最高版本 · '+ids.length+' 个候选':ids.length+' 个候选 · 手动选择优先')
  window.recommendations?.changedModel()

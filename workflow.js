@@ -30,8 +30,19 @@ window.bioFlow = (() => {
   let enabled=!fileMode, busy=false, cancelled=false, job='', follow=null
   const fail = text => {throw Error(text)}
   const ok = (result,text) => ({ok:true,result,text})
-  const lineSplit = s => s.split(/\r?\n/).map(x=>x.trim()).filter(Boolean)
-  const tableFields = line => line.includes(',') ? line.split(',').map(x=>x.trim()) : line.split(/\s+/)
+  const fileLines = s => s.replaceAll('\r\n','\n').replaceAll('\r','\n').split('\n')
+  const lineSplit = s => fileLines(s).map(x=>x.trim()).filter(Boolean)
+  function tableFields(line){
+    if(line.includes(','))return line.split(',').map(x=>x.trim())
+    const fields=[]
+    let word=''
+    for(const char of line){
+      if(char.trim())word+=char
+      else if(word){fields.push(word);word=''}
+    }
+    if(word)fields.push(word)
+    return fields
+  }
   const nameOf = () => model.options[idx].text.slice(0,130)
   const scope=()=>JSON.stringify([projectID,idx,provider.value,provider.value==='rules'?'':selectedModel(),provider.value==='local'?$('port').value:''])
   const currentScope=()=>scope()+'/'+frameNo
@@ -45,7 +56,26 @@ window.bioFlow = (() => {
     const mutable=['selected','previous'].includes(key)||key.startsWith('@')
     return JSON.stringify([viewer.revision,mutable?window.bioSelection.context().revision:null])
   }
-  const journal=window.createDeskSession({scope,stamp,geometryStamp,run:(q,timing)=>start(q,false,false,timing),clearFollow:()=>{follow=null}})
+  const journal=window.createDeskSession({scope,stamp,geometryStamp,run:(q,timing,confirmed)=>start(q,false,false,timing,confirmed),clearFollow:()=>{follow=null}})
+  function followDetails(query,asked,event,previous){
+    const details={query,asked,fields:event.fields||[]}
+    if(event.proposal)details.proposal=event.proposal
+    if(previous){
+      // Only the latest question can carry a proposal. Preserve literal
+      // exchanges for the model, never an earlier click or executable intent.
+      const {query,asked,fields}=previous
+      const dialogue=[...(previous.dialogue||[]),{query,asked,fields}]
+      details.dialogue=dialogue
+      details.earlier=[...(previous.earlier||[]),query].slice(-3)
+      // Keep the initial goal and the newest questions within the host's
+      // 12,000-character budget. Reserve space for the optional button flag.
+      while(dialogue.length>1&&(dialogue.length>8||JSON.stringify(details).length>11980))dialogue.splice(1,1)
+      while(details.earlier.length&&JSON.stringify(details).length>11980)details.earlier.shift()
+    }
+    if(JSON.stringify(details).length>11980)fail('追问内容过长，请重新发送完整指令。')
+    return details
+  }
+  const validFollow=prior=>prior&&prior.scope===currentScope()&&(!prior.stamp||prior.stamp===stamp())
   const note = () => {
     if(fileMode) $('note').textContent='离线查看 · 启动本机服务后可运行科研工作流'
     else if(provider.value==='cloud') $('note').textContent=enabled
@@ -61,7 +91,12 @@ window.bioFlow = (() => {
     if(!enabled||busy)return
     const ext=name.split('.').pop().toLowerCase()
     let backend=({xyz:'vmd',pdb:'vmd',ent:'vmd',xvg:'gromacs',xml:'openmm',csv:'openmm',crd:'charmm',sdf:'openbabel',tsv:'blast',m8:'blast'})[ext]
-    if(!backend)backend=/^\s*ETITLE:/m.test(txt)?'namd':/^\s*DYNA>/m.test(txt)?'charmm':source==='BLAST+'?'blast':null
+    if(!backend){
+      const lines=lineSplit(txt)
+      if(lines.some(line=>line.startsWith('ETITLE:')))backend='namd'
+      else if(lines.some(line=>line.startsWith('DYNA>')))backend='charmm'
+      else if(source==='BLAST+')backend='blast'
+    }
     if(!backend)fail('无法判断 '+name+' 的格式，请使用带表头的日志或指定格式的文件。')
     if(files.size>=8&&!files.has(name))fail('最多保留 8 个附件，请先移除不用的文件。')
     if(files.get(name)?.txt===txt)return
@@ -118,7 +153,7 @@ window.bioFlow = (() => {
       return ok({file:id,count:f.hits.length,query:best[0],target:best[1],bitscore:+best[11]},id+' · '+f.hits.length+' 条命中，最高分 '+best[11])
     }
     if(['mass','particle_mass_da','particles','total_mass_da','zero_mass_particles'].includes(tool)&&f.kind==='xml'){
-      if(/<!DOCTYPE/i.test(f.txt))fail('不支持包含 DTD 的 XML。')
+      if(f.txt.toUpperCase().includes('<!DOCTYPE'))fail('不支持包含 DTD 的 XML。')
       const doc=new DOMParser().parseFromString(f.txt,'application/xml')
       if(doc.documentElement.nodeName!=='System')fail('需要 OpenMM System XML。')
       const particles=doc.querySelectorAll('System > Particles > Particle')
@@ -127,7 +162,8 @@ window.bioFlow = (() => {
       if(tool==='particles')return ok(count,id+' · 共 '+count+' 个粒子')
       function mass(node){
         const value=node?.getAttribute('mass')?.trim()
-        if(!value||!/^[+]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(value)||!Number.isFinite(+value))
+        if(!value||value.startsWith('-')||!Number.isFinite(Number(value))||
+           [...value].some(char=>!'+-0123456789.eE'.includes(char)))
           fail('粒子不存在或质量无效。')
         return +value
       }
@@ -151,12 +187,24 @@ window.bioFlow = (() => {
       return ok({file:id,atom:key,segment:row[7],residue:row[8],name:row[3]},id+' · '+row[7]+' / '+row[8]+' / '+row[3])
     }
     if(tool==='records'&&f.kind==='sdf'){
-      const records=f.txt.split(/^\$\$\$\$\s*$/m).filter(x=>x.trim())
-      const counts=records[0]?.split(/\r?\n/)[3]||''
+      // V2000 allows empty header rows. Count physical lines between separators.
+      const lines=fileLines(f.txt)
+      let records=0,counts='',start=0,nonempty=false
+      for(let i=0;i<=lines.length;i++){
+        if(i<lines.length&&lines[i].trimEnd()!=='$$$$'){
+          if(lines[i].trim())nonempty=true
+          continue
+        }
+        if(nonempty){
+          if(records===0&&i-start>=4)counts=lines[start+3]
+          records++
+        }
+        start=i+1;nonempty=false
+      }
       if(!counts.includes('V2000'))fail('此处仅读取 V2000 SDF。')
       const a=parseInt(counts.slice(0,3)),bonds=parseInt(counts.slice(3,6))
       if(!Number.isInteger(a)||!Number.isInteger(bonds))fail('SDF 计数行无效。')
-      return ok({file:id,records:records.length,atoms:a,bonds},id+' · '+records.length+' 条，首条 '+a+' 个原子、'+bonds+' 个键')
+      return ok({file:id,records,atoms:a,bonds},id+' · '+records+' 条，首条 '+a+' 个原子、'+bonds+' 个键')
     }
     return window.bioTables.read(f,tool,args)
   }
@@ -228,6 +276,46 @@ window.bioFlow = (() => {
     }
     fail('当前视图未提供此操作。')
   }
+  // The VS Code Webview sandbox can suppress window.confirm. Only the
+  // affirmative button in a displayed HTML dialog may submit a simulation.
+  let stopReview=null
+  async function reviewSimulation(name,steps,temperature){
+    const block=()=>fail('当前窗口无法显示模拟确认框，未提交任务。')
+    if(!document.body||!document.createElement)block()
+    const dialog=document.createElement('dialog')
+    if(typeof dialog.showModal!=='function'||typeof dialog.close!=='function')block()
+    dialog.id='simulationReview'
+    dialog.setAttribute('aria-labelledby','simulationReviewTitle')
+    make('h3',dialog,'确认提交内置氩原子模拟？').id='simulationReviewTitle'
+    make('p',dialog,'引擎　'+name)
+    make('p',dialog,'步数　'+steps)
+    make('p',dialog,'目标温度　'+temperature+' K')
+    const controls=make('div',dialog,'')
+    controls.className='row'
+    const reject=make('button',controls,'取消'),approve=make('button',controls,'确认提交')
+    reject.autofocus=true
+    const state=stamp()
+    let timer
+    document.body.append(dialog)
+    try{
+      dialog.showModal()
+      if(!dialog.open)block()
+      const accepted=await new Promise(resolve=>{
+        stopReview=()=>resolve(false)
+        dialog.oncancel=dialog.onclose=reject.onclick=stopReview
+        approve.onclick=()=>resolve(dialog.open)
+        // Leave time to return the refusal to the host before its receipt timeout.
+        timer=window.setTimeout(stopReview,90000)
+      })
+      if(!accepted||cancelled)fail('模拟未获确认，未提交任务。')
+      if(state!==stamp())fail('工作区已变化，未提交模拟任务。')
+    }finally{
+      stopReview=null
+      window.clearTimeout(timer)
+      if(dialog.open)dialog.close()
+      dialog.remove()
+    }
+  }
   async function perform(source,b,{tool,args}){
     if(b==='workspace'){
       if(tool==='reset_view'){
@@ -260,6 +348,7 @@ window.bioFlow = (() => {
     if(geometry)return geometry
     if(['run_simulation','simulation_status','replay_simulation'].includes(tool)){
       const name=names[b]
+      if(tool==='run_simulation')await reviewSimulation(name,args[0],args[1])
       const j=tool==='run_simulation'?await window.mdStudio.start(name,args[0],args[1],true)
         :await window.mdStudio.latest(name,tool==='replay_simulation')
       const data={engine:name,system:j.custom?j.atoms+' atoms':'500 Ar',state:j.state,steps:j.steps,completed:j.completed,target_K:j.temperature,...j.summary}
@@ -393,12 +482,12 @@ window.bioFlow = (() => {
   }
   const scroll=()=>{log.scrollTop=log.scrollHeight}
   const rpc=async body=>(await post('workflow',body)).json()
-  async function start(query,example=false,demo=false,timing){
+  async function start(query,example=false,demo=false,timing,confirmed=false){
     if(busy||!query.trim())return
-    if(!timing&&typeof timeCommand==='function')return timeCommand(query,t=>start(query,example,demo,t))
+    if(!timing&&typeof timeCommand==='function')return timeCommand(query,t=>start(query,example,demo,t,confirmed))
     let q=query.trim()
     if(!example&&!journal.valid())return
-    journal.sync();journal.dismiss()
+    journal.sync()
     const receipts=[]
     const engine=provider.value
     if(!['cloud','local'].includes(engine))return msg('当前为手动操作。请先连接本地模型或云端 API。')
@@ -408,16 +497,18 @@ window.bioFlow = (() => {
     if(step!==null&&(!Number.isFinite(step)||step<=0))return msg('步长应为正数，单位为 ps/步。')
     if(!example)field.value=''
     const source=demo?demoFiles():new Map(files)
-    const previous=follow?.scope===currentScope()&&!example&&
-      (!follow.stamp||follow.stamp===stamp())?follow.details:null
-    follow=null;cancelled=false;job=''
+    if(example||!validFollow(follow))follow=null
+    const prior=follow,held=journal.suspend()
+    if(confirmed&&(!held||!prior))return msg('待确认操作已失效，请重新发送完整指令。')
+    const previous=prior?{...prior.details,...(confirmed?{confirmed:true}:{})}:null
+    cancelled=false;job=''
     msg(q,'me')
     const trace=make('div',log,'');trace.className='trace'
     const label=make('small',trace,(demo?'示例 · 步长 0.002 ps/步 · ':example?'示例 · ':'')+modelId)
     const waiting=make('div',trace,'正在选择工具…');waiting.className='pending'
     const selectionKey=()=>[...chosen].join(',')
     let coordinateRevision=window.bioGeometry?.revision
-    let expected=current,expectedScope=scope(),expectedSelection=selectionKey(),lastId,done=false
+    let expected=current,expectedScope=scope(),expectedSelection=selectionKey(),lastId,done=false,failed=false
     lock(true);scroll()
     try{
       await check()
@@ -426,8 +517,9 @@ window.bioFlow = (() => {
         await Promise.all([window.bioDesktop?.refreshActivity?.(),desk.hasVMD?.()?desk.control():null])
       }
       if(expectedScope!==scope()||coordinateRevision!==window.bioGeometry?.revision||selectionKey()!==expectedSelection)fail('工作区、选区或坐标已变化，请重新发送。')
+      if(prior&&(!validFollow(prior)||follow!==prior))fail('追问对应的工作区已变化，请重新发送完整指令。')
       const context={...window.analysisDesk.context(),
-        web_api:2,ui_api:1,md_api:window.mdStudio?1:0,
+        web_api:2,ui_api:1,md_api:window.mdStudio?1:0,simulation_review:1,
         simulation_engines:window.mdStudio?.enginesWithJobs?.()||[],selection:window.bioSelection.context(),geometry:window.bioGeometry?.context(),
         ...(memory&&!example?{operation_api:memory.enabled?1:0,player:memory.player()}:{}),
         web_frame:frameSlot===idx?frameNo+1:null,
@@ -443,6 +535,7 @@ window.bioFlow = (() => {
       }
       let req={project:projectID,query:q,provider:engine,model:modelId,port:$('port').value,context,previous,archive:example?[]:journal.archive()}
       if(context.operation_api)req.operations=memory.archive()
+      let expectedStamp=stamp()
       for(;;){
         if(cancelled)break
         const event=await rpc(req)
@@ -451,6 +544,7 @@ window.bioFlow = (() => {
         if(expectedScope!==scope())fail('工作区已切换，已停止本轮。')
         if(event.type==='pending'){req={id:job};continue}
         if(event.type==='call'){
+          if(held&&(expectedStamp!==stamp()||follow!==prior))fail('待确认操作的工作区已变化，已停止本轮。')
           if(current!==expected&&!(event.backend==='vmd'&&frameSlot===idx))fail('结构已切换，停止本轮。')
           if(coordinateRevision!==window.bioGeometry?.revision)fail('坐标已变化，停止本轮。')
           if(selectionKey()!==expectedSelection)fail('选区已改变，停止本轮。请确认选区后重新发送。')
@@ -470,6 +564,7 @@ window.bioFlow = (() => {
           if(call.tool==='load_sample'&&receipt.ok)expectedScope=scope()
           if(b==='vmd'||b==='chimerax'&&call.tool==='cx_frame'||call.tool==='load_sample'||call.tool==='frame'||call.tool==='view'&&call.args[0]==='重置')expected=current
           if(b==='pymol'&&call.tool!=='native'||call.tool==='frame'||b==='chimerax'&&['cx_pick','cx_clear','cx_receive'].includes(call.tool))expectedSelection=selectionKey()
+          expectedStamp=stamp()
           block.className=receipt.ok?'success':'failure'
           make('pre',block,JSON.stringify({call,receipt},null,2))
           const line=make('div',trace,receipt.text||receipt.error);line.className='readout'+(receipt.ok?'':' problem')
@@ -490,17 +585,18 @@ window.bioFlow = (() => {
           req={id:job,seq,receipt};continue
         }
         done=true
+        failed=event.type==='error'
         if(event.model)statusText.textContent='本次响应 · '+event.model
         const answer=event.text||'未返回结果。'
-        const approval=event.type==='ask'&&event.fields?.includes('confirmation')
-        if(!example){
-          if(approval)journal.stage(q,answer,receipts,timing)
-          else journal.record(q,answer,receipts,event.type,timing)
-        }
-        if(event.type==='ask'){
+        const approval=event.type==='ask'&&(event.fields?.includes('confirmation')||!!event.proposal)
+        if(event.type==='ask'&&!example){
           const bind=approval||event.fields?.some(f=>String(f).startsWith('geo_'))
-          follow={scope:currentScope(),stamp:bind?stamp():null,details:{query:q,asked:answer,fields:event.fields||[],
-            ...(previous?{earlier:[...(previous.earlier||[]),previous.query].slice(-3)}:{})}}
+          if(bind&&expectedStamp!==stamp())fail('追问时工作区已变化，请核对后重新发送指令。')
+          follow={scope:currentScope(),stamp:bind?expectedStamp:null,details:followDetails(q,answer,event,previous)}
+        }
+        if(!example){
+          if(approval)journal.stage(q,answer,receipts,timing,event.proposal)
+          else journal.record(q,answer,receipts,event.type,timing)
         }
         label.textContent+=' · '+(event.type==='error'?'已停止':event.type==='ask'?'等待补充':(lastId||0)+' 步')
         if(!lastId)trace.remove()
@@ -510,13 +606,19 @@ window.bioFlow = (() => {
       }
       if(cancelled)msg('已停止本轮，已完成的操作保留。')
     }catch(error){
+      failed=true
       msg(cancelled?'已停止本轮。':error.message||'无法连接科研工作流服务，请通过启动脚本打开新版网站。')
     }finally{
+      if(prior&&follow===prior){
+        if(failed&&!cancelled&&!lastId&&validFollow(prior)&&(!held||journal.restore(held))){
+          msg(held?'待确认操作未执行，已保留提议。请核对后重新确认或取消。':'已保留上次追问，请重新发送补充内容。')
+        }else follow=null
+      }
       if(!done&&job)rpc({id:job,cancel:true}).catch(()=>{})
       job='';waiting.remove();lock(false);scroll()
     }
   }
-  $('abortFlow').onclick=()=>{cancelled=true}
+  $('abortFlow').onclick=()=>{cancelled=true;stopReview?.()}
   $('flowMode').hidden=fileMode
   $('flowMode').onclick=()=>switchMode(true)
   $('quickMode').onclick=()=>switchMode(false)
@@ -524,6 +626,7 @@ window.bioFlow = (() => {
   for(const id of ['modelList','llm','port','model'])$(id).addEventListener('change',()=>journal.sync())
   $('clear').addEventListener('click',()=>{if(enabled){journal.clear();memory?.clear()}})
   window.addEventListener('pagehide',()=>{
+    stopReview?.()
     if(job)fetch('/workflow',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json'},body:JSON.stringify({id:job,cancel:true})}).catch(()=>{})
   })
   const api={geometrySources:()=>[...files.values()].filter(f=>f.kind==='trajectory').map(f=>({name:f.name,frames:f.geometry.frames.length})),

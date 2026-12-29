@@ -1,6 +1,7 @@
 """Protocol, ownership and model boundaries. No installed ChimeraX or API is required."""
 import json
 import os
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import tempfile
@@ -163,14 +164,15 @@ class AgentTest(unittest.TestCase):
 
     def test_multi_tool_actions_and_pause(self):
         self.ask('打开 ChimeraX，把网页选区发过去，染成蓝色，聚焦并导出图片',
-                 ('desktop',),('cx_selection',),('cx_color','selected','蓝'),('cx_focus','selected'),('cx_image',))
+                 ('desktop',),('cx_selection',),('cx_color','selected','蓝'),('cx_focus','selected'),('cx_image',),selected=2)
         self.assertEqual(self.calls,[('chimerax','desktop'),('chimerax','cx_selection'),
             ('chimerax','cx_color','selected','蓝'),('chimerax','cx_focus','selected'),('chimerax','cx_image')])
         self.ask('选中 2 和 10 号原子并测距',('cx_pick','2,10'),('cx_distance',),inside_chimerax=True)
         self.assertEqual(self.calls,[('chimerax','cx_pick','2,10'),('chimerax','cx_distance')])
         self.ask('测量选中2个原子的距离',('cx_distance',),inside_chimerax=True)
         self.assertEqual(self.calls,[('chimerax','cx_distance')])
-        self.ask('在 ChimeraX 中切换到第 2 帧显示分子表面',('cx_frame',2),('cx_style','分子表面'),linked_chimerax=SUMMARY)
+        self.ask('在 ChimeraX 中切换到第 2 帧显示分子表面',('cx_frame',2),('cx_style','分子表面'),
+                 linked_chimerax=dict(SUMMARY,total=2))
         self.assertEqual(self.calls,[('chimerax','cx_frame',2),('chimerax','cx_style','分子表面')])
         for q in ('先不要打开 ChimeraX','暂不染色，等我确认','请勿导出图片','别打开 ChimeraX',
                   '如何显示分子表面？','怎么把选区染成蓝色？','什么是球棍？','能否导出 PNG？'):
@@ -195,11 +197,57 @@ class AgentTest(unittest.TestCase):
                           ('cx_image',['output']),('cx_selection',[]),('run',['help'])]:
             with self.assertRaises(ValueError):
                 workflow.validate(menu,'chimerax',dict(tool=tool,args=args))
-        with self.assertRaises(ValueError):
-            agent.guard('查看 ChimeraX 当前状态',CTX,dict(tool='cx_image',args=[]))
-        with self.assertRaises(ValueError):
-            agent.guard('在 ChimeraX 把选区染成蓝色',dict(CTX,linked_chimerax=SUMMARY),
-                        dict(tool='cx_color',args=['all','蓝']))
+        for tool,args in [('cx_pair',[1,True]),('cx_pick',['2,02']),('cx_pick',['７,9']),
+                          ('cx_pick',['10,']),('cx_pick',['100000']),('cx_pick',['1'*6]),
+                          ('cx_pick',[','.join(map(str,range(65)))]),('cx_focus',['local']),
+                          ('cx_style',[]),('cx_image',['path']),('cx_frame',[0]),('run',[])]:
+            with self.subTest(tool=tool,args=args), self.assertRaises(ValueError):
+                agent.validate(tool,args)
+        with self.assertRaisesRegex(ValueError,'打开'):
+            agent.check_call(CTX,dict(tool='cx_image',args=[]))
+        with self.assertRaisesRegex(ValueError,'选区为空'):
+            agent.check_call(dict(CTX,linked_chimerax=dict(SUMMARY,selected=0)),
+                             dict(tool='cx_color',args=['selected','蓝']))
+        with self.assertRaisesRegex(ValueError,'网页'):
+            agent.check_call(dict(CTX,linked_chimerax=SUMMARY),dict(tool='cx_selection',args=[]))
+        with self.assertRaisesRegex(ValueError,'摘要'):
+            agent.check_call(dict(CTX,linked_chimerax=dict(SUMMARY,total='1')),
+                             dict(tool='cx_frame',args=[1]))
+
+    def test_trace_receipts_supersede_initial_selection_and_frame_limit(self):
+        def entry(tool,result,ok=True):
+            return dict(backend='chimerax',call=dict(tool=tool),receipt=dict(ok=ok,result=result))
+        distance=dict(tool='cx_distance',args=[])
+        failed=entry('desktop',SUMMARY,False)
+        with self.assertRaisesRegex(ValueError,'打开'):
+            agent.check_call(CTX,distance,[failed])
+        opened=entry('desktop',dict(SUMMARY,selected=0))
+        with self.assertRaisesRegex(ValueError,'两个'):
+            agent.check_call(CTX,distance,[opened])
+        picked=entry('cx_pick',SUMMARY)
+        agent.check_call(CTX,distance,[opened,picked])
+        with self.assertRaisesRegex(ValueError,'帧号'):
+            agent.check_call(CTX,dict(tool='cx_frame',args=[2]),[opened,picked])
+        with self.assertRaisesRegex(ValueError,'两个'):
+            agent.check_call(CTX,distance,[opened,picked,entry('cx_clear',dict(SUMMARY,selected=0))])
+        with self.assertRaisesRegex(ValueError,'两个'):
+            agent.check_call(CTX,distance,[opened,picked,entry('cx_clear',{})])
+        ctx=dict(CTX,linked_chimerax=dict(SUMMARY,selected=0))
+        agent.check_call(ctx,dict(tool='cx_pair',args=[2,10]))
+        agent.check_call(ctx,dict(tool='cx_focus',args=['all']))
+        with self.assertRaisesRegex(ValueError,'当前窗口'):
+            agent.check_call(dict(ctx,inside_chimerax=True),dict(tool='cx_receive',args=[]))
+
+    def test_offline_dataset_builder_entry_points(self):
+        self.assertEqual(agent.recipe('选择2和10',dict(CTX,linked_chimerax=SUMMARY)),
+                         ([('cx_pick','2,10')],None))
+
+    def test_scripted_choice_is_not_reparsed_as_a_command(self):
+        with patch.dict(sys.modules,offline_chimerax=None):
+            self.ask('在 ChimeraX 把这两个标记为活动端点。',('cx_pick','2,10'),linked_chimerax=SUMMARY)
+            self.assertEqual(agent.serials('2,10'),[2,10])
+            agent.validate('cx_pick',['2,10'])
+        self.assertEqual(self.calls,[('chimerax','cx_pick','2,10')])
 
     def test_model_chooses_interface_and_reports_distance(self):
         ctx=dict(CTX,linked_chimerax=SUMMARY)

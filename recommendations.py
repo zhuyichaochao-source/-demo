@@ -1,6 +1,5 @@
 """Model-assisted ordering of locally available BioDesk commands, never execution."""
 import json
-import re
 import threading
 
 # Only these predefined descriptions can be sent to a model for suggestions.
@@ -52,7 +51,11 @@ def clean_state(raw):
 
 def parse_rank(content,choices):
     if not isinstance(content,str) or len(content)>2000:raise ValueError()
-    text=re.sub(r'^```(?:json)?\s*|\s*```$','',content.strip(),flags=re.I)
+    text=content.strip()
+    if text.startswith("```") and text.endswith("```"):
+        text=text[3:-3].strip()
+        if text[:4].lower()=='json':
+            text=text[4:].strip()
     result=json.loads(text)
     if isinstance(result,dict):result=result.get('rank')
     if not isinstance(result,list):raise ValueError()

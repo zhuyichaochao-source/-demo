@@ -9,6 +9,8 @@ const action='把选中的染成蓝色'
 const held=action+'，等我确认'
 
 const confirmation={type:'ask',text:'请确认是否执行。',fields:['confirmation']}
+const proposal={backend:'pymol',call:{tool:'rotate',args:['all','x',90,'#238','current']}}
+const rotatePrompt={...confirmation,text:'以 #238 为中心，将整个结构绕 X 轴旋转 +90°。是否执行？',proposal}
 function fixture(replies=[]){
   const controls=new Map(),messages=[],requests=[]
   function element(tag){
@@ -31,7 +33,7 @@ function fixture(replies=[]){
   }
   $('provider').value='local';$('llm').value='test';$('port').value='11434'
   const page=vm.createContext({
-    window,$,location:{protocol:'http:'},document:{querySelectorAll:()=>[]},
+    window,$,location:{protocol:'http:'},document:{querySelectorAll:()=>[],body:element('body'),createElement:element},
     msg:(text,role)=>messages.push({text,role}),
     make(tag,parent,textContent,onclick){
       const el=Object.assign(element(tag),{textContent,onclick})
@@ -97,7 +99,167 @@ test('button and text confirmation each return to the model with the original re
     assert.equal($('pendingAction').hidden,true)
     assert.deepEqual(requests.map(r=>r.body.query),[held,confirm==='button'?'确认执行':confirm])
     assert.equal(requests[1].body.previous.query,held)
+    assert.equal(requests[1].body.previous.confirmed,confirm==='button'?true:undefined)
     assert.equal(journal.archive().at(-1).status,'answer')
+  }
+})
+
+test('propagate original request, clarification messages, proposal and an explicit button click exactly once',async()=>{
+  const original='以我现在选中的原子为中心按照x轴旋转九十度'
+  const choose={type:'ask',fields:['geo_scope'],text:'要旋转的对象是？'}
+  const {flow,requests,$}=fixture([choose,rotatePrompt,confirmation])
+  await flow.send(original)
+  await flow.send('整个蛋白质')
+  assert.ok($('pendingText').textContent.includes('rotate'))
+  assert.ok($('pendingText').textContent.includes(JSON.stringify(proposal.call.args)))
+  await $('confirmAction').onclick()
+  const {previous,query}=requests[2].body
+  assert.equal(query,'确认执行')
+  assert.equal(previous.confirmed,true)
+  assert.deepEqual(previous.proposal,proposal)
+  assert.equal(previous.query,'整个蛋白质')
+  assert.equal(previous.asked,rotatePrompt.text)
+  assert.deepEqual([...previous.earlier],[original])
+  assert.deepEqual(JSON.parse(JSON.stringify(previous.dialogue)),[{query:original,asked:choose.text,fields:choose.fields}])
+  await flow.send('确认执行')
+  const next=requests[3].body.previous
+  assert.equal(next.confirmed,undefined)
+  assert.equal(next.proposal,undefined)
+  assert.equal(next.dialogue.length,2)
+  assert.equal(next.dialogue[1].proposal,undefined)
+  assert.equal(next.dialogue[1].confirmed,undefined)
+  assert.equal(next.dialogue[1].asked,rotatePrompt.text)
+})
+
+test('keep initial and latest turns within the previous_question budget',async()=>{
+  const prompts=Array.from({length:15},(_,i)=>'问题'+i+'问'.repeat(650))
+  const {flow,requests,$}=fixture(prompts.map((q,i)=>({...confirmation,text:'追问'+i+'补'.repeat(500)})))
+  for(const prompt of prompts)await flow.send(prompt)
+  await $('confirmAction').onclick()
+  const previous=requests.at(-1).body.previous
+  assert.ok(JSON.stringify(previous).length<=12000)
+  assert.equal(previous.dialogue[0].query,prompts[0])
+  assert.equal(previous.dialogue.at(-1).query,prompts.at(-2))
+  assert.equal(previous.query,prompts.at(-1))
+  assert.equal(previous.confirmed,true)
+  assert.deepEqual([...previous.earlier],prompts.slice(-4,-1))
+})
+
+test('an error before dispatch restores only an unapproved prompt and never auto-retries',async()=>{
+  for(const error of ['transport','server']){
+    const {flow,page,$,requests}=fixture([rotatePrompt,{type:'error',text:'模型接口返回 HTTP 401'}])
+    await flow.send('以 #238 为中心旋转')
+    const before=$('pendingText').textContent
+    const post=page.post
+    if(error==='transport')page.post=async()=>{throw Error('离线')}
+    await $('confirmAction').onclick()
+    await tick()
+    assert.equal(requests.length,error==='transport'?1:2)
+    assert.equal($('pendingAction').hidden,false)
+    assert.equal($('pendingText').textContent,before)
+    page.post=post
+    await flow.send('确认执行')
+    assert.equal(requests.at(-1).body.previous.confirmed,undefined)
+    assert.deepEqual(requests.at(-1).body.previous.proposal,proposal)
+    $('cancelAction').onclick()
+    await flow.send('新的任务')
+    assert.equal(requests.at(-1).body.previous,null)
+  }
+})
+
+test('no restored confirmation after state changes, cancellation, or dispatch with a missing receipt response',async()=>{
+  for(const mode of ['changed','cancelled','dispatched','cleared']){
+    const {flow,page,state,$}=fixture([rotatePrompt])
+    await flow.send('绕 X 轴旋转')
+    const post=page.post
+    let calls=0
+    page.window.bioGeometry={context:()=>({api:1}),perform:()=>{calls++;return {ok:true,text:'已完成变换'}}}
+    page.post=async(endpoint,body)=>{
+      if(body.cancel)return {json:()=>({})}
+      if(mode==='changed')state.revision++
+      if(mode==='cancelled')$('abortFlow').onclick()
+      if(mode==='cleared')$('clear').dispatchEvent(new Event('click'))
+      if(mode==='dispatched'&&!body.receipt)return {json:()=>({type:'call',id:'rotation',seq:1,...proposal})}
+      throw Error('离线')
+    }
+    await $('confirmAction').onclick()
+    assert.equal($('pendingAction').hidden,true,mode)
+    assert.equal(calls,mode==='dispatched'?1:0,mode)
+    page.post=post
+    await $('confirmAction').onclick()
+    assert.equal(calls,mode==='dispatched'?1:0,mode)
+  }
+})
+
+test('only the dedicated simulation review dialog can submit the displayed engine and parameters',async()=>{
+  for(const mode of ['approve','cancel','escape','closed','timeout','unsupported','changed']){
+    const approve=mode==='approve'
+    const run={id:'job',seq:1,type:'call',backend:'gromacs',call:{tool:'run_simulation',args:[1000,110]}}
+    const status={...run,call:{tool:'simulation_status',args:[]}}
+    const {flow,page,requests,state}=fixture([run,null,status,null])
+    const submitted=[]
+    let timeout
+    page.window.setTimeout=(fn,delay)=>{assert.equal(delay,90000);timeout=fn;return 1}
+    page.window.clearTimeout=()=>{timeout=null}
+    const job={state:'running',stage:'运行',steps:1000,completed:1,temperature:110}
+    page.window.mdStudio={start:async(...args)=>{submitted.push(args);return job},latest:async()=>job}
+    if(mode==='unsupported')page.document.createElement=()=>({})
+    const pending=flow.send('氩系统任务')
+    await tick()
+    assert.equal(requests[0].body.context.simulation_review,1)
+    assert.equal(submitted.length,0)
+    if(mode!=='unsupported'){
+      const dialog=page.document.body.children[0]
+      assert.equal(dialog.tag,'dialog')
+      assert.equal(dialog.open,true)
+      const content=dialog.children.map(node=>node.textContent).join(' ')
+      for(const value of ['GROMACS','1000','110 K'])assert.ok(content.includes(value))
+      const [no,yes]=dialog.children.at(-1).children
+      if(mode==='changed')state.revision++
+      if(mode==='cancel')no.onclick()
+      else if(mode==='escape')dialog.oncancel()
+      else if(mode==='closed')dialog.onclose()
+      else if(mode==='timeout')timeout()
+      else yes.onclick()
+      await pending
+      assert.equal(timeout,null)
+      assert.equal(dialog.open,false)
+    }else await pending
+    assert.equal(requests[1].body.receipt.ok,approve)
+    if(!approve)assert.match(requests[1].body.receipt.error,/未提交/)
+    await flow.send('查看模拟状态')
+    assert.equal(requests[3].body.receipt.ok,true)
+    assert.equal(page.document.body.children.length,mode==='unsupported'?0:1)
+    assert.deepEqual(submitted,approve?[['GROMACS',1000,110,true]]:[])
+  }
+})
+
+test('read log headers, coordinate cards and V2000 rows as file records',async()=>{
+  const {flow,page,requests}=fixture([{id:'job',seq:1,type:'call',backend:'charmm',call:{tool:'card_atom',args:['ref.crd',18]}}])
+  page.window.bioTables={parseTable:()=>({header:['step','temp']})}
+  flow.include('traj.log','notes\r\n   ETITLE: TS TEMP\r\nENERGY: 0 296')
+  flow.include('md.log',' * header\n\tDYNA>    0  3.75')
+  flow.include('ref.crd','* card\r\n1\r\n   18   1 \t AR   AR  2 3 4  SEG1  18\r\n')
+  const record='name\r\n\r\n\r\n  3  2  0  0  0  0  V2000\r\nM  END\r\n'
+  flow.include('sample.sdf',record+'$$$$\r\n'+record+'$$$$\r\n')
+  assert.equal(flow.latestSummary(),'sample.sdf · 2 条，首条 3 个原子、2 个键')
+  await flow.send('查坐标卡')
+  assert.deepEqual(Array.from(requests[0].body.context.files,f=>f.backend),['namd','charmm','charmm','openbabel'])
+  assert.equal(requests[1].body.receipt.result.segment,'SEG1')
+})
+
+test('OpenMM XML mass must be a finite nonnegative decimal, and DTDs are rejected before parsing',async()=>{
+  for(const [value,ok] of [['+.5E+2',true],['0',true],['-1',false],['-0',false],['1e309',false],['0x30',false],['DTDoc',false]]){
+    const {flow,page,requests}=fixture([{id:'job',seq:1,type:'call',backend:'openmm',call:{tool:'mass',args:['sample.xml',0]}}])
+    let parsed=false
+    page.DOMParser=class{
+      parseFromString(){parsed=true;return {documentElement:{nodeName:'System'},querySelectorAll:()=>[{getAttribute:()=>value}]}}
+    }
+    flow.include('sample.xml',value==='DTDoc'?'<!DoCtyPE System><System/>':'<System/>')
+    await flow.send('读质量')
+    assert.equal(parsed,value!=='DTDoc')
+    assert.equal(requests[1].body.receipt.ok,ok,value)
+    if(ok)assert.equal(requests[1].body.receipt.result.mass_Da,Number(value))
   }
 })
 

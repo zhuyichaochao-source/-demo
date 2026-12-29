@@ -38,9 +38,10 @@ BioDesk 是一个在浏览器中操作分子结构的工作台。可以点击原
 在右侧选择「科研工作流」，连接本地模型或云端 API。
 
 1. 点选一个残基，输入「保存选区为 site1」，然后输入「把选中的原子显示为球棍」。点选其他位置后，可以点对象列表里的 @site1，也可以发送「恢复选区 site1」。
-2. 发送「把选中的染成蓝色，等我确认」。核对待执行的指令后点「确认执行」或「取消」。如果先改了选区、结构、帧或附件，原确认会失效。执行后可以发送「撤销上次染色」。
-3. 点「历史 → 对话与回执」展开最近一轮的工具调用，或者发送「查看第 1 轮的回执」。网页保留当前标签页内最多 32 轮的对话及回执摘要。切换项目或模型、清空对话和刷新页面会重置历史。
-4. 点「＋ 添加数据」。点击文件名选定当前附件，点 × 移除。多个附件同时存在时指令中的明确文件名优先。文件不明确时由模型追问。
+2. 模型结合多轮问答理解操作。以点选的单个原子为中心旋转整个蛋白质时，选中原子是支点，旋转对象是整个结构。参数齐全时可直接执行。
+3. 发送「把选中的染成蓝色，等我确认」。核对待执行的指令后点「确认执行」或「取消」。如果先改了选区、结构、帧或附件，原确认会失效。执行后可以发送「撤销上次染色」。
+4. 点「历史 → 对话与回执」展开最近一轮的工具调用，或者发送「查看第 1 轮的回执」。网页保留当前标签页内最多 32 轮的对话及回执摘要。切换项目或模型、清空对话和刷新页面会重置历史。
+5. 点「＋ 添加数据」。点击文件名选定当前附件，点 × 移除。多个附件同时存在时指令中的明确文件名优先。文件不明确时由模型追问。
 
 ### 核对已报读数和更正记录
 
@@ -87,15 +88,17 @@ BioDesk 是一个在浏览器中操作分子结构的工作台。可以点击原
 
 ## 科研工作流
 
-项目内置 [bio-research-workflow](https://github.com/zhuyichaochao-source/bio-research-workflow/tree/7bb4fc78920a29f2f93b7f29837ed7e194773174/.agents/skills/bio-research-workflow) 的网页协议与执行循环，[SKILL.md](.agents/skills/bio-research-workflow/SKILL.md) 保留原协议正文。[agent_loop.py](.agents/skills/bio-research-workflow/scripts/agent_loop.py) 按问题和本机版本选取[文件与回放说明](.agents/skills/bio-research-workflow/references/biodesk-files.md)。`workflow.py` 按当前文件、预览轨迹和可用本机程序列出接口并校验调用。`workflow.js` 操作浏览器中的视图、解析附件，将每一步的结果交给下一步。模型每轮最多 16 次决策。明确要求回顾已报数字时，[本地历史模块](reading_history.py) 可以按序取值、排序或核对表格替换记录。它只读取本标签页的记录，最多 48 步含分页和答复，不会重新测量。启动 PyMOL 和 VMD 时，工作台会加载对应的 Qt 或 Tk 面板。两边都能用自然语言操作各自的窗口，输入「查看共享数据」可查看同一标签页的选区、帧号和曲线点摘要。独立窗口默认跟随网页模型和接口，可分别切换。
+项目内置 [bio-research-workflow](https://github.com/zhuyichaochao-source/bio-research-workflow/tree/7bb4fc78920a29f2f93b7f29837ed7e194773174/.agents/skills/bio-research-workflow) 的网页协议与执行循环，[SKILL.md](.agents/skills/bio-research-workflow/SKILL.md) 保留原协议正文。[agent_loop.py](.agents/skills/bio-research-workflow/scripts/agent_loop.py) 在模型选择文件说明主题后核对版本，读取[文件与回放说明](.agents/skills/bio-research-workflow/references/biodesk-files.md)。模型结合上下文理解操作目标、参数和确认。程序只校验已提供的接口、结构化参数与工作区状态，执行时不会用正则或关键词重新解读指令。模型可按轮号回读历史回执。每轮最多 48 步，含分页和回答。启动 PyMOL 和 VMD 时，工作台会加载对应的 Qt 或 Tk 面板。两边都能用自然语言操作各自的窗口，输入「查看共享数据」可查看同一标签页的选区、帧号和曲线点摘要。独立窗口默认跟随网页模型和接口，可分别切换。
 
 可通过「＋ 添加数据」添加已有日志和表格。切换到云端时，模型会收到指令、工作区信息（含附件名、列名和选区摘要）、最近 5 轮摘要和工具返回的结果，也可以按轮回读本次会话中保留的内容。原文件不会自动发给云端。请用本地模式处理敏感数据。
+
+以下测试在开发仓库中运行。发布包仅包含运行所需的文件和使用说明。
 
 运行 `python3 -m unittest discover -s tests -v` 检查 Skill 与网页宿主的交互。有 Node.js 18 及以上版本时，还可以运行 `node --test tests/*.js` 检查同步分组、播放、窗口启动、示例帧和智能补全。测试使用模拟模型和网页回执，无需联网。
 
 可选浏览器测试需要 Chromium 和 Python 的 websocket-client。运行 `python3 tests/browser_smoke.py` 可检查界面、确认操作、附件和模拟模型调用。回放测试默认跳过外部数据。若本地有相应的合成测试集，可分别用 `BIODESK_V18_CASES` 和 `BIODESK_V2_SESSIONS` 指向对应版本的 gzip JSONL 文件。仓库不包含训练集。
 
-运行 `python3 tests/browser_geometry.py` 可验证网页预览、跨帧编辑、确认失效和文件导出。安装了 NumPy 和 Node.js 时，运行 `python3 tests/check_geometry_numeric.py` 可用独立的矩阵分解和旋转计算交叉验证几何结果。
+运行 `python3 tests/browser_rotation.py` 可用离线模型回复验证 1CRN 多轮旋转、按钮与文字确认、取消和改选保护。运行 `python3 tests/browser_geometry.py` 可验证网页预览、跨帧编辑、确认失效和文件导出。安装了 NumPy 和 Node.js 时，运行 `python3 tests/check_geometry_numeric.py` 可用独立的矩阵分解和旋转计算交叉验证几何结果。
 
 装有 Chromium 和 Python 的 websocket-client 时，可运行 `CHROME_BIN=/path/to/chrome python3 tests/browser_activity.py` 验证跨选区继续操作、过期引用、回放帧号、模型回读、清空和关闭记录。测试使用临时浏览器配置和模拟接口。
 

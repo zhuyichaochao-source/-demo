@@ -117,12 +117,18 @@ window.bioMath=(()=>{
     if(!data.byId.has(id))fail('没有原子 #'+id+'，请核对文件和编号。')
     return data.byId.get(id)
   }
+  function atomSerial(text){
+    const digits=text.startsWith('#')?text.slice(1):text
+    if(!digits||[...digits].some(c=>c<'0'||c>'9')||!Number.isSafeInteger(+digits)||+digits<1)
+      fail('原子序号须为正整数。')
+    return +digits
+  }
   function indices(data,key,resolve){
     if(typeof key!=='string'||!key.trim())fail('请指定范围或原子序号。')
     let ids
     if(key==='all')ids=data.atoms.map((_,i)=>i)
-    else if(/^#\d+(?:\s*[,，]\s*#?\d+)*$/.test(key))
-      ids=key.match(/\d+/g).map(id=>index(data,integer(id)))
+    else if(key.startsWith('#'))
+      ids=key.replaceAll('，',',').split(',').map(part=>index(data,atomSerial(part.trim())))
     else if(resolve)ids=resolve(key)
     else fail('附件需指定 all 或该文件中的原子序号，例如 #1,#2。')
     if(!ids?.length||ids.some(i=>!Number.isInteger(i)||!data.atoms[i]))fail('范围为空或索引已失效。')
@@ -151,16 +157,21 @@ window.bioMath=(()=>{
     return scale(sum,1/points.length)
   }
   function triple(text){
-    const a=String(text).split(/[,，]/)
+    const a=String(text).replaceAll('，',',').split(',')
     if(a.length!==3)fail('请按 x,y,z 给出三个数。')
-    return a.map(number)
+    return a.map(part=>{
+      const value=part.trim()
+      if(!value||[...value].some(c=>!'0123456789.+-eE'.includes(c))||!finite(+value))
+        fail('坐标缺失、无效或超出可用范围。')
+      return +value
+    })
   }
   function rotation(axis,degrees,pivot,points,selected,data){
     if(!Number.isFinite(degrees)||Math.abs(degrees)>360000)fail('旋转角度无效或过大。')
     const k=axes.indexOf(String(axis).toLowerCase())
     const u=unit(k<0?triple(axis):axes.map((_,i)=>+(i===k)))
     const c=pivot==='center'?center(selected):pivot==='origin'?[0,0,0]:
-      /^#\d+$/.test(pivot)?points[index(data,integer(pivot.slice(1)))]:triple(pivot)
+      typeof pivot==='string'&&pivot.startsWith('#')?points[index(data,atomSerial(pivot))]:triple(pivot)
     const theta=(degrees%360)*Math.PI/180,cos=Math.cos(theta),sin=Math.sin(theta)
     return p=>{
       const r=sub(p,c)

@@ -8,7 +8,6 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
-import re
 from typing import Callable
 
 SKILL_FILE = Path(__file__).resolve().parents[1] / "SKILL.md"
@@ -18,10 +17,13 @@ SUMMARY_FIELDS = {"backend", "file", "metric", "result", "pending"}
 def host_protocol() -> str:
     """Read just the embedded protocol with stable LF newlines on all platforms."""
     skill = SKILL_FILE.read_text(encoding="utf-8")
-    blocks = re.findall(r"^```markdown\n(.*?)^```[ \t]*$", skill, re.M | re.S)
-    if len(blocks) != 1 or not blocks[0].strip():
-        raise ValueError(f"Expected one nonempty markdown protocol block in {SKILL_FILE}")
-    return blocks[0]
+    marker = "```"
+    blocks = skill.split("\n" + marker + "markdown\n")
+    if len(blocks) == 2:
+        text, end, _ = blocks[1].partition("\n" + marker + "\n")
+        if end and text.strip():
+            return text + "\n"
+    raise ValueError(f"Expected one nonempty markdown protocol block in {SKILL_FILE}")
 
 
 def protocol_sha256() -> str:
@@ -36,37 +38,12 @@ _PRODUCT = {
     'md_results.py': '6e15a08291ec2831cb6c8adc70668d59f0d76b2317d1a3e9fc2ee1ff01feefc6',
     'index.html': '498bb1670e4f178cfc7845a6667eac92928625c40766b57026eb7950273e5eba',
 }
-_ENGINE = re.compile(r'(?<![a-z])(?:namd|charmm|openmm|gromacs)(?![a-z])', re.I)
 _TOPICS = {
-    '自备输入': ('md_inputs.py', r'自备|我的文件|自己.{0,6}(?:文件|体系)|备齐|需要哪些文件|必需文件|哪些可以省|'
-                           r'输入文件|拓扑|参数文件|system xml|\.tpr\b|\b(?:psf|rtf|ndx|itp)\b|custom inputs?|own files'),
-    '内置示例': ('md_engines.py', r'内置.{0,25}(?:氩|示例|例子)|氩.{0,6}(?:示例|例子)|输入包|\.bdrun\b|argon (?:example|preset)|input package'),
-    '轨迹导入': ('md_files.js', r'已有.{0,6}轨迹|轨迹.{0,24}(?:网页|上传|导入|回放|打开)|(?:导入|上传|打开|回放).{0,20}轨迹|'
-                          r'(?:旧结果|之前的结果|已有结果).{0,24}(?:播放|回放|导入|浏览|查看)|'
-                          r'\b(?:dcd|xtc|bdsim)\b|(?:import|upload|replay).{0,20}trajector'),
-    '结果包': ('md_results.py', r'(?:示例|算完|运行完|计算结束).{0,16}导出.{0,36}(?:能量|曲线|回放)|'
-                          r'结果.{0,4}(?:包|zip)|压缩包|energy\.csv|trajectory\.bdsim|results? (?:zip|archive|package)'),
+    '自备输入': 'md_inputs.py',
+    '内置示例': 'md_engines.py',
+    '轨迹导入': 'md_files.js',
+    '结果包': 'md_results.py',
 }
-
-
-def product_guide(request: str, product_root: Path) -> str:
-    """Return version-matched documentation only, never a user-supplied string."""
-    if not re.search(r'如何|怎么|哪些|什么|需要|可选|能否|支持|怎样|可以|是否|说明|清单|[?？]|'
-                     r'\b(?:which|how|can|what|need|required|optional)\b', request, re.I):
-        return ''
-    ask = re.sub(r'(?:不(?:用|选|要)|无需)(?:内置(?:的)?)?(?:氩(?:原子|气)?)?(?:示例|例子)', '', request)
-    topics = [t for t, (_, regex) in _TOPICS.items() if re.search(regex, ask, re.I | re.ASCII)]
-    if not topics:
-        return ''
-    # A mention of an example result does not request its input manifest.
-    if '结果包' in topics:
-        if '内置示例' in topics and not re.search('输入|bdrun|input', ask, re.I):
-            topics.remove('内置示例')
-        if '轨迹导入' in topics and not re.search(r'导入|上传|已有|之前|旧结果|import|upload|\b(?:dcd|xtc)\b',
-                                                  ask, re.I | re.ASCII):
-            topics.remove('轨迹导入')
-    engines = {e.lower() for e in _ENGINE.findall(request)}
-    return _guide_sections(topics, engines, product_root)
 
 
 def file_guide(topic: str, product_root: Path) -> str:
@@ -79,7 +56,7 @@ def file_guide(topic: str, product_root: Path) -> str:
 def _guide_sections(topics, engines, product_root):
     unavailable = '本机 BioDesk 文件说明版本未核对，请查当前界面或文件要求。不要猜测文件清单。'
     try:
-        for name in {'index.html', *(_TOPICS[t][0] for t in topics)}:
+        for name in {'index.html', *(_TOPICS[t] for t in topics)}:
             data = (Path(product_root) / name).read_text(encoding='utf-8')
             if hashlib.sha256(data.encode('utf-8')).hexdigest() != _PRODUCT[name]:
                 return unavailable
@@ -97,12 +74,9 @@ def _guide_sections(topics, engines, product_root):
 
 
 def system_prompt(menu: str, *, request: str = '', product_root: Path | None = None) -> str:
-    prompt = host_protocol() + "\n本轮可选软件：" + menu
-    if product_root is not None and request:
-        guidance = product_guide(request, product_root)
-        if guidance:
-            prompt += '\n' + guidance
-    return prompt
+    # The legacy keyword arguments are accepted for callers using the old API.
+    # Guides are loaded only by a model-selected file_guide action.
+    return host_protocol() + "\n本轮可选软件：" + menu
 
 
 def compact(value) -> str:
@@ -138,13 +112,16 @@ def run_turn(
             raise ValueError("请每次只返回一个有效动作。")
         if not summary:
             kind = next(iter(kinds))
-            allowed = {kind} | {"ask": {"fields"}, "recall_turn": {"offset"}}.get(kind, set())
+            allowed = {kind} | {"ask": {"fields", "proposal"}, "recall_turn": {"offset"}}.get(kind, set())
             if set(action) - allowed:
                 raise ValueError("动作包含多余字段。")
             if kind == "ask" and (not isinstance(action["ask"], str) or
                     not isinstance(action.get("fields", []), list) or
                     not all(isinstance(v, str) for v in action.get("fields", []))):
                 raise ValueError("追问应包含文本和可选的字段名数组。")
+            if "proposal" in action and (action.get("fields") != ["confirmation"]
+                    or not isinstance(action["proposal"], dict)):
+                raise ValueError("只有明确等待确认的追问可以附加一条待执行操作。")
         message = {"role": "assistant", "content": compact(action)}
         if "use" in action:
             choice = action["use"]

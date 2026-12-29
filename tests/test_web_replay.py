@@ -3,7 +3,6 @@ import gzip
 import json
 import os
 from pathlib import Path
-import re
 import shutil
 import subprocess
 import unittest
@@ -42,10 +41,21 @@ class Replay(unittest.TestCase):
                 messages=turn['messages']
                 payload=json.loads(messages[1]['content'])
                 query=payload['request']
-                # Deliberately withhold the time hint from frame-to-log requests.
+                # Replay archived structured calls. For frame-based lookups use the
+                # fixture's frame index as input and pass the live returned step on.
+                actions=[json.loads(m['content']) for m in messages if m['role']=='assistant']
                 if group=='files_frame_log':
-                    query=re.sub(r'(?:的时间是| is at)\s*[\d.]+\s*ps','',query)
-                    self.assertNotIn(' ps',query)
+                    name,at,_=actions[1]['call']['args']
+                    rows=(line.split() for line in turn['setup']['files'][name].splitlines()
+                          if line and not line.startswith(('#','@')))
+                    frame,=[int(row[2]) for row in rows if float(row[0])==at]
+                    query=f'用第 {frame} 帧的步号查日志温度。'
+                    actions[1]['call']=dict(tool='lookup',args=[name,'frame',frame,'step'])
+                def decide(_):
+                    action=actions.pop(0)
+                    if group=='files_frame_log' and received and 'call' in action:
+                        action['call']['args'][1]=received[-1][1]['value']
+                    return action
                 context=dict(payload['workspace'],web_api=2)
                 expected=[json.loads(m['content'])['receipt']['result'] for m in messages[2:]
                           if m['role']=='user' and 'receipt' in json.loads(m['content'])][-1]
@@ -58,7 +68,7 @@ class Replay(unittest.TestCase):
                     if reply['ok']:received.append((args[0],reply['result']))
                     return reply
                 try:
-                    event=workflow.run(dict(context=context,query=query),exchange)
+                    event=workflow.run(dict(context=context,query=query),exchange,decide)
                     self.assertEqual(event['type'],'answer',event)
                     self.assertTrue(received,event)
                     name,result=received[-1]

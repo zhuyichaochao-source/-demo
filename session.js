@@ -77,30 +77,45 @@ window.createDeskSession=({scope,stamp,run,clearFollow,geometryStamp})=>{
     window.deskActivity?.show(operations||!turns.length)
     $('historyPanel').showModal()
   }
-  function stage(query,question,receipts,timing){
-    sync()
-    pending={stamp:stamp(),scope:scope()}
-    $('pendingText').textContent=query
+  function present(job){
+    pending=job
+    $('pendingText').textContent=job.text
     $('pendingAction').hidden=false
+  }
+  function stage(query,question,receipts,timing,proposal){
+    sync()
+    let text=query
+    if(proposal){
+      const {backend,call}=proposal
+      text=backend+' · '+call.tool+' '+JSON.stringify(call.args)+' — '+question
+    }
+    present({stamp:stamp(),scope:scope(),text})
     record(query,question,receipts,'pending',timing)
+  }
+  // A request may fail before it can reach the viewer. Restoring the panel
+  // never resends a request or restores an affirmative click.
+  function suspend(){
+    const job=pending
+    dismiss()
+    return job
+  }
+  function restore(job){
+    if(!job||pending||job.scope!==scope()||job.stamp!==stamp())return false
+    present(job)
+    return true
   }
   function resolve(yes,timing){
     if(!pending)return
     if(!timing&&typeof timeCommand==='function')return timeCommand(yes?'确认执行':'取消',t=>resolve(yes,t))
     const job=pending
-    dismiss()
     if(!yes){
+      dismiss()
       clearFollow()
       msg('取消','me');msg('已取消，没有执行待确认操作。')
       if(job.scope===scope())record('取消','已取消，没有执行待确认操作。',[],'cancelled',timing)
       return
     }
-    if(job.scope!==scope()||job.stamp!==stamp()){
-      clearFollow()
-      msg('结构、模型、选区、帧或附件已变化。请核对后重新发送指令。')
-      return
-    }
-    return run('确认执行',timing)
+    if(valid())return run('确认执行',timing,true)
   }
   function valid(){
     if(!pending||(pending.scope===scope()&&pending.stamp===stamp()))return true
@@ -121,5 +136,5 @@ window.createDeskSession=({scope,stamp,run,clearFollow,geometryStamp})=>{
   }
   // Keep UI timings in the shared project, never in a model's conversation context.
   const archive=(withTiming=false)=>withTiming?turns.slice():turns.map(({elapsedMs,...turn})=>turn)
-  return {sync,clear,show,dismiss,beforeCall,record,stage,snapshot,valid,resume,archive,hasHistory:()=>key===scope()&&turns.length>0}
+  return {sync,clear,show,dismiss,suspend,restore,beforeCall,record,stage,snapshot,valid,resume,archive,hasHistory:()=>key===scope()&&turns.length>0}
 }

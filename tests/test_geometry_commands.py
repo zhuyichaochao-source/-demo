@@ -1,7 +1,8 @@
 """Web-only planning and dispatch tests. All responses come from synthetic points."""
 import json
+import sys
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import geometry_commands as geo
 import workflow
@@ -77,32 +78,130 @@ class GeometryProtocols(unittest.TestCase):
         self.drive('(1,2,3)',dict(query=e['request'],fields=e['fields']),proposals=proposals)
         self.assertEqual(self.calls,proposals)
 
-    def test_stop_or_missing_target_never_moves_the_whole_model(self):
-        for q in ['先别平移选区','不要旋转 B 链的坐标','选区绕 X 轴旋转，等我确认','当前选区平移 (2,3,0)','只读选区坐标']:
-            self.drive(q,selected=0)
-            self.assertFalse(self.calls,q)
-        exchange=Mock()
-        for q in ['查看选区的几何中心','把镜头绕 Z 轴转动 90 度','撤销上次旋转','把选区坐标绕 Z 轴旋转 90 度']:
-            messages=[]
-            turns=iter([dict(use='pymol'),dict(call=dict(tool='rotate',args=['all','z',90,'origin','all'])),dict(answer='拒绝')])
-            def decide(m):
-                messages.append(json.loads(m[-1]['content']))
-                return next(turns)
-            workflow.run(dict(context=ctx(),query=q),exchange,decide)
-            self.assertFalse(messages[-1]['receipt']['ok'])
-            exchange.assert_not_called()
+    def test_model_can_pause_or_change_tasks_without_replaying_pending_edit(self):
+        pending = dict(query='将选区平移', fields=['geo_vector'])
+        for query, field in [('先别平移选区', None), ('不要旋转 B 链的坐标', None),
+                             ('选区绕 X 轴旋转，等我确认', 'confirmation'),
+                             ('当前选区平移 (2,3,0)', 'geo_scope'), ('不要转动镜头', None)]:
+            with self.subTest(query=query):
+                event = self.drive(query, pending, selected=0, ask=field)
+                self.assertEqual(event['type'], 'ask' if field else 'answer')
+                self.assertFalse(self.calls)
+        for query, action in [
+            ('换个问题，先看看距离', ('pymol', 'measure_geometry', 'distance', 'selected')),
+            ('只读选区坐标', ('pymol', 'coordinates', 'selected', 0)),
+            ('试算平移选区', ('pymol', 'preview_translate', 'current', 2, 'x', 1)),
+            ('把镜头绕 Z 轴转动 90 度', ('pymol', 'turn', 'z', 90)),
+            ('撤销上次旋转', ('pymol', 'undo_transform')),
+            ('把选区坐标绕 Z 轴旋转 90 度', ('pymol', 'rotate', 'selected', 'z', 90, 'center', 'current')),
+        ]:
+            with self.subTest(query=query):
+                self.drive(query, pending, proposals=[action])
+                self.assertEqual(self.calls, [action])
 
-    def test_a_previous_request_cannot_authorize_an_unrelated_command(self):
-        pending=dict(query='将选区平移',fields=['geo_vector'])
-        move=dict(tool='translate',args=['selected',1,2,3,'current'])
-        for q,op,allowed in [('(1,2,3)',move,True),('换个问题，先看看距离',move,False),
-                             ('把 trace.xyz 里的原子平移',move,False),
-                             ('试算平移选区',move,False),
-                             ('不要转动镜头',dict(tool='turn',args=['z',20]),False)]:
-            exchange=Mock(return_value=dict(ok=True,result=1,text='ok'))
-            actions=iter([dict(use='pymol'),dict(call=op),dict(answer='结束')])
-            workflow.run(dict(context=ctx(),query=q,previous=pending),exchange,lambda m:next(actions))
-            self.assertEqual(exchange.called,allowed,q)
+    def test_confirmed_rotation_uses_structured_pivot_and_scope(self):
+        first = '以我现在选中的原子为中心按照x轴旋转九十度'
+        action = ('pymol', 'rotate', 'all', 'x', 90, '#238', 'current')
+        state = dict(selected=1, frames=1, geometry=dict(api=1, frame=1, frames=1, atoms=327,
+                                              selected_serials=[238], linked=False))
+        for query, previous in [
+            ('整个蛋白质', dict(query=first, asked='旋转对象是？', fields=['geo_scope'])),
+            ('确认执行', dict(query='整个蛋白质', asked='以 #238 为中心转整个结构，是否确认？',
+                          fields=['confirmation'], earlier=[first])),
+            ('x轴90度', dict(query='把整个蛋白质以选中的原子为中心旋转', asked='请给出轴和角度。',
+                         fields=['geo_axis', 'geo_angle'])),
+            ('整个蛋白质以 #238 为中心，绕 x 轴旋转九十度', None),
+        ]:
+            # The packaged viewer omits the dataset builders' legacy parser.
+            with self.subTest(query=query), patch.dict(sys.modules, {'offline_geometry': None}):
+                self.drive(query, previous, proposals=[action], **state)
+                self.assertEqual(self.calls, [action])
+
+    def test_rotation_button_resumes_proposal_but_typed_correction_can_change_it(self):
+        first = '以我现在选中的原子为中心按照x轴旋转九十度'
+        state = dict(selected=1, frames=1, geometry=dict(api=1, frame=1, frames=1, atoms=327,
+                                                        selected_serials=[238], linked=False))
+        request = dict(query='整个蛋白质', context=ctx(**state),
+                       previous=dict(query=first, asked='旋转对象是？', fields=['geo_scope']))
+        proposal = dict(backend='pymol', call=dict(tool='rotate', args=['all', 'x', 90, '#238', 'current']))
+        exchange = Mock()
+        def ask(messages):
+            return dict(ask='以 #238 为中心，整个结构绕 X 轴转 90°，确认执行？',
+                        fields=['confirmation'], proposal=proposal)
+        event = workflow.run(request, exchange, ask)
+        exchange.assert_not_called()
+        self.assertEqual(event['proposal'], proposal)
+        previous = dict(query=event['request'], asked=event['text'], fields=event['fields'],
+                        proposal=event['proposal'], earlier=[first])
+        self.drive('确认执行', dict(previous, confirmed=True), **state)
+        self.assertEqual(self.calls, [('pymol', 'rotate', 'all', 'x', 90, '#238', 'current')])
+        action = ('pymol', 'rotate', 'all', 'y', -35, '#238', 'current')
+        self.drive('改成绕 y 轴负 35 度', previous, proposals=[action], **state)
+        self.assertEqual(self.calls, [action])
+        # A view linked to the desktop after the question is no longer editable.
+        with self.assertRaises(ValueError):
+            self.drive('确认执行', dict(previous, confirmed=True), geometry=dict(api=1, linked=True))
+        self.assertFalse(self.calls)
+
+    def test_structured_coordinate_arguments_support_live_viewer_scopes(self):
+        for scope, axis, pivot in [
+            ('all', 'x', '#238'), ('#2,#10', '-1,1,0', '#238'),
+            ('@位点_1', '1，0，-1', '0.5, -1, 2e-3'), ('previous', 'Z', 'center'),
+            ('A', 'y', 'origin'), ('serial:#2,#10', '0,0,1', '11.49,15.773,7.038'),
+            ('#2，10', 'x', '#10'),
+        ]:
+            with self.subTest(scope=scope):
+                action = ('pymol', 'rotate', scope, axis, -12.5, pivot, 'all')
+                self.drive('按上述要求执行', proposals=[action])
+                self.assertEqual(self.calls, [action])
+
+    def test_inconsistent_or_invalid_geometry_arguments_produce_an_error_without_dispatch(self):
+        for tool, args, extra in [
+            ('rotate', ['selected', 'x', 90, 'center', 'current'], dict(selected=0)),
+            ('rotate', ['all', 'x', 90, '#238', 'current'], dict(geometry=dict(api=1, linked=True))),
+            ('rotate', ['#2,#2', 'x', 90, '#238', 'current'], {}),
+            ('rotate', ['serial:#2,10', 'x', 90, '#238', 'current'], {}),
+            ('rotate', ['all', 'x', 90, '#0', 'current'], {}),
+            ('rotate', ['all', 'x', 90, '#2,#10', 'current'], {}),
+            ('rotate', ['all', 'x', 90, 'selected', 'current'], {}),
+            ('rotate', ['all', 'x', 90, '0,nan,1', 'current'], {}),
+            ('rotate', ['all', 'x', 90, '1,1e99,1', 'current'], {}),
+            ('rotate', ['all', 'x', 360001, 'origin', 'current'], {}),
+            ('rotate', ['all', 'x', '90', 'origin', 'current'], {}),
+            ('rotate', ['all', '0,0,0', 90, 'origin', 'current'], {}),
+            ('rotate', ['all', 'xyz', 90, 'origin', 'current'], {}),
+            ('rotate', ['all', 'x', 90, 'origin', 'unknown'], {}),
+            ('turn', ['1,1,0', 45], {}),
+            ('turn', ['x', -360001], {}),
+            ('translate', ['selected', 0, 0, 1, 'current'], dict(selected=0)),
+            ('translate', ['all', 1e10, 0, 1, 'current'], {}),
+            ('align_coordinates', ['all', 8, 'current'], {}),
+            ('frame', [0], {}), ('frame', [8], {}),
+        ]:
+            with self.subTest(tool=tool, args=args, extra=extra):
+                exchange = Mock()
+                state = ctx(**extra)
+                propose = scripted(('vmd' if tool == 'frame' else 'pymol', tool, *args))
+                receipts = []
+                def decide(messages):
+                    packet = json.loads(messages[-1]['content'])
+                    if 'receipt' in packet:
+                        receipts.append(packet['receipt'])
+                    return propose(messages)
+                event = workflow.run(dict(query='执行操作', context=state), exchange, decide)
+                exchange.assert_not_called()
+                self.assertEqual(event['type'], 'answer')
+                self.assertEqual(len(receipts), 1)
+                self.assertFalse(receipts[0]['ok'])
+                self.assertTrue(receipts[0]['error'])
+
+    def test_numeric_boundaries_before_json_encoding(self):
+        # Non-finite values cannot be sent as JSON messages.
+        for angle in (float('nan'), float('inf'), float('-inf')):
+            with self.subTest(angle=angle), self.assertRaises(ValueError):
+                geo.validate_call(dict(tool='rotate', args=['all', 'x', angle, '#238', 'current']), ctx())
+        for angle in (-360000, 360000):
+            geo.validate_call(dict(tool='rotate', args=['all', 'x', angle, '#238', 'current']), ctx())
 
     def test_named_attachments_and_cross_frame_queries_dont_jump(self):
         files=[dict(backend='vmd',kind='trajectory',name='track.xyz',frames=9),dict(backend='charmm',kind='crd',name='card.crd')]

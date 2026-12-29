@@ -1,6 +1,5 @@
 """BioDesk's ChimeraX tool vocabulary and the native AI panel's authenticated turn."""
 import json
-import re
 
 import chimerax_bridge as bridge
 import shared_project
@@ -27,114 +26,22 @@ GUIDE = """
 ChimeraX 是独立的结构视图。只能用 chimerax 接口，不能生成原生命令、脚本、文件路径或网络地址。
 inside_chimerax 表示在 ChimeraX 的 AI 面板中，只能直接操作当前 BioDesk 模型。linked_chimerax 是实际摘要。
 网页、PyMOL、VMD 和 ChimeraX 的选区、镜头及帧可能不同。
-desktop 建立或定位会话。其他 ChimeraX 操作需要有效会话。仅在用户授权时才能打开窗口、更改选区、修改视图或渲染。
+desktop 建立或定位会话。其他 ChimeraX 操作需要有效会话。仅按用户要求打开窗口、更改选区、修改视图或渲染。
 cx_selection 传入一次网页选区，cx_receive 反向传出。cx_pair 使用 PDB 原子序号，不改选区。cx_distance 读取恰好两个已选原子。
 渲染图保留在本机，不可声称已读取像素或完成另存。
 """
-NAME = r'(?:ucsf\s*)?chimera[\s-]*x'
-STOP = r'先别|别打开|别动|别改|别导出|不要|不用|不必|不需要|不允许|无需|别再|请勿|不执行|不操作|禁止|等我|待确认|暂停执行|先不|暂不|do not|don.t|wait for'
-HELP = r'如何|怎么|解释|介绍|能不能|能否|是否支持|会不会|支持哪些|是什么|什么是|只读|教程|怎样|how (?:do|can|to)|what is'
-HELP_TEXT = ('ChimeraX 支持查看结构、按 PDB 序号选原子、染色、聚焦、切换显示方式和轨迹帧、测距及导出 PNG。'
-             '例如“选中 2 和 10 号原子并测距”。本轮未更改视图。')
-OPEN = r'打开|启动|唤起|调出|定位.*(?:窗口|chimera)|载入|加载|open|launch'
-SEND = r'(?:网页|页面|当前|web).*?(?:选区|选择|选中).*?(?:发|传|带|交|同步|复制|推送)|(?:发|传|带|交|同步|复制|推送|用|取|导入).*?(?:网页|页面|web).*?(?:选区|选择|选中)|(?:把|将|发送|同步).*?选区.*?(?:给|到).*?chimera'
-RECEIVE = r'chimera.*?(?:选区|选中|选择).*?(?:回|到|给).*?(?:网页|页面|web)|(?:取回|接收|拉取|导回|取出).*?chimera.*?(?:选区|选择|选中)'
 STYLES = {'分子表面':'分子表面', '表面':'分子表面', 'surface':'分子表面', '空间填充':'空间填充',
           '球棍':'球棍', 'ball':'球棍', '丝带':'丝带', 'cartoon':'丝带'}
-IMAGE = r'截图|渲染|快照|(?:导出|保存|生成|另存|下载|拍).{0,10}(?:图|png)|snapshot|render|save png'
-CLEAR = r'(?:清除|清空|取消).{0,10}(?:选择|选区|选中)|deselect'
-FOCUS = r'聚焦|对准|居中|重置视角|显示全景|focus'
-ALL = r'所有|全部|整体|整个|全图|全景|重置视角|全分子|\ball\b'
-
-
-def mentioned(q, ctx):
-    return bool(ctx.get('inside_chimerax') or re.search(NAME, q, re.I))
 
 
 def serials(value):
-    if not isinstance(value,str) or not re.fullmatch(r'[0-9]{1,5}(?:,[0-9]{1,5}){0,63}', value):
+    parts = value.split(',') if isinstance(value,str) else []
+    if not 1<=len(parts)<=64 or any(not 1<=len(s)<=5 or not s.isascii() or not s.isdigit() for s in parts):
         raise ValueError('请用逗号分隔 PDB 原子序号。')
-    ids = [int(i) for i in value.split(',')]
+    ids = [int(i) for i in parts]
     if len(set(ids)) != len(ids):
         raise ValueError('原子序号不可重复。')
     return ids
-
-
-def picks(q):
-    match = re.search(r'(?:选中|选择|选取|挑选|选定|pick|select)(?:原子|序号|编号|id|#|\s)*'
-                      r'([0-9]{1,5}(?:\s*(?:号原子|号)?\s*(?:和|与|及|、|，|,|and)(?:#|原子|序号|\s)*[0-9]{1,5})*)'
-                      r'(?![0-9]|\s*(?:号)?(?:个|残基|链|帧|氨基酸))', q, re.I)
-    return ','.join(re.findall('[0-9]+',match[1])) if match else None
-
-
-def distance_pair(q):
-    """An explicitly named pair is read directly, never from a pre-existing selection."""
-    m=re.search(r'(?<![0-9.])([0-9]{1,5})\s*(?:号原子|号)?\s*(?:和|与|及|、|,|，|and|to)'
-                r'\s*(?:#|原子|序号)?\s*([0-9]{1,5})(?![0-9.]|\s*(?:个|残基|链|帧|氨基酸))',q,re.I)
-    if m and not re.search('残基|氨基酸',q):
-        return int(m[1]),int(m[2])
-
-
-def specs(q):
-    def has(pattern):
-        return re.search(pattern,q,re.I)
-    found = []
-    if has(RECEIVE):
-        found.append(('cx_receive',))
-    elif has(SEND):
-        found.append(('cx_selection',))
-    n = re.search(r'第\s*(\d+)\s*帧|(?:跳到|切换到|定位到|frame)\s*(\d+)',q,re.I)
-    if n and not has('一共|总共|总帧|有多少|是不是|是否'):
-        found.append(('cx_frame',int(n[1] or n[2])))
-    ids = picks(q)
-    if has(CLEAR):
-        found.append(('cx_clear',))
-    elif ids:
-        found.append(('cx_pick',ids))
-    for word, name in STYLES.items():
-        if word in q.lower():
-            found.append(('cx_style',name))
-            break
-    scope = 'all' if has(ALL) else 'selected'
-    color = re.search(r'(?:染|涂|着色|上色|改为|变成|颜色|设为|改成|设成|标成|标为|用).{0,6}?([蓝紫绿粉红黄橙青白])',q)
-    if color:
-        found.append(('cx_color',scope,color[1]))
-    if has(FOCUS):
-        found.append(('cx_focus',scope))
-    if has('距离|间距|测距|distance'):
-        pair=distance_pair(q) if not ids else None
-        found.append(('cx_pair',*pair) if pair else ('cx_distance',))
-    if has(IMAGE):
-        found.append(('cx_image',))
-    return found
-
-
-def recipe(q,ctx):
-    if re.search(STOP,q,re.I):
-        return [], '已暂停，未执行 ChimeraX 操作。'
-    if re.search(HELP,q,re.I):
-        return [], HELP_TEXT
-    inside = ctx.get('inside_chimerax')
-    if not inside and not ctx.get('chimerax_desktop'):
-        return [], '未检测到 ChimeraX。请安装后重试，或用 BIODESK_CHIMERAX 指定本机程序。'
-    steps = specs(q)
-    if re.search('共享数据|共享状态|项目状态|(?:pymol|vmd).*(?:帧|选区|状态)',q,re.I):
-        if ctx.get('shared') is None:
-            return [],'当前没有共享数据。'
-        return [('shared_state',)], None
-    if inside and any(t[0] in WEB and not (t[0]=='cx_selection' and ctx.get('chimerax_page')) for t in steps):
-        return [], '请在网页操作选区传递，或用「设置同步」勾选网页和 ChimeraX。'
-    opening = not inside and re.search(OPEN,q,re.I)
-    if opening:
-        steps.insert(0,('desktop',))
-    elif not inside and not ctx.get('linked_chimerax'):
-        return [], '请先打开 ChimeraX。可以说“打开 ChimeraX 并切换到球棍”。'
-    if not steps:
-        if re.search('状态|结构|选区|原子|残基|链|信息|多少|几帧|帧数|当前帧|第几帧|概览|status|scene', q,re.I):
-            steps.append(('cx_status',))
-        else:
-            return [], '请说明要在 ChimeraX 中做什么。可以读取结构、按序号选原子、染色、测距、换帧或导出 PNG。'
-    return steps,None
 
 
 def canonical(call):
@@ -161,6 +68,17 @@ def canonical(call):
 
 
 def validate(tool,args):
+    """Check the wire signature and closed parameter sets before touching a session."""
+    if not isinstance(tool,str):
+        raise ValueError('ChimeraX 接口无效。')
+    signature = CORE.get(tool) or WEB.get(tool)
+    if tool=='shared_state':
+        signature = ('', '')
+    if not signature or not isinstance(args,list) or len(args)!=len(signature[0]):
+        raise ValueError('ChimeraX 接口或参数个数无效。')
+    for kind,arg in zip(signature[0],args):
+        if kind=='i' and type(arg) is not int or kind=='s' and not isinstance(arg,str):
+            raise ValueError('ChimeraX 参数类型无效。')
     if tool=='cx_pick':
         serials(args[0])
     if tool=='cx_pair' and (not all(0<=i<=99999 for i in args) or args[0]==args[1]):
@@ -172,41 +90,56 @@ def validate(tool,args):
         raise ValueError('ChimeraX 参数不在可用范围内。')
 
 
-def guard(q,ctx,call,trace=()):
-    """Veto unauthorized effects after the model chooses a call. Never generate a plan."""
+def check_call(ctx,call,trace=()):
+    """Check available connections and observations. Only the model interprets user text."""
     tool, args = call['tool'], call['args']
-    if tool in ('cx_status','shared_state','cx_pair','cx_distance'):
+    validate(tool,args)
+    inside = ctx.get('inside_chimerax')
+    if tool=='shared_state':
+        if ctx.get('shared') is None:
+            raise ValueError('当前没有共享数据。')
         return
-    def has(pattern):
-        return bool(re.search(pattern,q,re.I))
-    if has(STOP) or has(HELP):
-        raise ValueError('未授权更改 ChimeraX 或传递选区。')
+    if inside and tool in WEB and not (tool=='cx_selection' and ctx.get('chimerax_page')):
+        raise ValueError('当前窗口不支持这项操作。')
     if tool=='desktop':
-        allowed=has(OPEN)
-    elif tool=='cx_selection':
-        allowed=has(SEND) and not has(RECEIVE) and not has(r'(?:传回|取回|复制回|接收).{0,4}网页')
-    elif tool=='cx_receive':
-        allowed=has(RECEIVE) or has(r'(?:窗口|桌面).{0,8}(?:选区|选择).{0,8}(?:回|到|给).{0,3}(?:网页|页面)')
-    elif tool=='cx_image':
-        allowed=has(IMAGE)
-    elif tool=='cx_pick':
-        allowed=picks(q)==args[0]
-    elif tool=='cx_clear':
-        allowed=has(CLEAR)
-    elif tool=='cx_frame':
-        allowed=has(r'(?:第|跳到|切换到|定位到|frame)\s*'+str(args[0])+r'(?![0-9])') and not has('一共|总共|总帧|有多少|是不是|是否')
-    elif tool=='cx_style':
-        allowed=any(label.lower() in q.lower() and style==args[0] for label,style in STYLES.items())
-    elif tool in ('cx_color','cx_focus'):
-        allowed=(args[0]=='all')==has(ALL)
-        if tool=='cx_color':
-            allowed=allowed and has(r'(?:染|涂|着色|上色|改为|变成|颜色|设为|改成|设成|标成|标为|用).{0,6}?'+re.escape(args[1]))
-        else:
-            allowed=allowed and has(FOCUS)
-    else:
-        allowed=False
-    if not allowed:
-        raise ValueError('未授权该操作、范围或参数。')
+        if not ctx.get('chimerax_desktop'):
+            raise ValueError('未检测到 ChimeraX。')
+        return
+    scene = ctx.get('linked_chimerax') or {}
+    if not isinstance(scene,dict):
+        raise ValueError('ChimeraX 会话摘要无效。')
+    connected = inside or bool(scene)
+    selected, total = scene.get('selected'), scene.get('total')
+    for event in trace:
+        receipt = event.get('receipt',{})
+        if event.get('backend')!='chimerax' or receipt.get('ok') is not True:
+            continue
+        previous = event.get('call',{}).get('tool')
+        if previous=='desktop':
+            connected = True
+            selected = total = None
+        if previous in ('cx_pick','cx_selection','cx_clear'):
+            # Never use a pre-edit selection after a successful change.
+            selected = 0 if previous=='cx_clear' else None
+        if previous in CORE or previous in WEB:
+            result = receipt.get('result')
+            if isinstance(result,dict):
+                selected = result.get('selected',selected)
+                total = result.get('total',total)
+    if not connected:
+        raise ValueError('请先打开 ChimeraX。')
+    # In a native panel ctx.selected refers to ChimeraX, not the webpage.
+    if tool=='cx_selection' and not inside and ctx.get('selected')==0:
+        raise ValueError('请先在网页选择原子。')
+    if ((selected is not None and (type(selected) is not int or selected<0))
+            or (total is not None and (type(total) is not int or total<1))):
+        raise ValueError('ChimeraX 会话摘要无效。')
+    if tool=='cx_frame' and total is not None and args[0]>total:
+        raise ValueError('帧号超出当前 ChimeraX 轨迹范围。')
+    if tool=='cx_distance' and selected is not None and selected!=2:
+        raise ValueError('请在 ChimeraX 中恰好选中两个原子。')
+    if selected==0 and (tool=='cx_receive' or tool in ('cx_color','cx_focus') and args[0]=='selected'):
+        raise ValueError('ChimeraX 选区为空。')
 
 
 def native_patch(tool,args):
@@ -290,3 +223,11 @@ def answer(payload,complete,resolve):
         raise
     except Exception:
         return dict(type='error',text='模型连接失败，请检查服务和模型设置。')
+
+
+def __getattr__(name):
+    # Archived dataset builders still use these entry points.
+    if name in ('mentioned', 'picks', 'distance_pair', 'specs', 'recipe'):
+        import offline_chimerax
+        return getattr(offline_chimerax,name)
+    raise AttributeError(name)

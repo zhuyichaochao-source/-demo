@@ -1,6 +1,8 @@
 """Local and model-assisted continuations, without desktop software or network access."""
 import json
+import sys
 import unittest
+from unittest.mock import patch
 
 import activity_commands as activity
 import workflow
@@ -72,23 +74,30 @@ class Continuations(unittest.TestCase):
         self.submit('把 #2 染成红色',scripted(('pymol','color','serial:#2','红')))
         self.assertEqual(self.calls,[('pymol','color','serial:#2','红')])
 
-    def test_model_cannot_swap_serial_and_history_handles(self):
+    def test_offline_dataset_builder_entry_points(self):
+        self.assertEqual(activity.references('操作 #2'),[2])
+        self.assertEqual(activity.plan('聚焦操作 #2',self.ctx,self.rows),[('pymol','focus','#2')])
+
+    def test_history_handles_and_atom_serials_use_distinct_typed_scopes(self):
         self.ctx['geometry']=dict(api=1,frame=1,frames=8,selected_serials=[9])
-        for q,tool,args in [
-            ('把 #2 染成红色','color',['#2','红']),
-            ('把 #2 染成红色','color',['selected','红']),
-            ('把操作 #2 的原子染成红色','color',['serial:#2','红']),
-            ('把操作 #2 的原子平移 (1,0,0)','translate',['#2',1,0,0,'current']),
-        ]:
-            def model(messages):
-                last=json.loads(messages[-1]['content'])
-                if 'workspace' in last:return {'use':'pymol'}
-                if 'dispatch' in last:return {'call':dict(tool=tool,args=args)}
-                self.assertFalse(last['receipt']['ok'])
-                return {'answer':'已停止'}
-            with self.subTest(q=q,args=args):
-                self.submit(q,model)
-                self.assertFalse(self.calls)
+        with patch.dict(sys.modules,offline_activity=None):
+            for q,scope in [
+                ('给操作 #2 所指的那组选点换个红色。','#2'),
+                ('用红色标出原子 2。','serial:#2'),
+                ('给我指着的那几颗换个红色。','selected'),
+            ]:
+                with self.subTest(scope=scope):
+                    call=('pymol','color',scope,'红')
+                    self.submit(q,scripted(call))
+                    self.assertEqual(self.calls,[call])
+        for bad in ['#','#2,#3','#7','#200','serial:2','serial:#2,3','serial:#３',
+                    'serial:#0','serial:#1,#01','serial:#9007199254740992']:
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                activity.check_call(dict(tool='color',args=[bad,'红']),self.rows,self.ctx)
+        # A marker in the geometry namespace never requires an activity record.
+        activity.check_call(dict(tool='coordinates',args=['#200',0]),self.rows,self.ctx)
+        with self.assertRaises(ValueError):
+            activity.check_call(dict(tool='focus',args=['#2']),[],self.ctx)
 
     def test_no_replay_or_silent_scope_expansion(self):
         for q in ['继续','继续刚才的操作','再来一次','先别把操作 #1 的原子染成蓝色',
@@ -157,20 +166,31 @@ class Continuations(unittest.TestCase):
             self.submit('核对历史',model)
             self.assertFalse(self.calls)
 
-    def test_inferred_scope_cannot_widen_to_another_selection(self):
+    def test_model_chooses_specific_history_target_without_inferred_scope(self):
         def model(messages):
             last=json.loads(messages[-1]['content'])
             if 'workspace' in last:
                 self.assertNotIn('resolved_target',last['workspace'])
                 return {'use':'pymol'}
-            if 'dispatch' in last:return {'call':dict(tool='color',args=['all','红'])}
-            self.assertFalse(last['receipt']['ok'])
-            return {'answer':'已停止'}
+            if 'dispatch' in last:return {'call':dict(tool='color',args=['#2','红'])}
+            self.assertTrue(last['receipt']['ok'])
+            return {'answer':'已执行'}
         self.submit('把刚才染色的原子改成红色',model)
-        self.assertFalse(self.calls)
+        self.assertEqual(self.calls,[('pymol','color','#2','红')])
         self.ctx['operation_api']=0
         self.submit('聚焦刚才染色的原子',scripted(ask='operation'))
         self.assertFalse(self.calls)
+
+    def test_player_arguments_and_history_cursor_require_structured_integers(self):
+        for op,args in [('player_info',[]),('player_frame',[2,True]),('player_control',[2,'重播']),
+                        ('player_frame',[2,-1]),('player_info',[2.0]),('player_frame',[2,2.0])]:
+            with self.subTest(tool=op,args=args), self.assertRaises(ValueError):
+                activity.check_call(dict(tool=op,args=args),self.rows,self.ctx)
+        self.ctx['player']['initial']=False
+        with self.assertRaises(ValueError):
+            activity.check_call(dict(tool='player_frame',args=[2,0]),self.rows,self.ctx)
+        for cursor in [-1,False,'3']:
+            with self.assertRaises(ValueError):activity.history(self.rows,cursor)
 
     def test_desktops_cannot_control_other_views(self):
         self.ctx.update(inside_vmd=True)

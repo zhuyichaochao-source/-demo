@@ -54,7 +54,10 @@ class Release(unittest.TestCase):
         with ZipFile(next(self.root.glob("BioDesk-Web-*.zip"))) as web, ZipFile(self.vsix) as ide:
             runtime = "extension/runtime/"
             files = [n[len(runtime):] for n in ide.namelist() if n.startswith(runtime)]
-            self.assertEqual(set(f.name for f in WEB.glob("*.py")),
+            offline = {"reading_history.py", "offline_activity.py", "offline_chimerax.py",
+                       "offline_geometry.py", "offline_web.py"}
+            self.assertTrue(offline.isdisjoint(files))
+            self.assertEqual(set(f.name for f in WEB.glob("*.py")) - offline,
                              {f for f in files if "/" not in f and f.endswith(".py")})
             for name in files:
                 self.assertEqual(web.read("BioDesk-Web/" + name), ide.read(runtime + name), name)

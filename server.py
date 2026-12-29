@@ -1,5 +1,5 @@
 from http.server import SimpleHTTPRequestHandler,ThreadingHTTPServer
-import json,http.client,subprocess,sys,os,re,threading,webbrowser
+import json,http.client,subprocess,sys,os,threading,webbrowser
 from pathlib import Path
 os.chdir(Path(__file__).resolve().parent)
 port=int(os.environ.get('BIODESK_PORT','18762'))
@@ -53,6 +53,16 @@ def catalog(d):
     finally:
         if c is not None:c.close()
 
+def astra_version(name):
+    parts=name.lower().split('-')
+    if len(parts)!=3 or parts[0]!='gpt' or 'astra' not in parts[1:]:
+        return ()
+    values=(parts[2] if parts[1]=='astra' else parts[1]).split('.')
+    if not all(v.isascii() and v.isdigit() for v in values):
+        return ()
+    return tuple(map(int,values))
+
+
 def desktop_model(data,project=None):
     shared_project.resolve(data,project)
     if data.get('provider') not in ('local','cloud') or data.get('model','').strip():return
@@ -62,10 +72,9 @@ def desktop_model(data,project=None):
         return
     ids=choices.get('models',[])
     if data['provider']=='cloud':
-        ids=[i for i in ids if re.fullmatch(r'gpt-(?:astra-[0-9.]+|[0-9.]+-astra)',i,re.I)]
-        ids.sort(key=lambda name:tuple(map(int,re.findall(r'\d+',name))),reverse=True)
+        ids=sorted((i for i in ids if astra_version(i)),key=astra_version,reverse=True)
     else:
-        ids=[i for i in ids if not re.search('embedding|audio|image|rerank|tts',i,re.I)]
+        ids=[i for i in ids if not any(t in i.lower() for t in ('embedding','audio','image','rerank','tts'))]
     if not ids:raise ValueError('未找到合适模型，请手动填写模型 ID。')
     data['model']=ids[0]
 

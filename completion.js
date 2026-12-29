@@ -6,18 +6,23 @@ window.commandCompletion=(()=>{
  const choice=saved('completionKey.v2')||(prior==='Tab'?'Space':prior)
  pick.value=[...pick.options].some(o=>o.value===choice)?choice:'Space'
  let composing=false,dismissed=false,shown=''
- const normalize=s=>s.normalize('NFKC').toLowerCase().replace(/\s/g,'')
+ const normalize=s=>[...s.normalize('NFKC').toLowerCase()].filter(ch=>ch.trim()).join('')
  function recommend(){
    if((document.activeElement!==field&&field.value)||pick.value==='off'||composing||dismissed||field.disabled||$('go').disabled)return ''
    const text=field.value
-   if(field.selectionEnd!==text.length||field.selectionStart!==field.selectionEnd||/[\r\n]|\s$/.test(text))return ''
+   if(field.selectionEnd!==text.length||field.selectionStart!==field.selectionEnd||text.includes('\r')||text.includes('\n')||text.trimEnd()!==text)return ''
    const q=normalize(text),items=window.recommendations.snapshot().options.map(o=>o.text)
    if(!q)return items[0]
    const match=items.find(s=>normalize(s).startsWith(q)&&normalize(s)!==q)
    if(match)return match
-   if(/^(?:打开)?py(?:m(?:o(?:l)?)?)?$/.test(q))return items.find(s=>/^(打开|显示) PyMOL$/.test(s)&&normalize(s)!==q)||''
-   if(q.length>=2&&'chimerax'.startsWith(q.replace(/^打开/,'')))return items.find(s=>/^(打开|显示) ChimeraX$/.test(s)&&normalize(s)!==q)||''
-   if(/^(?:打开)?vm(?:d)?$/.test(q))return items.find(s=>/^(打开|显示) VMD$/.test(s)&&normalize(s)!==q)||''
+   // Match the displayed application's name for keyboard completion only.
+   const prefix=q.startsWith('打开')?q.slice(2):q
+   if(prefix.length>=2){
+     for(const name of ['PyMOL','VMD','ChimeraX']){
+       if(!normalize(name).startsWith(prefix))continue
+       return items.find(s=>['打开 '+name,'显示 '+name].includes(s)&&normalize(s)!==q)||''
+     }
+   }
    return ''
  }
  const keyLabel=()=>pick.selectedOptions[0].text
