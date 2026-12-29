@@ -5,6 +5,7 @@
   const dialog=$('cloudPanel'), base=$('cloudBase'), secret=$('cloudKey'), field=$('cloudModel')
   const trigger=$('cloudOpen'), test=$('cloudTest'), apply=$('cloudSave'), clear=$('cloudClear')
   const reveal=$('cloudReveal'), options=$('cloudOptions'), expand=$('cloudExpand'), feedback=$('cloudFeedback')
+  let kind='cloud'
   let current=null, epoch=0, ids=[], filtered=[], active=-1, locked=false, confirmClear=false
   let operation='', edited=false, typedModel=false, boundKey=false, connectionError=''
   const offline=window.bioDeskEditor
@@ -133,12 +134,32 @@
     if(!response.ok)throw Error()
     return response.json()
   }
-  async function act(op){
+  // Only public metadata is cached. Requests never contain a key from the other profile.
+  async function primeProfiles(){
+    await window.deskLink?.ready
+    const stamp=generation
+    await Promise.all(['local','cloud'].map(async key=>{
+      try{
+        const d=await request({op:'status',provider:key})
+        if(d.revision&&!profiles.has(key))cacheProfile(key,d)
+      }catch{}
+    }))
+    if(stamp!==generation||provider.value==='rules'||window.bioFlow?.busy)return
+    const p=profiles.get(provider.value)
+    if(p?.configured&&p.model){
+      const prev=selectedModel()
+      const data=catalogs.get(provider.value)
+      if(prev&&prev!==p.model&&data.models.includes(prev))return
+      configureModels({...data,preferred:p.model})
+    }
+  }
+  if(typeof cacheProfile==='function')void primeProfiles()
+  async function act(op,saveAfter=false){
     const stamp=++epoch
     closeList()
     hideSecret()
     pending(op)
-    const body={op,revision:current?.revision}
+    const body={op,provider:kind,revision:current?.revision}
     if(op==='test'||op==='save'){
       body.base=base.value.trim()
       body.key=secret.value.trim()
@@ -179,9 +200,9 @@
       clear.hidden=!data.session
       if(!edited){
         base.value=data.base||''
-        const fromPage=provider.value==='cloud'?selectedModel():''
+        const fromPage=provider.value===kind&&data.configured?selectedModel():''
         field.value=fromPage||data.model||''
-        if(provider.value==='cloud')setModels([...list.options].map(e=>e.value).filter(id=>id&&id!==':manual'&&id!==':auto'))
+        if(provider.value===kind&&data.configured)setModels([...list.options].map(e=>e.value).filter(id=>id&&id!==':manual'&&id!==':auto'))
       }
       updateKey()
       pending('')
@@ -191,6 +212,12 @@
       updateKey()
       setModels(data.models)
       pending('')
+      if(!typedModel&&kind==='local'&&ids.length===1){
+        field.value=ids[0]
+        tell('连接成功，已选择 '+ids[0],'ok')
+        if(saveAfter)return act('save')
+        return
+      }
       tell('连接成功，请在下方选择模型。','ok')
       if(![base,secret].includes(document.activeElement)){
         field.focus()
@@ -200,12 +227,14 @@
       pending('')
       dismiss()
       if(op==='clear'){
-        save('cloud','');save('cloud.id','')
+        catalogs.delete(kind)
+        cacheProfile(kind,data)
+        save(kind,'');save(kind+'.id','')
         provider.value='rules'
         provider.dispatchEvent(new Event('change',{bubbles:true}))
-        msg(data.configured?'已清除本次配置，恢复启动时的接口设置。已切换为本地规则。':'已清除本次配置，已切换为本地规则。')
+        msg(data.configured?'已清除本次配置，恢复启动时的接口设置。已切换为手动操作。':'已清除本次配置，已切换为手动操作。')
       }else{
-        useCloudModel(data.model,ids.slice())
+        useProfile(kind,data,ids.slice())
       }
     }
   }
@@ -219,6 +248,10 @@
       secret.focus()
       return
     }
+    if(save&&kind==='local'&&!field.value.trim()&&!ids.length){
+      typedModel=false
+      return void act('test',true)
+    }
     if(save&&!field.value.trim()){
       tell(ids.length?'请从下方选择模型。':'先获取模型列表，或直接填写模型 ID。','error')
       field.focus()
@@ -229,12 +262,18 @@
   }
   trigger.onclick=()=>{
     if(dialog.open)return
+    kind=provider.value==='local'?'local':'cloud'
+    const local=kind==='local'
+    $('cloudTitle').textContent=local?'本地模型设置':'云端 API 设置'
+    $('cloudHelp').textContent=local?'连接本机或远程部署的模型。请使用完整的 OpenAI 兼容接口地址。':'连接 ChatGPT 或其他兼容 OpenAI 的云端服务。'
+    $('cloudPrivacy').textContent='密钥只在本次服务运行期间使用，不写入项目。保存后使用'+(local?'本地模型接口。远程部署请使用 HTTPS。':'云端 API。')
+    base.placeholder=local?'https://your-server.example/v1':'https://api.openai.com/v1'
     current=null
     edited=typedModel=boundKey=false
     connectionError=''
     resetModels()
     clear.hidden=true
-    base.value=secret.value=''
+    base.value=secret.value=field.value=''
     hideSecret()
     updateKey()
     dialog.showModal()

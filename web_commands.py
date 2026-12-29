@@ -87,10 +87,6 @@ def canonical(backend,call,ctx):
         if t=='color' and len(a)==2 and all(isinstance(x,str) for x in a) and a[0] in PALETTE:
             if a[1]=='%ui_pick':a=['selected',PALETTE[a[0]]]
             else:raise ValueError('旧配色范围无法核实。请用网页范围和色板重新指定，不能自动转换旧对象名。')
-    elif backend=='gromacs' and t=='at_time' and len(a)==2:
-        files=[f for f in ctx['files'] if f['name']==a[0] and f['backend']==backend]
-        if len(files)==1 and len(files[0].get('columns') or [])==2:
-            a=[*a,files[0]['columns'][1]]
     return {'tool':t,'args':a}
 
 def followup(q,previous,ctx):

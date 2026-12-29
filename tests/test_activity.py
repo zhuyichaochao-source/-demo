@@ -4,6 +4,7 @@ import unittest
 
 import activity_commands as activity
 import workflow
+from test_workflow import scripted
 
 
 class Continuations(unittest.TestCase):
@@ -28,7 +29,7 @@ class Continuations(unittest.TestCase):
         def exchange(backend,call):
             self.calls.append((backend,call['tool'],*call['args']))
             return dict(ok=True,result={},text='完成')
-        return workflow.run(dict(context=self.ctx,operations=self.rows,query=q),exchange,model)
+        return workflow.run(dict(context=self.ctx,operations=self.rows,query=q),exchange,model or scripted(ask='operation'))
 
     def test_exact_actions(self):
         for q,call in [
@@ -49,9 +50,9 @@ class Continuations(unittest.TestCase):
             ('查看独立回放的温度',('vmd','player_info',2)),
         ]:
             with self.subTest(q):
-                self.submit(q)
+                self.submit(q,scripted(call))
                 self.assertEqual(self.calls,[call])
-        self.submit('重新测量刚才的距离')
+        self.submit('重新测量刚才的距离',scripted(('pymol','restore_selection','#3'),('pymol','selected_distance')))
         self.assertEqual(self.calls,[('pymol','restore_selection','#3'),('pymol','selected_distance')])
 
     def test_atom_serial_and_same_numbered_action_are_distinct(self):
@@ -65,10 +66,10 @@ class Continuations(unittest.TestCase):
             ('以 #2 为中心把 #10 绕 Y 轴旋转 45 度',('pymol','rotate','#10','y',45,'#2','current')),
         ]:
             with self.subTest(q=q):
-                self.submit(q)
+                self.submit(q,scripted(call))
                 self.assertEqual(self.calls,[call])
         self.ctx['operation_api']=0
-        self.submit('把 #2 染成红色')
+        self.submit('把 #2 染成红色',scripted(('pymol','color','serial:#2','红')))
         self.assertEqual(self.calls,[('pymol','color','serial:#2','红')])
 
     def test_model_cannot_swap_serial_and_history_handles(self):
@@ -96,31 +97,32 @@ class Continuations(unittest.TestCase):
             with self.subTest(q):
                 self.submit(q)
                 self.assertFalse(self.calls)
-        self.submit('继续',self.fail)
+        self.assertEqual(self.submit('继续',scripted(ask='operation'))['type'],'ask')
         self.assertFalse(self.calls)
         self.ctx['player']['version']=4
-        self.assertIn('已更换',self.submit('回到上次暂停的帧')['text'])
+        self.assertIn('已切换',self.submit('回到上次暂停的帧',scripted(('vmd','player_frame',2,0)))['text'])
         self.assertFalse(self.calls)
 
     def test_repeat_only_visual_style_on_new_selection(self):
         self.rows.append(dict(id=11,source='web',action='style',target='#11',count=4,style='line'))
         self.rows.append(dict(id=12,source='simulation',action='start',engine='NAMD'))
         for request in ('给新选区用刚才的样式','照刚才那样处理新选区'):
-            self.submit(request)
+            self.submit(request,scripted(('pymol','show_as','selected','lines')))
             self.assertEqual(self.calls,[('pymol','show_as','selected','lines')])
         self.ctx['selected']=0
         self.submit('照刚才那样处理新选区')
         self.assertFalse(self.calls)
 
     def test_invalid_operation_input(self):
-        with self.assertRaisesRegex(ValueError,'找不到'):self.submit('聚焦操作 #123 的原子',self.fail)
+        self.assertIn('找不到',self.submit('聚焦操作 #123 的原子',scripted(('pymol','focus','#123')))['text'])
+        self.assertFalse(self.calls)
         self.rows[0]['ids']=[1,3]
         with self.assertRaisesRegex(ValueError,'记录无效'):self.submit('统计原子',self.fail)
         del self.rows[0]['ids']
         self.rows[0]['target']='#5'
         with self.assertRaisesRegex(ValueError,'记录无效'):self.submit('统计原子',self.fail)
         self.ctx.pop('operation_api')
-        self.assertIn('没有操作记录',self.submit('聚焦操作 #1 的原子',self.fail)['text'])
+        self.assertEqual(self.submit('聚焦操作 #1 的原子')['type'],'ask')
 
     def test_model_only_sees_summaries_and_paged_history(self):
         def model(messages):
@@ -128,7 +130,7 @@ class Continuations(unittest.TestCase):
             if 'request' in last:
                 ctx=last['workspace']
                 self.assertEqual(ctx['recent_operations'],self.rows[2:])
-                self.assertEqual(ctx['referenced_operations'],self.rows[:1])
+                self.assertNotIn('referenced_operations',ctx)
                 self.assertNotIn('operations',ctx)
                 return {'use':'pymol'}
             if 'dispatch' in last:
@@ -159,7 +161,7 @@ class Continuations(unittest.TestCase):
         def model(messages):
             last=json.loads(messages[-1]['content'])
             if 'workspace' in last:
-                self.assertEqual(last['workspace']['resolved_target'],'#2')
+                self.assertNotIn('resolved_target',last['workspace'])
                 return {'use':'pymol'}
             if 'dispatch' in last:return {'call':dict(tool='color',args=['all','红'])}
             self.assertFalse(last['receipt']['ok'])
@@ -167,12 +169,12 @@ class Continuations(unittest.TestCase):
         self.submit('把刚才染色的原子改成红色',model)
         self.assertFalse(self.calls)
         self.ctx['operation_api']=0
-        self.submit('聚焦刚才染色的原子',self.fail)
+        self.submit('聚焦刚才染色的原子',scripted(ask='operation'))
         self.assertFalse(self.calls)
 
     def test_desktops_cannot_control_other_views(self):
         self.ctx.update(inside_vmd=True)
-        self.submit('回到刚才点击的曲线对应帧')
+        self.submit('回到刚才点击的曲线对应帧',scripted(('vmd','frame',4)))
         self.assertEqual(self.calls,[('vmd','frame',4)])
         self.submit('聚焦操作 #1 的原子')
         self.assertFalse(self.calls)
@@ -180,5 +182,5 @@ class Continuations(unittest.TestCase):
         self.ctx.update(inside_pymol=True)
         self.submit('回到刚才点击的曲线对应帧')
         self.assertFalse(self.calls)
-        self.submit('把刚才在网页选中的原子染成绿色')
+        self.submit('把刚才在网页选中的原子染成绿色',scripted(('pymol','color','#9','绿')))
         self.assertEqual(self.calls,[('pymol','color','#9','绿')])

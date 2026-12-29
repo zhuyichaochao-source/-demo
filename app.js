@@ -3,6 +3,26 @@ const $=s=>document.getElementById(s), log=$('log'),field=$('input'),model=$('mo
 const labels=['丝带','球棍','空间填充','线框'],colors={蓝:'#559eff',紫:'#ae8cff',绿:'#4adba3',粉:'#ff8cbc',红:'#fc586f',黄:'#ffc95f',橙:'#ff9544',青:'#59e3db',白:'#eeeeff'}
 let current,mode=0,tint='',atoms=[],spin=false,idx=0
 function msg(text,cls='reply'){const el=document.createElement('div');el.className=cls;el.textContent=text;log.append(el);log.scrollTop=log.scrollHeight}
+function showCommandLatency(parent,ms){
+ if(!Number.isFinite(ms)||ms<0)return
+ const value=ms>=1000?(ms/1000).toFixed(2)+' 秒':ms<1?'不足 1 毫秒':Math.round(ms)+' 毫秒'
+ const badge=make('small',parent,'端到端时延 '+value)
+ badge.className='commandLatency';badge.setAttribute('data-ms',String(ms))
+}
+// One clock per submission. Include all decisions, tool calls and final UI updates.
+async function timeCommand(query,action){
+ const started=performance.now(),before=log.lastChild,timing={}
+ try{return await action(timing)}
+ finally{
+  const ms=performance.now()-started
+  if(timing.turn)timing.turn.elapsedMs=ms
+  if(log.lastChild===before)msg(query,'me')
+  showCommandLatency(log.lastChild,ms)
+  log.scrollTop=log.scrollHeight
+  // Publish the result and its duration together, even just before a tab switch.
+  void window.deskLink?.sync?.()
+ }
+}
 function suggestions(){
 if(window.bioFlow?.enabled)return window.bioFlow.examples()
 log.scrollTop=0;log.innerHTML='<h3>想怎么看这个结构？</h3><p>选择「原子」后点击结构，按住 Shift 可多选。点左下角色块染色，双击聚焦。</p><small>试试这些指令</small>'
@@ -60,24 +80,35 @@ let d=Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z).toFixed(2)+' Å'
 window.deskActivity?.atom('measure',[a.index,b.index],{detail:d})
 v.removeAllShapes();v.removeAllLabels();v.addLine({start:a,end:b,dashed:true,color:'yellow',linewidth:3});v.addLabel(d,{position:{x:(a.x+b.x)/2,y:(a.y+b.y)/2,z:(a.z+b.z)/2},backgroundColor:'#453879',fontSize:15});v.render();return 'A、B 两条链的首个 Cα 之间相距 '+d
 }
-function run(q,silent=false){
-q=q.trim();if(!q)return
-if(!silent)msg(q,'me');
-let out=[]
-if(/双链示例/.test(q)){load(1);out.push('已载入双链示例')}
-if(/1crn/i.test(q)){load(0);out.push('已载入 1CRN')}
-if(/重置|复原/.test(q)){load(idx);out.push('已重置')}
-let style=[/丝带|卡通|飘带/,/球棍|棒状/,/填充|球体/,/线框|线条/].findIndex(re=>re.test(q))
-if(style>=0){if(!style&&atoms.filter(p=>p.atom==='CA').length<4)out.push('此结构太短，建议使用球棍');else{mode=style;window.recommendations?.record('style');window.deskActivity?.add('view',{detail:labels[style]});out.push('已切换到'+labels[style])}}
-let color=Object.keys(colors).find(k=>q.includes(k))
-if(color||/默认配色|彩虹|原色/.test(q)){tint=color||'';window.recommendations?.record(color?'paint':'colors');window.deskActivity?.color(indices(atoms).filter(i=>!dyes.has(i)),colors[color]);out.push(color?'已换成'+color+'色':'已恢复默认配色')}
-if(style>=0||color||/默认配色|彩虹|原色/.test(q))paint()
-if(/旋转|停转|停下/.test(q)){rotate(!/停|关闭|别/.test(q));out.push(spin?'已开始旋转':'已暂停旋转')}
-if(/放大|缩小/.test(q)){v.zoom(q.includes('放大')?1.3:1/1.3);out.push('已调整缩放')}
-if(/测量|距离/.test(q))out.push(/双链示例|首个|第一个/.test(q)?measure():'目前可测量 A、B 链首个 Cα 的距离。请输入「测量首个 Cα 距离」。')
-msg(out.join('，')||'支持切换丝带、球棍、空间填充、线框，调整颜色、放大、缩小、开始或停止旋转、重置。')
+// Only exact interface labels from a model plan or a button reach this executor.
+function run(action){
+ const style=labels.indexOf(action)
+ if(style>=0){
+   if(!style&&atoms.filter(p=>p.atom==='CA').length<4)return msg('此结构太短，建议使用球棍')
+   mode=style;window.recommendations?.record('style');window.deskActivity?.add('view',{detail:action})
+   paint();return msg('已切换到'+action)
+ }
+ if(action==='载入双链示例'||action==='载入1CRN'){load(action==='载入1CRN'?0:1);return msg('已'+action)}
+ if(action==='重置'){load(idx);return msg('已重置')}
+ if(action==='重置视角'){reset();return msg('已重置视角，保留选区和配色。')}
+ if(action==='撤销上次染色')return historyColors.length?undoDye():msg('当前结构没有可撤销的染色。')
+ if(action==='开始旋转'||action==='停止旋转'){rotate(action==='开始旋转');return msg('已'+action)}
+ if(action==='放大'||action==='缩小'){v.zoom(action==='放大'?1.3:1/1.3);return msg('已调整缩放')}
+ if(action==='测量首个 Cα 距离')return msg(measure())
+ for(const key of Object.keys(colors)){
+   if(action==='选区'+key+'色'){
+     if(!chosen.size)return msg('选区为空，未更改配色。')
+     const count=chosen.size
+     dye([...chosen],colors[key]);return msg('已给 '+count+' 个原子染成'+key+'色。')
+   }
+ }
+ const color=Object.keys(colors).find(k=>action===k+'色')
+ if(!color&&action!=='默认配色')throw Error('模型返回了未知的界面动作。')
+ tint=color||'';window.recommendations?.record(color?'paint':'colors')
+ window.deskActivity?.color(indices(atoms).filter(i=>!dyes.has(i)),colors[color])
+ paint();msg(color?'已换成'+color+'色':'已恢复默认配色')
 }
-labels.forEach(s=>{let b=document.createElement('button');b.textContent=s;b.onclick=()=>run(s);$('styles').append(b)})
+labels.forEach(s=>{let b=document.createElement('button');b.textContent=s;b.onclick=()=>timeCommand(s,()=>run(s));$('styles').append(b)})
 document.querySelectorAll('.float button').forEach((b,i)=>b.onclick=()=>[()=>v.zoom(1.25),()=>v.zoom(.8),reset,()=>rotate(!spin)][i]())
 model.onchange=()=>{
  stop()
@@ -115,15 +146,42 @@ $('save').onclick=()=>{
  }catch{fail()}
 }
 const provider=$('provider')
-let nextCloudCatalog=null
+let nextCatalog=null
+const profiles=new Map(), catalogs=new Map()
+function showEndpoint(){
+ const p=profiles.get('local')
+ $('localPort').hidden=!!p?.configured
+ $('localHint').textContent=p?.configured
+   ? '已配置 · '+p.host+'　可在「接口设置」中修改'
+   : '在「接口设置」中填写服务器地址，或直接连接本机端口。'
+}
+function cacheProfile(kind,data,ids){
+ const prev=profiles.get(kind)
+ if(prev&&prev.revision!==data.revision)catalogs.delete(kind)
+ let host=''
+ if(data.configured){
+   const url=new URL(data.base)
+   host=url.host
+   if(kind==='local')$('port').value=url.port||(url.protocol==='https:'?'443':'80')
+ }else if(kind==='local')$('port').value=saved('port')||'11434'
+ profiles.set(kind,{host,configured:data.configured,revision:data.revision,model:data.model})
+ if(data.configured&&data.model&&(!catalogs.has(kind)||ids)){
+   const models=ids?.length?[...new Set([data.model,...ids])]:[data.model]
+   catalogs.set(kind,{models,preferred:data.model})
+ }
+ showEndpoint()
+}
 if(location.protocol==='file:'){provider.value='rules';provider.disabled=true;$('ray').disabled=true}
-provider.onchange=()=>{
- const loaded=configureModels(provider.value==='cloud'?nextCloudCatalog:null)
- nextCloudCatalog=null
+provider.onchange=event=>{
  const p=provider.value
- $('engine').textContent=p==='rules'?'规则':''
+ const loaded=configureModels(nextCatalog)
+ nextCatalog=null
+ if(p==='local'&&event?.isTrusted&&!profiles.get('local')?.configured){
+   $('cloudOpen').click()
+ }
+ $('engine').textContent=p==='rules'?'手动':''
  $('local').hidden=p!=='local'
- $('note').textContent=p==='cloud'?'云端发送输入的指令 · 请使用 HTTPS 接口':p==='local'?'本机接口 · /v1/chat/completions':provider.disabled?'请使用系统对应的启动脚本启用模型':'本地规则 · 不调用模型'
+ $('note').textContent=p==='cloud'?'云端发送输入的指令 · 请使用 HTTPS 接口':p==='local'?'本地模型 · 指令将发往配置的模型接口':provider.disabled?'请使用系统对应的启动脚本启用模型':'手动操作 · 发送指令前请选择模型'
  return loaded
 }
 async function post(path,body){
@@ -147,81 +205,32 @@ async function render(){
  finally{$('ray').disabled=false;$('ray').textContent='渲染 PNG'}
 }
 $('ray').onclick=render
-async function send(q){
+async function send(q,timing){
  if(!q.trim()||$('go').disabled)return
- if(!window.bioFlow?.enabled&&/(?:操作|记录)\s*[#＃]\d+|(?:刚才|之前|上次).*(?:染|隐藏|聚焦|选中|样式|帧)/.test(q)&&q!=='撤销上次染色')
-   return msg('请切换到「科研工作流」再发送这条历史指令。')
- if(window.bioFlow?.enabled&&window.bioFlow.intercept?.(q))return
+ if(!timing)return timeCommand(q,t=>send(q,t))
  $('completionHint').hidden=true
- const launch=q.replace(/[\s，,。！!]/g,'')
- if(/^(?:请|帮我|给我|请帮我)?(?:打开|启动|唤起|显示|定位|open)(?:我的|本地|桌面|本机)?(?:ucsf)?chimera-?x(?:桌面|窗口|面板)?$/i.test(launch)){
-   field.value='';msg(q,'me')
-   return window.bioChimeraX.open()
+ if(provider.value==='rules'||provider.disabled)return msg('当前为手动操作。发送自然语言指令前，请先连接本地模型或云端 API。')
+ if(window.bioFlow?.enabled){
+   return window.bioFlow.send(q,timing)
  }
- if(window.mdStudio?.command(q,launch))return
- const pyOnly=/^(?:请|帮我|给我|请帮我)?(?:只|单独|仅)?(?:打开|启动|唤起)(?:我的|本地|桌面)?pymol(?:桌面|窗口)?(?:(?:不用|不要|不必|别)(?:打开|启动)?vmd)?$/i.test(launch)
- const both=/^(?:请|帮我|请帮我)?(?:同时)?(?:打开|启动)(?:pymol(?:和|与|、|以及|\+)?vmd|vmd(?:和|与|、|以及|\+)?pymol)(?:桌面|窗口)?$/i.test(launch)
- if(location.protocol!=='file:'&&(pyOnly||both||/^(?:显示|定位)pymol$/i.test(launch))){
-   field.value='';msg(q,'me')
-   try{
-     await window.bioDesktop.open()
-     if(both&&frameSlot===idx&&frames.length>1)await execute('VMD',true)
-   }catch(e){msg(e.message)}
-   return
- }
- if(location.protocol!=='file:'&&/^(?:打开|启动|显示|定位)vmd(?:桌面|窗口)?$/i.test(launch)){
-   field.value='';msg(q,'me');return execute('VMD',true)
- }
- if(['打开软件联用示例','查看软件联用示例','打开九软件示例','打开八软件示例','打开1CRN八软件示例','查看八软件示例'].includes(launch)){
-   field.value='';return window.sampleDesk.show()
- }
- if(['设置同步','视图同步','设置视图同步'].includes(launch)){
-   field.value='';return window.links.openSettings()
- }
- if(['坐标与轨迹','打开坐标与轨迹','打开坐标变换','打开轨迹分析','轨迹几何分析'].includes(launch)){
-   field.value='';window.geometryUI.open(launch.includes('分析')?2:0);return
- }
- if(!window.bioFlow?.enabled&&/平移|二面角|几何中心|回转半径|rmsd|(?:原子|坐标|模型轴|选区|链).*旋转|旋转.*(?:坐标|原子|链)/i.test(q)){
-   window.geometryUI.open(/轨迹|rmsd/i.test(q)?2:0)
-   return msg('已打开几何面板。可在面板中直接操作，或通过科研工作流发送几何指令。')
- }
- if(launch==='重置视角'){
-   field.value='';msg(q,'me');reset();return msg('已重置视角，保留选区和配色。')
- }
- if(launch==='撤销上次染色'&&!window.bioFlow?.enabled){
-   field.value='';msg(q,'me')
-   if(!historyColors.length)return msg('当前结构没有可撤销的染色。')
-   undoDye();return msg('已撤销上次染色。')
- }
- if(launch==='查看最近的比对结果'&&window.bioBlast.latest()){
-   field.value='';return window.bioBlast.show(window.bioBlast.latest())
- }
- if(launch==='查看最近附件的概览'){
-   field.value='';msg(q,'me')
-   try{msg(window.bioFlow.latestSummary());window.recommendations?.record('table')}catch(e){msg(e.message)}
-   return
- }
- if(window.bioFlow?.enabled)return window.bioFlow.send(q)
- if(location.protocol!=='file:'&&/blastp|相似序列|相似蛋白|同源序列/i.test(q)){field.value='';return window.bioFlow.send(q,true)}
- q=q.trim();if(!q||$('go').disabled)return
- field.value=''
- const tone=Object.keys(colors).find(k=>q.includes(k))
- if(tone&&chosen.size&&!/整体|全部|整个/.test(q)&&/染|颜色|上色|换成|改成|选中|选区|着色/.test(q)&&!(/球棍|丝带|渲染|旋转/.test(q))){
- msg(q,'me');const count=chosen.size;dye([...chosen],colors[tone]);msg('已给 '+count+' 个原子染成'+tone+'色。');return
- }
- if(Object.keys(spaces).some(n=>['调用'+n,'打开'+n].includes(q))||q==='打开VMD桌面'||q==='查看数据库'){msg(q,'me');await dispatch(q);return}
- if(provider.value==='rules'){if(await dispatch(q,true))return;return q.includes('PyMOL')?render():run(q)}
- msg(q,'me');$('go').disabled=true;const start=idx
- msg('正在解析指令…');const pending=log.lastChild
+ // Quick mode shares only the instruction. No workspace, selection or archive leaves the page.
+ const model=selectedModel()
+ if(!model)return msg('请先选择可用模型或手动输入模型 ID。')
+ const source=provider.value,port=$('port').value,start=current,project=projectID
+ field.value='';msg(q,'me');$('go').disabled=true
+ msg('正在请求模型…');const pending=log.lastChild
  try{
- const data=await (await post('plan',{provider:provider.value,port:$('port').value,model:selectedModel(),query:q})).json()
- pending.remove()
- if(start!==idx)return msg('结构已切换，本次操作已取消。')
- if(data.model)$('modelStatus').textContent='本次响应 · '+data.model
- if(!data.actions?.length)return msg(data.error||'暂不支持这个操作，请试试切换显示方式或颜色。')
- for(const a of data.actions)if(a==='PyMOL渲染')await render();else if(chosen.size&&colors[a.slice(0,-1)]&&a.endsWith('色')&&!/整体|全部|整个/.test(q))dye([...chosen],colors[a.slice(0,-1)]);else if(!await dispatch(a))run(a,true)
- }catch{pending.remove();msg('模型调用失败，请检查服务、端口和模型名，或切换到本地规则。')}
- finally{$('go').disabled=false}
+   const data=await (await post('plan',{provider:source,port,model,query:q})).json()
+   if(start!==current||project!==projectID||source!==provider.value||model!==selectedModel()||port!==$('port').value)
+     return msg('结构或模型已切换，本次操作已取消。')
+   if(data.model)$('modelStatus').textContent='本次响应 · '+data.model
+   if(!data.actions?.length)return msg(data.error||'模型没有选择快捷动作。可在科研工作流中继续。')
+   for(const a of data.actions){
+     if(a==='PyMOL渲染')await render()
+     else if(!await dispatch(a))run(a)
+   }
+ }catch{msg('模型或工具调用失败，请检查服务、端口和模型名。')}
+ finally{pending.remove();$('go').disabled=false}
 }
 
 // Picking and local representation overrides, indexed by the current model's atoms.
@@ -636,13 +645,14 @@ async function readFile(f){
  if(window.bioFlow && !['pdb','ent','mol2','gro','xyz'].includes(ext))window.bioFlow.include(f.name,txt,n)
 }
 $('source').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(f)try{await readFile(f)}catch(e){msg(e.message)}}
-async function dispatch(q,local=false){
- const n=Object.keys(spaces).find(x=>q.toLowerCase().replaceAll(' ','').includes(x.toLowerCase().replaceAll(' ','')))
- if(q==='打开VMD桌面'||q==='打开VMD')await execute('VMD',true)
+async function dispatch(q){
+ const n=Object.keys(spaces).find(x=>q==='打开'+x||q==='调用'+x)
+ if(q==='打开ChimeraX')await window.bioChimeraX.open()
+ else if(q==='打开VMD桌面'||q==='打开VMD')await execute('VMD',true)
  else if(q==='打开PyMOL')await window.bioDesktop.open()
- else if(/pdbaa|查看数据库/i.test(q))await execute('BLAST+')
- else if(n&&/调用|运行|检查|导出|读取/.test(q))await execute(n)
- else if(n&&/打开|切换到|进入/.test(q))workspace(n)
+ else if(q==='查看数据库')await execute('BLAST+')
+ else if(n&&q==='调用'+n)await execute(n)
+ else if(n&&q==='打开'+n)workspace(n)
  else if(q==='播放轨迹')play()
  else if(q==='暂停轨迹')window.analysisDesk.playing(false)
  else if(q==='下一帧'||q==='上一帧')frame(frameNo+(q==='下一帧'?1:-1))
@@ -831,7 +841,10 @@ const list=$('modelList'),statusText=$('modelStatus'),modelInput=$('llm')
 let autoID='',generation=0
 function saved(k){try{return localStorage.getItem('biodesk.'+k)||''}catch{return ''}}
 function save(k,v){try{localStorage.setItem('biodesk.'+k,v)}catch{}}
-function slot(){return provider.value==='cloud'?'cloud':'local.'+$('port').value}
+function slot(){
+ const kind=provider.value
+ return kind==='local'&&!profiles.get(kind)?.configured?'local.'+$('port').value:kind
+}
 function selectedModel(){return list.value===':auto'?autoID:list.value===':manual'?modelInput.value.trim():list.value}
 function remember(){
  save(slot(),list.value);save(slot()+'.id',modelInput.value)
@@ -840,36 +853,46 @@ function remember(){
  window.recommendations?.changedModel()
 }
 list.onchange=remember;modelInput.onchange=remember
-function useCloudModel(id,ids){
- save('cloud',ids.includes(id)?id:':manual')
- save('cloud.id',id)
- nextCloudCatalog={models:ids,preferred:id}
- provider.value='cloud'
+function useProfile(kind,data,ids){
+ cacheProfile(kind,data,ids)
+ provider.value=kind
+ save(slot(),data.model)
+ save(slot()+'.id','')
+ nextCatalog=catalogs.get(kind)
  provider.dispatchEvent(new Event('change',{bubbles:true}))
- statusText.textContent='已启用 · '+id
+ statusText.textContent='已启用 · '+data.model
 }
 function astra(ids){
  const candidates=ids.filter(id=>/^gpt-(astra-\d+(\.\d+)*|\d+(\.\d+)*-astra)$/i.test(id))
  const version=id=>id.match(/\d+(?:\.\d+)*/)[0]
  return candidates.sort((a,b)=>version(b).localeCompare(version(a),'en',{numeric:true})||Number(b==='gpt-astra-6.3')-Number(a==='gpt-astra-6.3'))[0]||''
 }
-async function configureModels(preset){
+async function configureModels(preset,refresh=false){
  const token=++generation
  save('provider',provider.value)
  $('models').hidden=provider.value==='rules'
  if($('models').hidden){window.recommendations?.changedModel();return}
+ const kind=provider.value
  const key=slot()
- modelInput.value=saved(key+'.id')
- modelInput.hidden=true;autoID=''
- list.replaceChildren(new Option('获取模型中…',''));list.disabled=true
- statusText.textContent='正在读取接口列表…'
- window.recommendations?.changedModel()
- let data=preset
+ const bucket=profiles.get(kind)?.configured?kind:key
+ if(!refresh){
+   modelInput.value=saved(key+'.id')
+   modelInput.hidden=true;autoID=''
+ }
+ let data=preset||(!refresh&&catalogs.get(bucket))
  if(!data){
-   try{data=await (await post('models',{provider:provider.value,port:$('port').value})).json()}catch{data={error:'接口未连接，可手动输入 ID'}}
+   // Keep the selected ID usable during a manual refresh.
+   if(!refresh||!selectedModel()){
+     list.replaceChildren(new Option('获取模型中…',''));list.disabled=true
+   }
+   statusText.textContent='正在读取接口列表…'
+   window.recommendations?.changedModel()
+   try{data=await (await post('models',{provider:kind,port:$('port').value})).json()}catch{data={error:'接口未连接，可手动输入 ID'}}
+   if(token!==generation)return
+   if(data.models?.length)catalogs.set(bucket,data)
  }
  if(token!==generation)return
- const prior=preset?.preferred || saved(key) || data.preferred || ''
+ const prior=preset?.preferred || saved(key) || data.preferred || profiles.get(kind)?.model || ''
  const ids=(data.models||[]).filter(x=>provider.value==='cloud'||!/(?:image|embedding|audio|whisper|tts|moderation|rerank|dall-e|video)/i.test(x)).sort((a,b)=>b.localeCompare(a,'en',{numeric:true}))
  autoID=provider.value==='cloud'?astra(ids):''
  list.replaceChildren()
@@ -883,7 +906,7 @@ async function configureModels(preset){
  statusText.textContent=data.error||(!modelInput.hidden?'手动指定模型 · 不自动切换':list.value===':auto'?'自动选择 Astra 最高版本 · '+ids.length+' 个候选':ids.length+' 个候选 · 手动选择优先')
  window.recommendations?.changedModel()
 }
-$('sync').onclick=()=>configureModels()
+$('sync').onclick=()=>configureModels(null,true)
 $('port').onchange=()=>{save('port',$('port').value);configureModels()}
 $('port').value=saved('port')||'11434'
 if(!provider.disabled&&!saved('provider'))provider.value='rules'

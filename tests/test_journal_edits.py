@@ -6,6 +6,7 @@ from unittest.mock import Mock
 
 import reading_history as rh
 import workflow
+from test_workflow import legacy_history
 from test_reading_history import entry, workspace, drive
 
 
@@ -14,9 +15,9 @@ class TableEdits(unittest.TestCase):
         self.base = [entry(1, 10), entry(2, 20), entry(3, 30)]
 
     def run_local(self, query, history, ctx=None):
-        no_call = Mock(side_effect=AssertionError('history invoked a model or a tool'))
+        no_call = Mock(side_effect=AssertionError('history fixture requested a new measurement'))
         data = dict(query=query, context=ctx or workspace(history), archive=history)
-        event = workflow.run(data, no_call, no_call)
+        event = workflow.run(data, no_call, legacy_history(available=bool(history)))
         no_call.assert_not_called()
         return event
 

@@ -386,7 +386,7 @@ ttk::label .biodesk.info -textvariable bdInfo -wraplength 408
 text .biodesk.history -wrap char -width 35 -height 8 -padx 10 -pady 9 -bg "#1c2030" -fg "#e8ecff" -font {Helvetica 13}
 .biodesk.history insert end "同色标记表示同一项目。默认各自独立，可点「设置同步」。空格补全，回车发送。模型推荐只发送帧状态和候选指令。\n\n"
 ttk::frame .biodesk.providers
-foreach {value title} {follow 跟随网页 rules 本地规则 local 本地模型 cloud 云端API} {
+foreach {value title} {follow 跟随网页 local 本地模型 cloud 云端API} {
     ttk::radiobutton .biodesk.providers.$value -text $title -variable bdProvider -value $value -command bdOptions
     pack .biodesk.providers.$value -side left
 }

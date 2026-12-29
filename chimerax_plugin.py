@@ -102,7 +102,7 @@ class BioDeskAI(ToolInstance):
         self.quick = [button('',lambda i=i:self.fill(i)) for i in range(3)]
         row(*self.quick)
         self.provider = W.QComboBox()
-        for name,key in [('跟随网页','follow'),('本地规则','rules'),('本地模型','local'),('云端 API','cloud')]:
+        for name,key in [('跟随网页','follow'),('本地模型','local'),('云端 API','cloud')]:
             self.provider.addItem(name,key)
         self.provider.currentIndexChanged.connect(self.source_changed)
         self.rank = button('用模型推荐',self.recommend)
@@ -155,7 +155,7 @@ class BioDeskAI(ToolInstance):
         if len(peers)==2:
             self.mol.setText(('定位' if peers[0]=='1' else '打开')+' PyMOL')
             self.vmd.setText(('定位' if peers[1]=='1' else '打开')+' VMD')
-        choice = {'rules':'本地规则','local':'本地模型','cloud':'云端 API'}.get(config.get('provider'),'网页未配置')
+        choice = {'rules':'未连接模型','local':'本地模型','cloud':'云端 API'}.get(config.get('provider'),'网页未配置')
         self.prompt.shortcut = config.get('shortcut','Space')
         self.source.setText('网页 · '+choice+' '+config.get('model','')[:45])
         self.suggest()

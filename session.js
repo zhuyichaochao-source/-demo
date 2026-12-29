@@ -21,7 +21,7 @@ window.createDeskSession=({scope,stamp,run,clearFollow,geometryStamp})=>{
     $('historyBtn').textContent='历史'
   }
   function sync(){if(key!==scope())clear()}
-  function record(query,answer,receipts=[],status='answer'){
+  function record(query,answer,receipts=[],status='answer',timing){
     sync()
     // A single read-only measurement can be a basis for the next request.
     // Never retain editing operations as follow-up commands.
@@ -39,6 +39,7 @@ window.createDeskSession=({scope,stamp,run,clearFollow,geometryStamp})=>{
     }
     turns.push({turn:++counter,query:limit(query,2000),status,answer:limit(answer,2000),
       receipts:receipts.slice(-16),frame:frameSlot===idx?frameNo+1:null})
+    if(timing)timing.turn=turns.at(-1)
     if(turns.length>32)turns.shift()
     $('historyBtn').textContent='历史 '+turns.length
     window.recommendations?.refresh()
@@ -63,6 +64,7 @@ window.createDeskSession=({scope,stamp,run,clearFollow,geometryStamp})=>{
     for(const t of [...turns].reverse()){
       const item=make('details',root,'')
       make('summary',item,'第 '+t.turn+' 轮 · '+limit(t.query,100))
+      if(Number.isFinite(t.elapsedMs))showCommandLatency(item,t.elapsedMs)
       if(t.query.length>100)make('p',item,t.query)
       make('p',item,t.answer)
       for(const r of t.receipts){
@@ -75,72 +77,35 @@ window.createDeskSession=({scope,stamp,run,clearFollow,geometryStamp})=>{
     window.deskActivity?.show(operations||!turns.length)
     $('historyPanel').showModal()
   }
-  function stage(query,action,question){
+  function stage(query,question,receipts,timing){
     sync()
-    pending={action,stamp:stamp(),scope:scope()}
-    $('pendingText').textContent=action
+    pending={stamp:stamp(),scope:scope()}
+    $('pendingText').textContent=query
     $('pendingAction').hidden=false
-    record(query,question,[],'pending')
+    record(query,question,receipts,'pending',timing)
   }
-  function resolve(yes){
+  function resolve(yes,timing){
     if(!pending)return
+    if(!timing&&typeof timeCommand==='function')return timeCommand(yes?'确认执行':'取消',t=>resolve(yes,t))
     const job=pending
-    dismiss();clearFollow()
+    dismiss()
     if(!yes){
+      clearFollow()
       msg('取消','me');msg('已取消，没有执行待确认操作。')
-      if(job.scope===scope())record('取消','已取消，没有执行待确认操作。',[],'cancelled')
+      if(job.scope===scope())record('取消','已取消，没有执行待确认操作。',[],'cancelled',timing)
       return
     }
     if(job.scope!==scope()||job.stamp!==stamp()){
+      clearFollow()
       msg('结构、模型、选区、帧或附件已变化。请核对后重新发送指令。')
       return
     }
-    run(job.action)
+    return run('确认执行',timing)
   }
-  function intercept(q){
-    q=q.trim()
-    const clean=q.replace(/[。！!\s，,]/g,'')
-    if(pending&&/^(?:我)?(?:确认|确定|可以|同意|继续|执行|好|批准|按原计划|Approved|Confirm).*?[?？]/i.test(clean)){
-      field.value='';msg(q,'me');msg('仍在等待确认，尚未执行。请点击确认或取消。');return true
-    }
-    if(pending&&(/^(?:我)?(?:确认|确定|同意|可以|执行|继续|好的?)(?:了|吧|执行|开始|开始执行|继续|继续执行|就这样|按原计划|开始读吧|开始读取)?$/.test(clean)||
-        /^(?:Approved\.?(?:Goahead\.?)?|Confirm\.?|(?:好|可以)?按刚才(?:说的)?(?:颜色|要求|指令|计划)执行(?:只改现在选中的)?|确认了查吧|现在可以读了|可以按刚说的做)$/i.test(clean))){
-      field.value='';resolve(true);return true
-    }
-    if(/^(?:取消|取消执行|取消操作|算了|先不做了|别执行了|不用了|不确认|cancel(?:thisrequest)?\.?)$/i.test(clean)||
-        pending&&/^(?:还是)?(?:取消刚才|取消这|先取消|不要执行|先别执行了|先不做|放弃这|不批准|别动了)/.test(clean)){
-      field.value=''
-      if(pending)resolve(false)
-      else{clearFollow();msg(q,'me');msg('未执行新的操作，已结束追问。')}
-      return true
-    }
-    sync()
-    if(/^(?:打开|查看|显示)?(?:历史记录|对话历史|操作记录|操作历史|历史回执)$/.test(clean)){
-      field.value='';show(clean.includes('操作'));return true
-    }
-    if(/^(?:查看|重复|复述|显示|再说一次)?(?:上次|刚才|上一轮)的?(?:结果|回答|读数|回执)(?:是多少)?$/.test(clean)){
-      field.value='';msg(q,'me')
-      const last=turns.findLast(t=>t.status==='answer')
-      msg(last?last.answer:'当前会话还没有可复述的结果。');return true
-    }
-    const past=clean.match(/^(?:查看|重复|复述|显示)?第(\d+)轮的?(?:结果|回答|读数|回执)$/)
-    if(past){
-      const entry=turns.find(t=>t.turn===Number(past[1]))
-      field.value='';msg(q,'me')
-      msg(entry?entry.answer+(clean.endsWith('回执')?'\n'+entry.receipts.map(r=>r.call.tool+' · '+r.text).join('\n'):''):'该轮不在当前会话中。')
-      return true
-    }
-    const hold=/(?:请)?(?:先等我确认|等我确认(?:后再执行)?|暂停到我确认|先别执行|先不要执行|先不执行|等待确认|先确认再执行|没有我明确确认前先别查|wait for (?:my )?confirmation(?: first)?|do nothing until I confirm)/ig
-    if(hold.test(q)){
-      dismiss();clearFollow();field.value='';msg(q,'me')
-      const action=q.replace(hold,'').replace(/先别动[。！]?|先别读取|暂不动手|我考虑/g,'').replace(/^[\s，,。；;、]+|[\s，,。；;、]+$/g,'').trim()
-      if(!action||/先别|不要执行|不执行|暂不|不要操作|禁止/.test(action)){
-        msg('已暂停。请在准备好后发送完整指令。');return true
-      }
-      const reply='已暂停，请核对待执行的指令。'
-      stage(q,action,reply);msg(reply);return true
-    }
-    if(pending){dismiss();clearFollow();msg('已取消上一条待确认操作。')}
+  function valid(){
+    if(!pending||(pending.scope===scope()&&pending.stamp===stamp()))return true
+    dismiss();clearFollow()
+    msg('结构、模型、选区、帧或附件已变化。请核对后重新发送指令。')
     return false
   }
   $('historyBtn').onclick=()=>show(!!window.deskActivity?.archive().length)
@@ -154,5 +119,7 @@ window.createDeskSession=({scope,stamp,run,clearFollow,geometryStamp})=>{
     counter=turns.at(-1)?.turn||0
     $('historyBtn').textContent='历史'+(turns.length?' '+turns.length:'')
   }
-  return {sync,clear,dismiss,beforeCall,record,stage,snapshot,intercept,resume,archive:()=>turns.slice(),hasHistory:()=>key===scope()&&turns.length>0}
+  // Keep UI timings in the shared project, never in a model's conversation context.
+  const archive=(withTiming=false)=>withTiming?turns.slice():turns.map(({elapsedMs,...turn})=>turn)
+  return {sync,clear,show,dismiss,beforeCall,record,stage,snapshot,valid,resume,archive,hasHistory:()=>key===scope()&&turns.length>0}
 }

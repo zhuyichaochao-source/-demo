@@ -14,7 +14,7 @@ CORE = {
     'cx_color': ('ss', '给 ChimeraX 染色。参数 ["selected","蓝"] 或 ["all","蓝"]，颜色仅蓝紫绿粉红黄橙青白单字。'),
     'cx_focus': ('s', '将 ChimeraX 镜头定位到 selected 或 all。'),
     'cx_distance': ('', '仅参数 []。读取 ChimeraX 当前帧中恰好两个已选原子间的距离，单位 Å。'),
-    'cx_pair': ('ii', '读取当前帧两个指定 PDB 原子序号之间的距离，单位 Å，保持选区不变。参数为两个不同整数，如 [2,10]。'),
+    'cx_pair': ('ii', '读取当前帧两个指定 PDB 原子序号之间的距离，单位 Å，保持选区不变。参数为两个不同的整数序号。'),
     'cx_frame': ('i', '切换 ChimeraX 帧，从 1 开始。'),
     'cx_image': ('', '仅参数 []。按用户要求渲染当前 ChimeraX 视图 PNG，在本机预览或另存。无需传格式、范围、路径。'),
 }
@@ -27,12 +27,9 @@ GUIDE = """
 ChimeraX 是独立的结构视图。只能用 chimerax 接口，不能生成原生命令、脚本、文件路径或网络地址。
 inside_chimerax 表示在 ChimeraX 的 AI 面板中，只能直接操作当前 BioDesk 模型。linked_chimerax 是实际摘要。
 网页、PyMOL、VMD 和 ChimeraX 的选区、镜头及帧可能不同。
-从网页要求打开 ChimeraX 并继续操作时，必须先调用 {"call":{"tool":"desktop","args":[]}}，看到成功回执后再做后续操作。
-例如“打开 ChimeraX，把网页选区发过去测距”只用 chimerax 后端。依次调用 desktop、cx_selection、cx_distance，参数都是 []。
-如未要求打开且 linked_chimerax 为空，先提示用户打开。查看信息调用 cx_status，不要猜测。
-按要求传递网页选区先用 cx_selection，测距前确保 ChimeraX 恰好选了两个原子。渲染图保留在本机，不可声称已读取像素或完成另存。
-“1 号原子和 2 号原子之间的距离”指 PDB 原子序号。直接用 cx_pair，参数 [1,2]，无需修改选区。对当前选区测距用 cx_distance，参数 []。
-全局显示方式只传一个参数。例如切换为球棍并出图，先调用 {"call":{"tool":"cx_style","args":["球棍"]}}，再调用 {"call":{"tool":"cx_image","args":[]}}。
+desktop 建立或定位会话。其他 ChimeraX 操作需要有效会话。仅在用户授权时才能打开窗口、更改选区、修改视图或渲染。
+cx_selection 传入一次网页选区，cx_receive 反向传出。cx_pair 使用 PDB 原子序号，不改选区。cx_distance 读取恰好两个已选原子。
+渲染图保留在本机，不可声称已读取像素或完成另存。
 """
 NAME = r'(?:ucsf\s*)?chimera[\s-]*x'
 STOP = r'先别|别打开|别动|别改|别导出|不要|不用|不必|不需要|不允许|无需|别再|请勿|不执行|不操作|禁止|等我|待确认|暂停执行|先不|暂不|do not|don.t|wait for'
@@ -176,64 +173,40 @@ def validate(tool,args):
 
 
 def guard(q,ctx,call,trace=()):
-    if not mentioned(q,ctx) or re.search(STOP,q,re.I):
-        raise ValueError('本轮没有授权操作 ChimeraX。')
-    if call['tool'] in ('cx_status','shared_state'):
+    """Veto unauthorized effects after the model chooses a call. Never generate a plan."""
+    tool, args = call['tool'], call['args']
+    if tool in ('cx_status','shared_state','cx_pair','cx_distance'):
         return
-    allowed,_ = recipe(q,ctx)
-    requested=(call['tool'], *call['args'])
-    if requested not in allowed:
-        raise ValueError('请明确指定所需的 ChimeraX 操作、范围及参数。')
-    done={event['call']['tool'] for event in trace if event.get('backend')=='chimerax'
-          and event.get('receipt',{}).get('ok')}
-    for earlier in allowed[:allowed.index(requested)]:
-        if earlier[0] not in done and (earlier[0] in ('cx_frame','cx_selection','cx_pick','desktop') or
-                                      call['tool']=='cx_image'):
-            raise ValueError('请先完成已请求的 '+earlier[0]+'，再继续。')
-
-
-def observations(trace):
-    return {e['call']['tool']:e['receipt'] for e in trace
-            if e.get('backend')=='chimerax' and e.get('receipt',{}).get('ok')}
-
-
-def decide(infer,messages,steps,trace):
-    """Show the one eligible interface first, then finish on actual observations."""
-    if not trace:
-        return {'use':'chimerax'}
-    observed=observations(trace)
-    missing=[step for step in steps if step[0] not in observed]
-    if not missing:
-        return {'answer':'\n'.join(observed[t]['text'] for t,*_ in steps)}
-    decision=infer(messages)
-    if len(missing)==1 and isinstance(decision,dict) and set(decision)=={'answer'}:
-        tool,*args=missing[0]
-        # An answer copied from a previous turn cannot replace a fresh read.
-        # Never synthesize edits or retry a rejected or failed read.
-        attempted=any(isinstance(e.get('call'),dict) and e['call'].get('tool')==tool for e in trace)
-        if tool in ('cx_distance','cx_pair','cx_status') and not attempted:
-            return {'call':{'tool':tool,'args':args}}
-    return decision
-
-
-def confirmed_answer(q,ctx,answer,trace):
-    """Use native receipts for units and completion claims, even if a model replies with a scalar."""
-    steps,notice=recipe(q,ctx)
-    if notice or not steps:return answer
-    observed=observations(trace)
-    if steps==[('cx_status',)] and 'cx_status' not in observed and ctx.get('inside_chimerax'):
-        # Native turns always start with a fresh, validated sync read, even if
-        # the model answers from it without issuing a second identical read.
-        return receipt({'summary':ctx['linked_chimerax']},'cx_status')['text']
-    missing=[step[0] for step in steps if step[0] not in observed]
-    if missing:
-        results=[observed[t]['text'] for t,*_ in steps if t in observed]
-        failed=next((e['receipt'].get('error') for e in reversed(trace)
-                     if e.get('backend')=='chimerax' and e.get('receipt',{}).get('ok') is False),None)
-        return '\n'.join([*results,failed or 'ChimeraX 没有返回完整的操作回执，未确认的步骤请重试。'])
-    if 'cx_image' in observed or 'cx_distance' in observed or 'cx_pair' in observed:
-        return '\n'.join(observed[step[0]]['text'] for step in steps)
-    return answer
+    def has(pattern):
+        return bool(re.search(pattern,q,re.I))
+    if has(STOP) or has(HELP):
+        raise ValueError('未授权更改 ChimeraX 或传递选区。')
+    if tool=='desktop':
+        allowed=has(OPEN)
+    elif tool=='cx_selection':
+        allowed=has(SEND) and not has(RECEIVE) and not has(r'(?:传回|取回|复制回|接收).{0,4}网页')
+    elif tool=='cx_receive':
+        allowed=has(RECEIVE) or has(r'(?:窗口|桌面).{0,8}(?:选区|选择).{0,8}(?:回|到|给).{0,3}(?:网页|页面)')
+    elif tool=='cx_image':
+        allowed=has(IMAGE)
+    elif tool=='cx_pick':
+        allowed=picks(q)==args[0]
+    elif tool=='cx_clear':
+        allowed=has(CLEAR)
+    elif tool=='cx_frame':
+        allowed=has(r'(?:第|跳到|切换到|定位到|frame)\s*'+str(args[0])+r'(?![0-9])') and not has('一共|总共|总帧|有多少|是不是|是否')
+    elif tool=='cx_style':
+        allowed=any(label.lower() in q.lower() and style==args[0] for label,style in STYLES.items())
+    elif tool in ('cx_color','cx_focus'):
+        allowed=(args[0]=='all')==has(ALL)
+        if tool=='cx_color':
+            allowed=allowed and has(r'(?:染|涂|着色|上色|改为|变成|颜色|设为|改成|设成|标成|标为|用).{0,6}?'+re.escape(args[1]))
+        else:
+            allowed=allowed and has(FOCUS)
+    else:
+        allowed=False
+    if not allowed:
+        raise ValueError('未授权该操作、范围或参数。')
 
 
 def native_patch(tool,args):
@@ -281,6 +254,7 @@ def answer(payload,complete,resolve):
         raise ValueError('请输入 1 至 2000 字的指令。')
     data = {k:payload[k] for k in ('provider','model','port') if k in payload}
     resolve(data,s['project'])
+    workflow.require_provider(data)
     current = bridge.handle(dict(id=key,op='sync',patch={}))['summary']
     parts = shared_project.snapshot(s['project'])
     parts['chimerax'] = current
@@ -309,7 +283,7 @@ def answer(payload,complete,resolve):
         return json.loads(value.removeprefix('```json').removeprefix('```').strip().removesuffix('```'))
 
     try:
-        event = workflow.run(data,execute,None if data.get('provider')=='rules' else infer)
+        event = workflow.run(data,execute,infer)
         if rendered:event['rendered'] = True
         return event
     except (ValueError,KeyError,TypeError,PermissionError):

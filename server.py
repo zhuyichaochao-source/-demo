@@ -16,13 +16,16 @@ import workbench
 workbench.HOST=host
 import vmd_agent
 import chimerax_agent
-actions+=adapters.actions
+actions+=adapters.actions+['打开ChimeraX','重置视角','撤销上次染色']+['选区'+x+'色' for x in '蓝紫绿粉红黄橙青白']
 
 def connection(d):
     headers={'Content-Type':'application/json'}
     if d['provider']=='cloud':
         return cloud_settings.connect(cloud_settings.settings.current())
     if d['provider']!='local':raise ValueError()
+    config=cloud_settings.local_settings.current()
+    if config.base:
+        return cloud_settings.connect(config,timeout=60)
     port=int(d['port'])
     if not 1024<=port<=65535:raise ValueError()
     return http.client.HTTPConnection('127.0.0.1',port,timeout=60),headers,'/v1'
@@ -30,8 +33,9 @@ def connection(d):
 def catalog(d):
     c=None
     try:
-        if d.get('provider')=='cloud':
-            config=cloud_settings.settings.current()
+        local=d.get('provider')=='local'
+        config=(cloud_settings.local_settings if local else cloud_settings.settings).current()
+        if (local and config.base) or d.get('provider')=='cloud':
             if not config.key or not config.base:
                 return {'error':'点击「接口设置」填写 API 地址和密钥。'}
             result=cloud_settings.probe(config)
@@ -52,7 +56,11 @@ def catalog(d):
 def desktop_model(data,project=None):
     shared_project.resolve(data,project)
     if data.get('provider') not in ('local','cloud') or data.get('model','').strip():return
-    ids=catalog(data).get('models',[])
+    choices=catalog(data)
+    if choices.get('preferred'):
+        data['model']=choices['preferred']
+        return
+    ids=choices.get('models',[])
     if data['provider']=='cloud':
         ids=[i for i in ids if re.fullmatch(r'gpt-(?:astra-[0-9.]+|[0-9.]+-astra)',i,re.I)]
         ids.sort(key=lambda name:tuple(map(int,re.findall(r'\d+',name))),reverse=True)
@@ -77,17 +85,20 @@ def complete(d, messages, *, timeout=None):
         c.close()
 
 def plan(d):
+    workflow.require_provider(d)
+    if not isinstance(d.get('query'),str) or not 0<len(d['query'].strip())<=2000:
+        return {'error':'请输入 1 至 2000 字的指令。'}
     model=str(d.get('model','')).strip()
     if not model or len(model)>180:return {'error':'请选择模型或输入模型 ID。'}
-    prompt='Convert a molecular viewer request to a JSON array of exact UI actions from this list: '+json.dumps(actions,ensure_ascii=False)+'. Output only JSON. No code. For unrelated or unsupported requests return []. 打开 means switch workspace, 调用 means call native tool. For pdbaa information use 查看数据库. Only switch structures on explicit request. Render last if requested.'
+    prompt='Convert a molecular viewer request to a JSON array of exact UI actions from this list: '+json.dumps(actions,ensure_ascii=False)+'. Output only JSON. No code. For unrelated or unsupported requests return []. Choose the application, exact target and action order yourself. 打开 opens a workspace or desktop. 调用 invokes a native tool. 选区蓝色 targets the selection and 蓝色 targets the structure. Do not act if the user asks a question, withholds permission, requests confirmation or leaves a required choice unclear.'
     try:
-        response=complete(d,[dict(role='system',content=prompt),dict(role='user',content=d['query'][:1500])])
+        response=complete(d,[dict(role='system',content=prompt),dict(role='user',content=d['query'])])
     except PermissionError:return {'error':'请在右侧「接口设置」中填写 API 地址和密钥。'}
     except ValueError as exc:return {'error':str(exc)}
     raw=response['choices'][0]['message']['content']
     a=json.loads(raw.strip().removeprefix('```json').removeprefix('```').strip().removesuffix('```'))
     if not isinstance(a,list) or len(a)>10 or any(x not in actions for x in a):raise ValueError()
-    return {'actions':list(dict.fromkeys(a)), 'model':response.get('model',model)}
+    return {'actions':a, 'model':response.get('model',model)}
 class Handler(SimpleHTTPRequestHandler):
     def log_request(self,code='-',size='-'):
         if self.path not in ('/desktop','/chimerax','/tool','/project','/links','/simulation','/shared','/cloud') or code!=200:
@@ -123,7 +134,7 @@ class Handler(SimpleHTTPRequestHandler):
             except (ValueError,RecursionError):
                 return self.send_error(400)
             try:
-                result=cloud_settings.settings.request(query)
+                result=cloud_settings.request(query)
             except ValueError as exc:
                 result={'error':str(exc)}
             data=json.dumps(result).encode()

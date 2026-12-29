@@ -15,6 +15,7 @@ def answer(data,complete,resolve):
     with desktop_vmd._lock:s=desktop_vmd._sessions.get(key)
     if not s:raise ValueError('VMD 窗口已关闭。')
     resolve(data,s['project'])
+    workflow.require_provider(data)
     current=desktop_vmd.control({'id':key})
     if 'error' in current:raise ValueError(current['error'])
     project=shared_project.snapshot(s['project'])
@@ -38,7 +39,7 @@ def answer(data,complete,resolve):
         raw=res['choices'][0]['message']['content'].strip()
         return json.loads(raw.removeprefix('```json').removeprefix('```').strip().removesuffix('```'))
     try:
-        return workflow.run(data,execute,None if data.get('provider')=='rules' else infer)
+        return workflow.run(data,execute,infer)
     except (ValueError,KeyError,TypeError,PermissionError):
         raise
     except Exception:
@@ -60,7 +61,7 @@ def watch(s,key):
                 workbench.tick(s['project'],key)
                 config=shared_project.settings(s['project'])
                 if config!=previous:
-                    source={'cloud':'云端 API','rules':'本地规则','local':'本地模型'}.get(config.get('provider'),'网页未连接')
+                    source={'cloud':'云端 API','rules':'未连接模型','local':'本地模型'}.get(config.get('provider'),'网页未连接')
                     caption=source+' '+config.get('model','')
                     tmp=root/'settings.tmp'
                     tmp.write_text(config.get('shortcut',shared_project.DEFAULT_SHORTCUT)+'\n'+caption,encoding='utf8')

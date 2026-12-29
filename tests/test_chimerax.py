@@ -15,6 +15,7 @@ import chimerax_session as native
 import shared_project
 import workbench
 import workflow
+from test_workflow import scripted
 
 SAMPLE = json.loads((cx.ROOT/'models.js').read_text().split('=',1)[1])[1]
 CTX = dict(web_api=2,files=[],native=[],step_ps=None,frames=0,selected=0,
@@ -152,22 +153,24 @@ class OwnershipTest(unittest.TestCase):
 
 
 class AgentTest(unittest.TestCase):
-    def ask(self,query,**options):
+    def ask(self,query,*actions,**options):
         self.calls=[]
         def exchange(backend,call):
             self.calls.append((backend,call['tool'],*call['args']))
             return dict(ok=True,result={},text='回执')
-        return workflow.run(dict(context=dict(CTX,**options),query=query),exchange)
+        return workflow.run(dict(context=dict(CTX,**options),query=query),exchange,
+                            scripted(*[('chimerax',*a) for a in actions]))
 
     def test_multi_tool_actions_and_pause(self):
-        self.ask('打开 ChimeraX，把网页选区发过去，染成蓝色，聚焦并导出图片')
+        self.ask('打开 ChimeraX，把网页选区发过去，染成蓝色，聚焦并导出图片',
+                 ('desktop',),('cx_selection',),('cx_color','selected','蓝'),('cx_focus','selected'),('cx_image',))
         self.assertEqual(self.calls,[('chimerax','desktop'),('chimerax','cx_selection'),
             ('chimerax','cx_color','selected','蓝'),('chimerax','cx_focus','selected'),('chimerax','cx_image')])
-        self.ask('选中 2 和 10 号原子并测距',inside_chimerax=True)
+        self.ask('选中 2 和 10 号原子并测距',('cx_pick','2,10'),('cx_distance',),inside_chimerax=True)
         self.assertEqual(self.calls,[('chimerax','cx_pick','2,10'),('chimerax','cx_distance')])
-        self.ask('测量选中2个原子的距离',inside_chimerax=True)
+        self.ask('测量选中2个原子的距离',('cx_distance',),inside_chimerax=True)
         self.assertEqual(self.calls,[('chimerax','cx_distance')])
-        self.ask('在 ChimeraX 中切换到第 2 帧显示分子表面',linked_chimerax=SUMMARY)
+        self.ask('在 ChimeraX 中切换到第 2 帧显示分子表面',('cx_frame',2),('cx_style','分子表面'),linked_chimerax=SUMMARY)
         self.assertEqual(self.calls,[('chimerax','cx_frame',2),('chimerax','cx_style','分子表面')])
         for q in ('先不要打开 ChimeraX','暂不染色，等我确认','请勿导出图片','别打开 ChimeraX',
                   '如何显示分子表面？','怎么把选区染成蓝色？','什么是球棍？','能否导出 PNG？'):
@@ -177,14 +180,12 @@ class AgentTest(unittest.TestCase):
         self.assertFalse(self.calls)
 
     def test_pair_read_does_not_replace_selection_or_use_an_old_pair(self):
-        self.ask('测量 1 号原子和 2 号原子之间的距离',inside_chimerax=True)
+        self.ask('测量 1 号原子和 2 号原子之间的距离',('cx_pair',1,2),inside_chimerax=True)
         self.assertEqual(self.calls,[('chimerax','cx_pair',1,2)])
-        self.ask('选中 2 号和 10 号原子并测距',inside_chimerax=True)
+        self.ask('选中 2 号和 10 号原子并测距',('cx_pick','2,10'),('cx_distance',),inside_chimerax=True)
         self.assertEqual(self.calls,[('chimerax','cx_pick','2,10'),('chimerax','cx_distance')])
-        self.ask('把网页选区发送到 ChimeraX，测量这两个原子的距离',inside_chimerax=True,chimerax_page=True)
+        self.ask('把网页选区发送到 ChimeraX，测量这两个原子的距离',('cx_selection',),('cx_distance',),inside_chimerax=True,chimerax_page=True)
         self.assertEqual(self.calls,[('chimerax','cx_selection'),('chimerax','cx_distance')])
-        with self.assertRaises(ValueError):
-            agent.guard('测量 1 号和 2 号原子的距离',dict(CTX,inside_chimerax=True),dict(tool='cx_distance',args=[]))
 
     def test_restricted_model_calls(self):
         menu=workflow.interfaces(dict(CTX,inside_chimerax=True))
@@ -200,26 +201,28 @@ class AgentTest(unittest.TestCase):
             agent.guard('在 ChimeraX 把选区染成蓝色',dict(CTX,linked_chimerax=SUMMARY),
                         dict(tool='cx_color',args=['all','蓝']))
 
-    def test_model_cannot_reuse_a_previous_number_or_invent_edits(self):
+    def test_model_chooses_interface_and_reports_distance(self):
         ctx=dict(CTX,linked_chimerax=SUMMARY)
         exchange=Mock(return_value=dict(ok=True,result={'distance_A':1.2},text='1.200 Å'))
-        def guess(messages):
-            menu=json.loads(messages[-1]['content'])
-            self.assertEqual(menu['dispatch'],'chimerax')
-            self.assertEqual(list(menu['interfaces']),['cx_pair'])
-            return {'answer':5.0}
         data=dict(context=ctx,query='在 ChimeraX 测量 1 号原子和 2 号原子之间的距离')
+        decisions=iter([{'use':'chimerax'},{'call':{'tool':'cx_pair','args':[1,2]}},{'answer':'1.200 Å'}])
+        def guess(messages):
+            last=json.loads(messages[-1]['content'])
+            if 'request' in last:
+                self.assertNotIn('required_order',last['workspace'])
+                self.assertIn('pymol=PyMOL',messages[0]['content'])
+            elif 'dispatch' in last:
+                self.assertTrue(set(agent.CORE)<=last['interfaces'].keys())
+            else:
+                self.assertEqual(last['receipt']['result']['distance_A'],1.2)
+            return next(decisions)
         self.assertEqual(workflow.run(data,exchange,guess)['text'],'1.200 Å')
         exchange.assert_called_once_with('chimerax',dict(tool='cx_pair',args=[1,2]))
         exchange.reset_mock()
-        data['query']='在 ChimeraX 将选区染成蓝色并导出图片'
-        reply=workflow.run(data,exchange,lambda messages:{'answer':'已经保存图片'})
-        self.assertNotIn('已经保存',reply['text'])
-        exchange.assert_not_called()
         data['query']='如何打开 ChimeraX 并导出 PNG？'
-        infer=Mock()
-        self.assertIn('未更改',workflow.run(data,exchange,infer)['text'])
-        infer.assert_not_called()
+        infer=Mock(return_value={'answer':'模型提供的说明'})
+        self.assertEqual(workflow.run(data,exchange,infer)['text'],'模型提供的说明')
+        infer.assert_called_once()
         exchange.assert_not_called()
 
     def test_local_model_aliases_and_confirmed_units(self):
@@ -235,12 +238,6 @@ class AgentTest(unittest.TestCase):
         self.assertEqual(agent.canonical(dict(tool='cx_style',args=['surface']))['args'],['分子表面'])
         self.assertEqual(agent.canonical(dict(tool='cx_style',args=['all','球棍']))['args'],['球棍'])
         self.assertEqual(agent.canonical(dict(tool='cx_style',args=['selected','球棍']))['args'],['selected','球棍'])
-        with self.assertRaises(ValueError):
-            agent.guard('选中 2 和 10 号原子并测距',ctx,dict(tool='cx_distance',args=[]))
-        trace=[dict(backend='chimerax',call=dict(tool='cx_distance',args=[]),
-                    receipt=dict(ok=True,text='距离为 5.000 Å。',result=dict(distance_A=5.0)))]
-        self.assertEqual(agent.confirmed_answer('测距',ctx,'5.0',trace),'距离为 5.000 Å。')
-        self.assertNotIn('已生成',agent.confirmed_answer('导出图片',ctx,'已生成 PNG',[]))
 
     def test_native_user_model_loop_uses_summary_only(self):
         project=uuid.uuid4().hex
@@ -260,7 +257,7 @@ class AgentTest(unittest.TestCase):
             event=agent.answer(dict(query='渲染一张图片',id='secret-session'),complete,shared_project.resolve)
             self.assertEqual(event['type'],'answer')
             self.assertTrue(event['rendered'])
-            self.assertIn('960 × 720 PNG',event['text'])
+            self.assertEqual('已渲染',event['text'])
             self.assertEqual(handle.call_args.args[0]['patch'],{'image':True})
             with self.assertRaises(ValueError):
                 agent.answer(dict(query='测距',id='wrong'),complete,shared_project.resolve)

@@ -34,10 +34,10 @@ window.commandMenu=(()=>{
    automatic.disabled=!s.canAsk
    automatic.checked=s.auto
    const local=s.settings.provider==='local'
-   const source=s.settings.provider==='rules'?'本地规则':local?'本地模型':'云端模型'
+   const source=s.settings.provider==='rules'?'手动操作':local?'本地模型':'云端模型'
    note.textContent=s.notice||(s.canAsk?
      (s.model?'已由 '+s.model+' 排序。':'')+source+'只接收操作类型、数量和候选指令。'+(local?'':'调用可能计费。'):
-     source==='本地规则'?'当前使用即时推荐。选择云端或本地模型后可用模型排序。':'请先在工作台选择模型。即时推荐仍可使用。')
+     source==='手动操作'?'当前使用即时推荐。选择云端或本地模型后可用模型排序。':'请先在工作台选择模型。即时推荐仍可使用。')
    const next=s.options.filter(o=>normalize(o.text+o.group).includes(q))
    const key=JSON.stringify([q,next])
    if(signature===key)return

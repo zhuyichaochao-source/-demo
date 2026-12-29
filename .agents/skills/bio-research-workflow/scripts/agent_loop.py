@@ -34,7 +34,7 @@ _PRODUCT = {
     'md_files.js': '34446eb029397277b55823b7e97eec7e32c8a97849c7d5042b9b3102edcc0e15',
     'md_engines.py': '9bacbab6a0454087721a969ebb303e6c94cd10af7e590b148cbacc828dc6bef8',
     'md_results.py': '6e15a08291ec2831cb6c8adc70668d59f0d76b2317d1a3e9fc2ee1ff01feefc6',
-    'index.html': '31c74444e5c447b52c2138cd1cb39d0a14bc3bfa4461f89021630d82e83982de',
+    'index.html': '498bb1670e4f178cfc7845a6667eac92928625c40766b57026eb7950273e5eba',
 }
 _ENGINE = re.compile(r'(?<![a-z])(?:namd|charmm|openmm|gromacs)(?![a-z])', re.I)
 _TOPICS = {
@@ -66,6 +66,17 @@ def product_guide(request: str, product_root: Path) -> str:
                                                   ask, re.I | re.ASCII):
             topics.remove('轨迹导入')
     engines = {e.lower() for e in _ENGINE.findall(request)}
+    return _guide_sections(topics, engines, product_root)
+
+
+def file_guide(topic: str, product_root: Path) -> str:
+    """Only a model-selected, allowlisted topic can reach the live tool."""
+    if topic not in _TOPICS or product_root is None:
+        raise ValueError('本轮未提供这项文件说明。')
+    return _guide_sections([topic], set(), product_root)
+
+
+def _guide_sections(topics, engines, product_root):
     unavailable = '本机 BioDesk 文件说明版本未核对，请查当前界面或文件要求。不要猜测文件清单。'
     try:
         for name in {'index.html', *(_TOPICS[t][0] for t in topics)}:
@@ -125,6 +136,15 @@ def run_turn(
         kinds = {"use", "call", "ask", "answer", "recall_turn"}.intersection(action)
         if not summary and len(kinds) != 1:
             raise ValueError("请每次只返回一个有效动作。")
+        if not summary:
+            kind = next(iter(kinds))
+            allowed = {kind} | {"ask": {"fields"}, "recall_turn": {"offset"}}.get(kind, set())
+            if set(action) - allowed:
+                raise ValueError("动作包含多余字段。")
+            if kind == "ask" and (not isinstance(action["ask"], str) or
+                    not isinstance(action.get("fields", []), list) or
+                    not all(isinstance(v, str) for v in action.get("fields", []))):
+                raise ValueError("追问应包含文本和可选的字段名数组。")
         message = {"role": "assistant", "content": compact(action)}
         if "use" in action:
             choice = action["use"]
@@ -160,7 +180,7 @@ def run_turn(
             reply = {"receipt": receipt}
         else:
             answer = compact(action) if summary else action.get("answer", action.get("ask"))
-            if not isinstance(answer, (str, int, float, list)) or not str(answer).strip():
+            if isinstance(answer, bool) or not isinstance(answer, (str, int, float, list)) or not str(answer).strip() or answer==[]:
                 raise ValueError("模型未返回有效答复。")
             turn.append(message)
             return str(answer)

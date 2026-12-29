@@ -1,5 +1,6 @@
 """Versioned help is independent of tool authorization and the base protocol."""
 import tempfile
+from test_workflow import scripted
 import unittest
 from pathlib import Path
 from unittest.mock import Mock
@@ -75,11 +76,14 @@ class ProductTests(unittest.TestCase):
         infer = Mock(return_value={'answer':'ok'})
         exchange = Mock(side_effect=AssertionError)
         q = 'NAMD 自备体系需要哪些文件？'
-        context = dict(web_api=2, md_api=1, files=[], frames=0, native=[], step_ps=None, selected=0)
+        context = dict(web_api=2, md_api=1, ui_api=1, files=[], frames=0, native=[], step_ps=None, selected=0)
         answer = workflow.run(dict(query=q, context=context),exchange,infer)
         self.assertEqual(answer['text'],'ok')
         system = infer.call_args[0][0][0]['content']
-        self.assertIn('.namd',system)
+        self.assertNotIn('.namd',system)
+        model = scripted(('workspace','file_guide','自备输入'))
+        guidance = workflow.run(dict(query=q, context=context),exchange,model)
+        self.assertIn('.namd',guidance['text'])
         self.assertNotIn('run_simulation',system)
         self.assertNotIn('md_intent',context)
         exchange.assert_not_called()

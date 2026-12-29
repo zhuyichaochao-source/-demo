@@ -1,8 +1,8 @@
 // BioDesk host. Viewer objects and file contents stay in this page.
 window.bioFlow = (() => {
-  const names = {pymol:'PyMOL',chimerax:'ChimeraX',vmd:'VMD',namd:'NAMD',gromacs:'GROMACS',
+  const names = {workspace:'BioDesk',pymol:'PyMOL',chimerax:'ChimeraX',vmd:'VMD',namd:'NAMD',gromacs:'GROMACS',
     charmm:'CHARMM',openbabel:'Open Babel',openmm:'OpenMM',blast:'BLAST+'}
-  const captions = {cx_status:'读取 ChimeraX 场景',cx_pick:'按序号选择',cx_clear:'清除选择',cx_style:'切换显示方式',
+  const captions = {panel:'打开面板',reset_view:'重置镜头',open_app:'打开软件',file_guide:'读取文件说明',cx_status:'读取 ChimeraX 场景',cx_pick:'按序号选择',cx_clear:'清除选择',cx_style:'切换显示方式',
     cx_color:'指定范围染色',cx_focus:'调整镜头',cx_frame:'定位帧',cx_image:'渲染快照',cx_distance:'两原子测距',cx_pair:'按序号测距',
     cx_selection:'发送网页选区',cx_receive:'取回选区',center_coordinates:'移动几何中心',align_coordinates:'叠合坐标',atom_rmsf:'逐原子 RMSF',coordinates:'读取坐标',measure_geometry:'几何测量',translate:'平移原子',rotate:'旋转原子',turn:'转动视角',
     undo_transform:'撤销变换',reset_coordinates:'恢复原坐标',trajectory_stats:'逐帧分析',atom_xyz:'原子坐标',
@@ -45,13 +45,13 @@ window.bioFlow = (() => {
     const mutable=['selected','previous'].includes(key)||key.startsWith('@')
     return JSON.stringify([viewer.revision,mutable?window.bioSelection.context().revision:null])
   }
-  const journal=window.createDeskSession({scope,stamp,geometryStamp,run:q=>start(q),clearFollow:()=>{follow=null}})
+  const journal=window.createDeskSession({scope,stamp,geometryStamp,run:(q,timing)=>start(q,false,false,timing),clearFollow:()=>{follow=null}})
   const note = () => {
     if(fileMode) $('note').textContent='离线查看 · 启动本机服务后可运行科研工作流'
     else if(provider.value==='cloud') $('note').textContent=enabled
       ? '云端接收指令、近期对话与工作区摘要，可回读会话回执。操作记忆可在历史中关闭。'
       : '云端接收指令 · 不上传结构文件'
-    else $('note').textContent=provider.value==='rules'?'本地规则 · 不调用模型':'本机模型 · 数据在本机处理'
+    else $('note').textContent=provider.value==='rules'?'手动操作 · 发送指令前请选择模型':'本地模型 · 指令和工作区摘要会发往所选接口'
   }
 
   const parseTable=(...args)=>window.bioTables.parseTable(...args)
@@ -229,6 +229,32 @@ window.bioFlow = (() => {
     fail('当前视图未提供此操作。')
   }
   async function perform(source,b,{tool,args}){
+    if(b==='workspace'){
+      if(tool==='reset_view'){
+        reset()
+        return ok({reset:true},'已重置镜头，保留选区和配色。')
+      }
+      const panels={
+        apps:()=>window.mdStudio.show('Apps'),simulation:()=>window.mdStudio.show('Run'),
+        replay:()=>window.mdStudio.show('Replay'),history:()=>journal.show(false),activity:()=>journal.show(true),
+        sync:()=>window.links.openSettings(),geometry:()=>window.geometryUI.open(0),
+        trajectory:()=>window.geometryUI.open(2),examples:()=>window.sampleDesk.show(),
+        search_results:()=>{
+          const data=window.bioBlast.latest()
+          if(!data)fail('当前没有可查看的比对结果。')
+          window.bioBlast.show(data)
+        }
+      }
+      if(tool!=='panel'||!Object.hasOwn(panels,args[0]))fail('未提供该面板。')
+      await panels[args[0]]()
+      return ok({panel:args[0]},'已打开面板 · '+args[0])
+    }
+    if(tool==='open_app'){
+      if(!['namd','gromacs','openmm','charmm','openbabel','blast'].includes(b))fail('未提供该软件。')
+      const report=await window.mdStudio.launch(names[b])
+      if(!report)fail('未取得启动结果，请检查软件状态。')
+      return ok({application:names[b]},String(report))
+    }
     if(b==='chimerax')return window.bioChimeraX.perform(tool,args)
     const geometry=window.bioGeometry?.perform(source,b,{tool,args})
     if(geometry)return geometry
@@ -307,7 +333,7 @@ window.bioFlow = (() => {
     follow=null;journal.dismiss();log.replaceChildren()
     const intro=make('div',log,'');intro.className='flowIntro'
     make('h3',intro,'从结构或数据开始')
-    make('p',intro,'以下示例在本地运行。展开每一步可查看参数和结果。')
+    make('p',intro,'自然语言示例将调用所选模型。展开执行步骤可查看工具参数和回执。')
     const card=(icon,title,detail,fn)=>{
       const b=make('button',intro,'',fn);b.className='card'
       make('span',b,icon)
@@ -358,7 +384,7 @@ window.bioFlow = (() => {
   }
   function lock(value){
     busy=value
-    for(const k of ['go','flowMode','quickMode','attach','stepPs','clear','provider','sync','port','llm'])$(k).disabled=value||fileMode&&['flowMode','provider'].includes(k)
+    for(const k of ['go','flowMode','quickMode','attach','stepPs','clear','provider','cloudOpen','sync','port','llm'])$(k).disabled=value||fileMode&&['flowMode','provider'].includes(k)
     if(!value||list.value)list.disabled=value
     $('go').hidden=value;$('abortFlow').hidden=!value
     window.recommendations?.refresh()
@@ -367,52 +393,55 @@ window.bioFlow = (() => {
   }
   const scroll=()=>{log.scrollTop=log.scrollHeight}
   const rpc=async body=>(await post('workflow',body)).json()
-  async function start(query,recipe=false,demo=false){
+  async function start(query,example=false,demo=false,timing){
     if(busy||!query.trim())return
+    if(!timing&&typeof timeCommand==='function')return timeCommand(query,t=>start(query,example,demo,t))
     let q=query.trim()
+    if(!example&&!journal.valid())return
     journal.sync();journal.dismiss()
-    const receipts=[],displayed=new Set()
-    const engine=recipe?'rules':provider.value
-    const modelId=engine==='rules'?'':selectedModel()
-    if(engine!=='rules'&&!modelId)return msg('请先选择可用模型或手动输入模型 ID。')
+    const receipts=[]
+    const engine=provider.value
+    if(!['cloud','local'].includes(engine))return msg('当前为手动操作。请先连接本地模型或云端 API。')
+    const modelId=selectedModel()
+    if(!modelId)return msg('请先选择可用模型或手动输入模型 ID。')
     const step=demo ? 0.002 : $('stepPs').value ? Number($('stepPs').value) : null
     if(step!==null&&(!Number.isFinite(step)||step<=0))return msg('步长应为正数，单位为 ps/步。')
-    if(!recipe)field.value=''
+    if(!example)field.value=''
     const source=demo?demoFiles():new Map(files)
-    const previous=follow?.scope===currentScope()&&!recipe&&
+    const previous=follow?.scope===currentScope()&&!example&&
       (!follow.stamp||follow.stamp===stamp())?follow.details:null
     follow=null;cancelled=false;job=''
     msg(q,'me')
     const trace=make('div',log,'');trace.className='trace'
-    const label=make('small',trace,demo?'本地示例 · 步长 0.002 ps/步':recipe?'本地示例 · 当前页面':engine==='rules'?'科研工作流 · 本地规则':modelId)
+    const label=make('small',trace,(demo?'示例 · 步长 0.002 ps/步 · ':example?'示例 · ':'')+modelId)
     const waiting=make('div',trace,'正在选择工具…');waiting.className='pending'
     const selectionKey=()=>[...chosen].join(',')
     let coordinateRevision=window.bioGeometry?.revision
     let expected=current,expectedScope=scope(),expectedSelection=selectionKey(),lastId,done=false
     lock(true);scroll()
     try{
-      if(timer&&!/播放|暂停|帧|轨迹/.test(q))stop()
       await check()
-      if(memory?.enabled&&!recipe){
+      if(memory?.enabled&&!example){
         const desk=window.analysisDesk
         await Promise.all([window.bioDesktop?.refreshActivity?.(),desk.hasVMD?.()?desk.control():null])
       }
       if(expectedScope!==scope()||coordinateRevision!==window.bioGeometry?.revision||selectionKey()!==expectedSelection)fail('工作区、选区或坐标已变化，请重新发送。')
       const context={...window.analysisDesk.context(),
-        web_api:2,md_api:window.mdStudio?1:0,selection:window.bioSelection.context(),geometry:window.bioGeometry?.context(),
-        ...(memory&&!recipe?{operation_api:memory.enabled?1:0,player:memory.player()}:{}),
+        web_api:2,ui_api:1,md_api:window.mdStudio?1:0,
+        simulation_engines:window.mdStudio?.enginesWithJobs?.()||[],selection:window.bioSelection.context(),geometry:window.bioGeometry?.context(),
+        ...(memory&&!example?{operation_api:memory.enabled?1:0,player:memory.player()}:{}),
         web_frame:frameSlot===idx?frameNo+1:null,
-        ...(recipe?{}:journal.snapshot()),active_file:demo?null:activeFile,
+        ...(example?{}:journal.snapshot()),active_file:demo?null:activeFile,
         blastp:!!(inventory.tools?.BLASTP&&inventory.db),pdb_chains:window.bioBlast.pdbChains(),
-        ...(window.bioChimeraX&&(/chimera[\s-]*x/i.test(q)||window.bioChimeraX.context())?
+        ...(window.bioChimeraX?
            {chimerax_api:1,chimerax_desktop:!!inventory.chimeraxDesktop,linked_chimerax:window.bioChimeraX.context()}:{}),
         vmd_desktop:!!inventory.vmdDesktop,pymol_desktop:!!inventory.pymolDesktop,is_1crn:idx===0,
         linked_pymol:window.links?.enabled('pymol')?window.bioDesktop.context():null,
         selected:chosen.size, frames:frameSlot===idx?frames.length:0,step_ps:step,
-        native:Object.keys(names).filter(b=>b!=='chimerax'&&inventory.tools?.[names[b]]&&(b!=='blast'||inventory.db)),
+        native:Object.keys(names).filter(b=>b!=='workspace'&&b!=='chimerax'&&inventory.tools?.[names[b]]&&(b!=='blast'||inventory.db)),
         files:[...source.values()].map(f=>({name:f.name,backend:f.backend,kind:f.kind,version:f.version,frames:f.geometry?.frames.length,atoms:f.geometry?.atoms.length,columns:f.header?.slice(0,30),units:f.units?.slice(0,30),warning:f.warning||undefined}))
       }
-      let req={project:projectID,query:q,provider:engine,model:modelId,port:$('port').value,context,previous,archive:recipe?[]:journal.archive()}
+      let req={project:projectID,query:q,provider:engine,model:modelId,port:$('port').value,context,previous,archive:example?[]:journal.archive()}
       if(context.operation_api)req.operations=memory.archive()
       for(;;){
         if(cancelled)break
@@ -432,7 +461,7 @@ window.bioFlow = (() => {
           make('summary',block,seq+'　'+names[b]+' · '+captions[call.tool])
           trace.append(waiting);waiting.textContent=call.tool==='desktop'?'等待桌面窗口载入…':call.tool==='blastp'?'正在查询本机 pdbaa…':'正在读取…';scroll()
           let receipt
-          if(!recipe)journal.beforeCall(call,source)
+          if(!example)journal.beforeCall(call,source)
           try{receipt=await perform(source,b,call)}
           catch(error){receipt={ok:false,error:error.message||'读取失败'}}
           receipts.push({backend:b,call,ok:receipt.ok,text:String(receipt.text||receipt.error||'').slice(0,400),
@@ -444,7 +473,7 @@ window.bioFlow = (() => {
           block.className=receipt.ok?'success':'failure'
           make('pre',block,JSON.stringify({call,receipt},null,2))
           const line=make('div',trace,receipt.text||receipt.error);line.className='readout'+(receipt.ok?'':' problem')
-          if(receipt.ok)for(const part of String(receipt.text||'').split('\n'))displayed.add(part)
+
           if(['trajectory_stats','atom_rmsf'].includes(call.tool)&&receipt.ok){
             const id=coordinateRevision,version=fileRevision,selection=selectionKey()
             make('button',trace,'查看曲线和导出 CSV',()=>{
@@ -463,22 +492,20 @@ window.bioFlow = (() => {
         done=true
         if(event.model)statusText.textContent='本次响应 · '+event.model
         const answer=event.text||'未返回结果。'
-        if(!recipe)journal.record(q,answer,receipts,event.type)
+        const approval=event.type==='ask'&&event.fields?.includes('confirmation')
+        if(!example){
+          if(approval)journal.stage(q,answer,receipts,timing)
+          else journal.record(q,answer,receipts,event.type,timing)
+        }
         if(event.type==='ask'){
-          const bind=event.fields?.some(f=>String(f).startsWith('geo_'))
-          follow={scope:currentScope(),stamp:bind?stamp():null,details:{query:event.request||q,asked:answer,fields:event.fields||[]}}
-          if(engine==='rules'&&!event.fields?.some(f=>String(f).startsWith('geo_')||['file','column','color','selection','atoms','step_ps'].includes(f)))field.value=q
+          const bind=approval||event.fields?.some(f=>String(f).startsWith('geo_'))
+          follow={scope:currentScope(),stamp:bind?stamp():null,details:{query:q,asked:answer,fields:event.fields||[],
+            ...(previous?{earlier:[...(previous.earlier||[]),previous.query].slice(-3)}:{})}}
         }
         label.textContent+=' · '+(event.type==='error'?'已停止':event.type==='ask'?'等待补充':(lastId||0)+' 步')
         if(!lastId)trace.remove()
-        const exactCx=receipts.some(r=>r.backend==='chimerax')&&answer.split('\n').every(line=>displayed.has(line))
-        if((engine==='rules'||exactCx)&&lastId&&event.type==='answer'){
-          // A local recipe may also compute a row lookup, ties or a partial
-          // answer. Show that information without repeating every receipt.
-          const extra=answer.split('\n').filter(line=>line&&!displayed.has(line))
-          if(extra.length)make('div',trace,extra.join('\n')).className='readout'
-          trace.classList.add('complete')
-        }else msg((event.type==='error'?'执行停止 · ':'')+answer)
+        if(lastId&&event.type==='answer')trace.classList.add('complete')
+        msg((event.type==='error'?'执行停止 · ':event.type==='ask'?'模型追问 · ':'模型回答 · ')+answer)
         break
       }
       if(cancelled)msg('已停止本轮，已完成的操作保留。')
@@ -502,8 +529,8 @@ window.bioFlow = (() => {
   const api={geometrySources:()=>[...files.values()].filter(f=>f.kind==='trajectory').map(f=>({name:f.name,frames:f.geometry.frames.length})),
     geometryRmsf:args=>window.bioGeometry.rmsf(files,args),
     geometrySeries:args=>window.bioGeometry.perform(files,'vmd',{tool:'trajectory_stats',args}),
-    get busy(){return busy},syncSession:journal.sync,intercept:q=>busy||journal.intercept(q),hasHistory:journal.hasHistory,filenames:()=>[...files.keys()],latestSummary,
-    attachments:()=>[...files.values()].map(({kind,backend,header})=>({kind,backend,hasTemp:header?.includes('TEMP')})),get enabled(){return enabled},send:(q,recipe=false,demo=false)=>{if(!busy&&(recipe||!journal.intercept(q)))return start(q,recipe,demo)},include,examples}
+    get busy(){return busy},syncSession:journal.sync,hasHistory:journal.hasHistory,filenames:()=>[...files.keys()],latestSummary,
+    attachments:()=>[...files.values()].map(({kind,backend,header})=>({kind,backend,hasTemp:header?.includes('TEMP')})),get enabled(){return enabled},send:(q,timing)=>start(q,false,false,timing),include,examples}
   api.sharedFiles=()=>({activeFile,items:Array.from(files.values(),f=>[f.name,f.txt,f.backend])})
   api.fileStamp=()=>fileRevision
   api.resumeFiles=state=>{
@@ -519,7 +546,7 @@ window.bioFlow = (() => {
       chips();window.geometryUI?.choices()
     }finally{if(quick)switchMode(false)}
   }
-  api.turns=()=>{journal.sync();return journal.archive()}
+  api.turns=()=>{journal.sync();return journal.archive(true)}
   api.resumeTurns=journal.resume
   window.bioFlow=api
   switchMode(!fileMode)

@@ -8,7 +8,8 @@ const tick=()=>new Promise(resolve=>setImmediate(resolve))
 const action='把选中的染成蓝色'
 const held=action+'，等我确认'
 
-function fixture(){
+const confirmation={type:'ask',text:'请确认是否执行。',fields:['confirmation']}
+function fixture(replies=[]){
   const controls=new Map(),messages=[],requests=[]
   function element(tag){
     return Object.assign(new EventTarget(),{
@@ -41,7 +42,7 @@ function fixture(){
     timer:null,current:{},inventory:{},suggestions:noop,check:noop,
     post(endpoint,body){
       requests.push({endpoint,body})
-      return {json:()=>({type:'answer',text:'操作已完成'})}
+      return {json:()=>replies.shift()||({type:'answer',text:'操作已完成'})}
     }
   })
   vm.runInContext(script('session.js'),page)
@@ -80,13 +81,13 @@ test('retain 32 numbered turns and send only five abbreviated turns in the model
   assert.equal(journal.archive().at(-1).turn,36)
 })
 
-test('button and text confirmation each submit exactly the staged action once',async()=>{
+test('button and text confirmation each return to the model with the original request',async()=>{
   for(const confirm of ['button','我确认执行。']){
-    const {flow,$,requests,journal}=fixture()
+    const {flow,$,requests,journal}=fixture([confirmation])
     await flow.send(held)
-    assert.equal(requests.length,0)
+    assert.equal(requests.length,1)
     assert.equal($('pendingAction').hidden,false)
-    assert.equal($('pendingText').textContent,action)
+    assert.equal($('pendingText').textContent,held)
     assert.equal(journal.archive()[0].status,'pending')
     if(confirm==='button')$('confirmAction').onclick()
     else await flow.send(confirm)
@@ -94,29 +95,30 @@ test('button and text confirmation each submit exactly the staged action once',a
     $('confirmAction').onclick()
     await tick()
     assert.equal($('pendingAction').hidden,true)
-    assert.deepEqual(requests.map(r=>r.body.query),[action])
+    assert.deepEqual(requests.map(r=>r.body.query),[held,confirm==='button'?'确认执行':confirm])
+    assert.equal(requests[1].body.previous.query,held)
     assert.equal(journal.archive().at(-1).status,'answer')
   }
 })
 
 test('cancellation and a replacement instruction invalidate a pending action',async()=>{
   for(const cancel of ['button','取消执行','不确认']){
-    const {flow,$,requests,journal}=fixture()
+    const {flow,$,requests,journal}=fixture([confirmation])
     await flow.send(held)
     if(cancel==='button')$('cancelAction').onclick()
     else await flow.send(cancel)
     $('confirmAction').onclick()
     await tick()
-    assert.equal(requests.length,0)
+    assert.deepEqual(requests.map(r=>r.body.query),cancel==='button'?[held]:[held,cancel])
     assert.equal($('pendingAction').hidden,true)
-    assert.equal(journal.archive().at(-1).status,'cancelled')
+    assert.equal(journal.archive().at(-1).status,cancel==='button'?'cancelled':'answer')
   }
-  const {flow,$,requests}=fixture()
+  const {flow,$,requests}=fixture([confirmation])
   await flow.send(held)
   await flow.send('读取当前结构和选区信息')
   $('confirmAction').onclick()
   await tick()
-  assert.deepEqual(requests.map(r=>r.body.query),['读取当前结构和选区信息'])
+  assert.deepEqual(requests.map(r=>r.body.query),[held,'读取当前结构和选区信息'])
 })
 
 test('confirmation is invalid after a change in workspace context',async()=>{
@@ -132,43 +134,46 @@ test('confirmation is invalid after a change in workspace context',async()=>{
     attachment:({flow})=>flow.include('data.xml','<data/>')
   }
   for(const [name,change] of Object.entries(changes)){
-    const f=fixture()
+    const f=fixture([confirmation])
     await f.flow.send(held)
     change(f)
     await f.flow.send('确认')
     await tick()
-    assert.equal(f.requests.length,0,name)
+    assert.equal(f.requests.length,1,name)
     assert.equal(f.$('pendingAction').hidden,true,name)
     assert.match(f.messages.at(-1).text,/已变化/,name)
   }
 })
 
-test('repeating the last answer and opening its receipts do not rerun the operation',async()=>{
-  const {flow,requests,journal,messages,$}=fixture()
+test('model decides on history requests while explicit history button stays local',async()=>{
+  const {flow,requests,journal,messages,$}=fixture([null,null,null,confirmation])
   await flow.send('查看上次结果')
-  assert.match(messages.at(-1).text,/没有可复述/)
+  assert.equal(requests[0].body.query,'查看上次结果')
   journal.record(action,'已染色 1 个原子。',[{backend:'pymol',call:{tool:'color'},ok:true,text:'已染色'}])
   journal.record('继续','请指定选区。',[],'ask')
   journal.record('检查','未连接。',[],'error')
-  await flow.send(held)
   await flow.send('复述上一轮的回答')
-  assert.equal(messages.at(-1).text,'已染色 1 个原子。')
+  assert.equal(messages.at(-1).text,'模型回答 · 操作已完成')
   await flow.send('查看历史记录')
+  assert.deepEqual(requests.map(r=>r.body.query),['查看上次结果','复述上一轮的回答','查看历史记录'])
+  assert.notEqual($('historyPanel').open,true)
+  await flow.send(held)
+  $('historyBtn').onclick()
   assert.equal($('historyPanel').open,true)
   const rows=$('historyList').children
-  assert.equal(rows.length,4)
+  assert.equal(rows.length,7)
   assert.equal(rows[0].open,true)
-  assert.match(rows.at(-1).children.at(-1).children.at(-1).textContent,/"tool": "color"/)
+  assert.match(rows.at(-2).children.at(-1).children.at(-1).textContent,/"tool": "color"/)
   $('historyClose').onclick()
   assert.equal($('historyPanel').open,false)
   assert.equal($('pendingAction').hidden,false)
-  assert.equal(journal.archive().length,4)
-  assert.equal(requests.length,0)
+  assert.equal(journal.archive().length,7)
+  assert.equal(requests.length,4)
 })
 
 test('clearing history or switching models removes pending work and old receipts',async()=>{
   for(const id of ['clear','llm']){
-    const {flow,requests,journal,$}=fixture()
+    const {flow,requests,journal,$}=fixture([confirmation])
     journal.record('读取结构','旧结果')
     await flow.send(held)
     if(id==='llm')$('llm').value='another'
@@ -176,30 +181,32 @@ test('clearing history or switching models removes pending work and old receipts
     $('confirmAction').onclick()
     await tick()
     assert.equal(flow.hasHistory(),false)
-    assert.equal(requests.length,0)
+    assert.equal(requests.length,1)
     await flow.send('读取结构')
-    assert.equal(requests[0].body.archive.length,0)
-    assert.equal(requests[0].body.context.recent_turns.length,0)
+    assert.equal(requests[1].body.archive.length,0)
+    assert.equal(requests[1].body.context.recent_turns.length,0)
     assert.equal(journal.archive()[0].turn,1)
   }
 })
 
 test('a question is not consent, and training confirmation wording can be cancelled or approved',async()=>{
-  const {flow,requests,$}=fixture()
-  await flow.send(action+'，请先等我确认')
-  assert.equal($('pendingText').textContent,action)
+  const {flow,requests,$}=fixture([confirmation,confirmation,confirmation,null,confirmation])
+  const prompt=action+'，请先等我确认'
+  await flow.send(prompt)
+  assert.equal($('pendingText').textContent,prompt)
   for(const query of ['确认？','可以?']){
     await flow.send(query)
     assert.equal($('pendingAction').hidden,false)
-    assert.equal(requests.length,0)
+    assert.equal(requests.at(-1).body.query,query)
   }
   await flow.send('还是取消刚才的配色吧，先保留当前状态。')
   assert.equal($('pendingAction').hidden,true)
-  assert.equal(requests.length,0)
-  await flow.send('没有我明确确认前先别查，用 phase-78.log，帮我找瞬时温度最高的那个步号。')
+  const lookup='没有我明确确认前先别查，用 phase-78.log，帮我找瞬时温度最高的那个步号。'
+  await flow.send(lookup)
   await flow.send('确认，开始读吧。')
   await tick()
-  assert.deepEqual(requests.map(r=>r.body.query),['用 phase-78.log，帮我找瞬时温度最高的那个步号'])
+  assert.equal(requests.at(-1).body.query,'确认，开始读吧。')
+  assert.equal(requests.at(-1).body.previous.query,lookup)
 })
 
 test('read a specific prior receipt without running the underlying action',async()=>{
@@ -207,8 +214,10 @@ test('read a specific prior receipt without running the underlying action',async
   journal.record('第一轮','上一次结果',[{backend:'pymol',call:{tool:'count_atoms'},ok:true,text:'4 个原子'}])
   journal.record('新操作','其他结果')
   await flow.send('查看第 1 轮的回执')
-  assert.match(messages.at(-1).text,/count_atoms.*4 个原子/)
-  assert.equal(requests.length,0)
+  assert.equal(requests.length,1)
+  assert.equal(requests[0].body.query,'查看第 1 轮的回执')
+  assert.equal(requests[0].body.archive[0].receipts[0].text,'4 个原子')
+  assert.doesNotMatch(messages.at(-1).text,/count_atoms/)
 })
 
 test('previous geometry is one read-only result and expires on changed scope, coordinates or attachment',()=>{

@@ -58,10 +58,16 @@ window.deskLink = (() => {
     const rows=[...log.children].filter(el=>el.matches('.me,.reply,.trace')).slice(-80)
     const examples=!!log.querySelector('.flowIntro,button.card')
     return {examples,rows:rows.map(el=>{
-      if(!el.classList.contains('trace'))return {kind:el.classList.contains('me')?'me':'reply',text:el.textContent.slice(0,8192)}
+      const badge=el.querySelector(':scope > .commandLatency')
+      const timing=badge?{elapsedMs:Number(badge.dataset.ms)}:{}
+      if(!el.classList.contains('trace')){
+        const text=badge?el.firstChild?.nodeValue||'':el.textContent
+        return {kind:el.classList.contains('me')?'me':'reply',text:text.slice(0,8192),...timing}
+      }
       const fields=[]
       let basic=4096,details=4096
       for(const node of el.children){
+        if(node===badge)continue
         if(node.matches('small,.readout')){
           const t=node.textContent.slice(0,basic);basic-=t.length
           if(t)fields.push([node.matches('small')?'label':node.classList.contains('problem')?'error':'line',t])
@@ -74,7 +80,7 @@ window.deskLink = (() => {
           if(name)fields.push([node.classList.contains('failure')?'failed':'step',name,body])
         }
       }
-      return {kind:'trace',complete:el.classList.contains('complete'),fields}
+      return {kind:'trace',complete:el.classList.contains('complete'),fields,...timing}
     })}
   }
   function resumeMessages(data){
@@ -88,7 +94,9 @@ window.deskLink = (() => {
         log.append(prev[i]);continue
       }
       if(row.kind!=='trace'){
-        msg(String(row.text),row.kind==='me'?'me':'reply');continue
+        msg(String(row.text),row.kind==='me'?'me':'reply')
+        showCommandLatency(log.lastElementChild,row.elapsedMs)
+        continue
       }
       const trace=make('div',log,'')
       trace.className=row.complete?'trace complete':'trace'
@@ -101,6 +109,7 @@ window.deskLink = (() => {
         }else if(kind==='label')make('small',trace,String(title))
         else make('div',trace,String(title)).className=kind==='error'?'readout problem':'readout'
       }
+      showCommandLatency(trace,row.elapsedMs)
     }
     if(data.rows.length)log.scrollTop=log.scrollHeight
   }
@@ -185,20 +194,11 @@ window.deskLink = (() => {
     if(before.provider===s.provider&&before.port===s.port&&before.model===s.model)return
     if(s.provider==='local'&&/^\d{1,5}$/.test(s.port))$('port').value=s.port
     provider.value=s.provider
-    generation++
-    $('models').hidden=s.provider==='rules'
-    list.disabled=false
-    // Restoring a project never submits a request to a model.
-    $('local').hidden=s.provider!=='local'
-    $('engine').textContent=s.provider==='rules'?'规则':''
-    $('note').textContent=s.provider==='rules'?'本地规则 · 不调用模型':s.provider==='cloud'?'云端模型 · 发送前请检查内容':'本地模型 · 已恢复项目设置'
-    if(s.provider!=='rules'){
-      list.replaceChildren()
-      if(![...list.options].some(o=>o.value===':manual'))list.add(new Option('手动输入',':manual'))
-      list.value=':manual';modelInput.value=s.model||'';modelInput.hidden=false
-      statusText.textContent='项目模型 · '+(s.model||'未选择')
-    }
-    window.recommendations.changedModel()
+    // Restore immediately without waiting for a catalog or using the other profile's ID.
+    const id=s.model||profiles.get(s.provider)?.model||''
+    const models=catalogs.get(s.provider)?.models||[]
+    nextCatalog={models:id?[...new Set([id,...models])]:models,preferred:id}
+    provider.onchange()
   }
   function receive(changes){
     const a=Object.fromEntries(Object.entries(changes).map(([k,v])=>[k,JSON.parse(v)]))

@@ -12,6 +12,7 @@ import zipfile
 import md_engines
 import simulations
 import workflow
+from test_workflow import completion
 
 
 class Presets(unittest.TestCase):
@@ -32,16 +33,16 @@ class Presets(unittest.TestCase):
 
     def test_agent_dispatch(self):
         ctx=dict(web_api=2,md_api=1,frames=0,native=['openmm'],files=[],selected=0,step_ps=None)
-        request=dict(provider='rules',context=ctx,query='用 OpenMM 运行 2 ps 氩原子模拟，温度 110 K')
-        event=workflow.step(request,None)
+        request=dict(provider='local',model='offline-stub',context=ctx,query='用 OpenMM 运行 2 ps 氩原子模拟，温度 110 K')
+        event=workflow.step(request,completion(('openmm','run_simulation',1000,110)))
         self.assertEqual(event.get('backend'),'openmm')
         self.assertEqual(event['call'],{'tool':'run_simulation','args':[1000,110]})
         reply=workflow.step(dict(id=event['id'],seq=event['seq'],
                             receipt=dict(ok=True,text='已提交',result={'state':'queued'})),None)
         self.assertEqual(reply['text'],'已提交')
-        self.assertEqual(workflow.simulation_intent('查询 NAMD 模拟状态'),('namd','simulation_status',[]))
+        self.assertTrue(workflow.simulation_authorized(request['query'],'openmm',[1000,110]))
         for q in ['不要运行 NAMD 模拟','帮我读 NAMD 的日志','如何运行 OpenMM 模拟？','用 NAMD 运行用户脚本模拟']:
-            self.assertIsNone(workflow.simulation_intent(q))
+            self.assertFalse(workflow.simulation_authorized(q,'namd',[10000,100]))
 
     def test_cannot_inject_or_change_requested_steps(self):
         ctx=dict(web_api=2,md_api=1,frames=0,native=['openmm'],files=[],selected=0,step_ps=None)

@@ -33,6 +33,8 @@
 .trace .problem{color:#ffadac}
 .trace .pending{color:var(--dim);margin:6px 0 0}
 #log .reply{white-space:pre-wrap;line-height:1.7}
+#log .commandLatency,#historyList .commandLatency{display:block;margin-top:4px;color:#a9b2cb;font-size:11px;line-height:1.5;font-weight:400;letter-spacing:0;font-variant-numeric:tabular-nums}
+#log .me .commandLatency{color:#d4cfee}
 #note{font-size:11px;line-height:1.5;margin:0 12px 10px;color:#a1a6bb}
 aside:has(#flowMode[aria-pressed=true])>.row{padding:8px 17px}
 aside:has(#flowMode[aria-pressed=true]) #log{padding:13px 17px}

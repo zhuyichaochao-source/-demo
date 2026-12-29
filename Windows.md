@@ -4,8 +4,8 @@
 
 先将 ZIP 完整解压，并保留 `.agents` 目录。不要直接在压缩包里打开文件。
 
-- **离线体验**　用 Edge 或 Chrome 打开 index.html。浏览器需启用 WebGL。可使用示例、载入本地分子、选择和染色、测距、导出 PNG，以及本地规则。无需 Python。
-- **科研工作流**　安装 Python 3.10 或以上版本，双击 Start-Windows.cmd。浏览器会自动进入当前活动项目。首次启动默认使用本地规则。可点击右侧的「双链染色与测距」或「最高温度时的密度」试用。
+- **离线体验**　用 Edge 或 Chrome 打开 index.html。浏览器需启用 WebGL。可使用示例、载入本地分子、选择和染色、测距、导出 PNG。无需 Python。
+- **科研工作流**　安装 Python 3.10 或以上版本，双击 Start-Windows.cmd。浏览器会自动进入当前活动项目。首次启动默认为手动操作。连接模型后可点击右侧的「双链染色与测距」或「最高温度时的密度」试用。
 - **本地模型**　切换到「本地模型」，输入本机 OpenAI 兼容服务端口。支持读取 /v1/models 或手动输入 ID，推理使用 /v1/chat/completions。
 - **云端模型**　点击「接口设置」，填写服务商的 HTTPS 根地址和密钥，点击「测试连接并获取模型」，从列表中筛选模型 ID 后点「保存并使用」。服务退出后手动输入的密钥会释放。仍可使用启动时的环境变量。
 - **外部程序**　浏览器功能与原生软件分开安装。按需在启动脚本使用的 Python 环境中提供 pymol2、openmm。将 obabel.exe、gmx.exe、vmd.exe、blastdbcmd.exe、blastp.exe、namd3.exe、charmm.exe 所在目录加入 PATH，需各程序有兼容的 Windows 版本。只安装在 WSL 内的程序不在此检测范围。BLAST+ 数据库可放入 db 子目录，或用 BIODESK_PDBAA 指向数据库绝对路径前缀（如 D:\Data\pdbaa，不加 .pin）。工作区中的「刷新检测」可查看状态。

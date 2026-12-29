@@ -2,7 +2,9 @@
 import json
 from pathlib import Path
 import os
+import ssl
 import sys
+import tempfile
 import threading
 import unittest
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
@@ -74,6 +76,90 @@ class CloudSettingsTest(unittest.TestCase):
         rows=[{"id":"alpha"},{"id":"alpha"},{"name":"中文"},"beta",{},None,True,{"id":12},"",self.key,":auto"]
         for data in [rows, {"data":rows},{"models":rows}]:
             self.assertEqual(cloud.model_ids(data,self.key),["alpha","中文","beta"])
+
+    def test_https_proxy_and_bypass(self):
+        proxy = "http://127.0.0.1:7654"
+        for env, base, via_proxy in [
+            ({"HTTPS_PROXY":proxy}, "https://example.invalid:8443/v1", True),
+            ({"https_proxy":proxy}, self.base, True),
+            ({"HTTPS_PROXY":proxy, "NO_PROXY":".invalid"}, self.base, False),
+            ({"HTTPS_PROXY":proxy, "no_proxy":"example.invalid:443"}, self.base, False),
+            ({"HTTPS_PROXY":proxy}, "https://localhost:8080/v1", False),
+            ({"HTTPS_PROXY":proxy}, "https://[::1]/v1", False),
+            ({"HTTPS_PROXY":proxy}, "https://127.0.0.2/v1", False),
+            ({}, self.base, False),
+        ]:
+            with self.subTest(env=env, base=base), tempfile.TemporaryDirectory() as root:
+                with patch.dict(os.environ, dict(env, BIODESK_HOME=root), clear=True):
+                    conn, headers, path = cloud.connect(cloud.Credentials(base,self.key), timeout=7)
+                self.assertEqual(path, "/v1")
+                self.assertEqual(headers["Authorization"], "Bearer "+self.key)
+                self.assertEqual(conn.timeout, 7)
+                self.assertTrue(conn._context.check_hostname)
+                self.assertEqual(conn._context.verify_mode, ssl.CERT_REQUIRED)
+                if via_proxy:
+                    self.assertEqual((conn.host,conn.port), ("127.0.0.1",7654))
+                    self.assertEqual(conn._tunnel_host, "example.invalid")
+                    self.assertEqual(conn._tunnel_port, 8443 if ":8443" in base else 443)
+                    self.assertNotIn("Authorization",conn._tunnel_headers)
+                else:
+                    self.assertIsNone(conn._tunnel_host)
+                conn.close()
+
+    def test_editor_proxy_fallback_and_overrides(self):
+        with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, {"BIODESK_HOME":root}, clear=True):
+            path = Path(root)/"https_proxy"
+            path.write_text("http://127.0.0.1:7654\n")
+            config = cloud.Credentials(self.base,self.key)
+            self.assertEqual(cloud.connect(config)[0].port,7654)
+            with patch.dict(os.environ, {"HTTPS_PROXY":"http://localhost:9988"}):
+                self.assertEqual(cloud.connect(config)[0].port,9988)
+            for env in ({"NO_PROXY":"*"}, {"https_proxy":""}):
+                with patch.dict(os.environ,env):
+                    self.assertIsNone(cloud.connect(config)[0]._tunnel_host)
+            path.write_text("http://else.invalid:7777")
+            with self.assertRaises(ValueError):
+                cloud.connect(config)
+
+    def test_relocated_runtime_uses_bundle_without_overriding_explicit_ca(self):
+        with tempfile.TemporaryDirectory() as root, patch.dict(os.environ,{},clear=True):
+            bundle = Path(root)/"ssl"/"cert.pem"
+            bundle.parent.mkdir()
+            bundle.touch()
+            with patch.object(sys,"prefix",root), patch.object(ssl,"get_default_verify_paths") as paths, \
+                    patch.object(ssl,"create_default_context") as context:
+                paths.return_value.cafile = paths.return_value.capath = None
+                cloud._tls_context()
+                context.assert_called_once_with(cafile=str(bundle))
+                context.reset_mock()
+                with patch.dict(os.environ,{"SSL_CERT_FILE":"/explicit/cert.pem"}):
+                    cloud._tls_context()
+                context.assert_called_once_with()
+
+    def test_bad_proxy_does_not_expose_secrets_or_send_key_directly(self):
+        for proxy in ("https://other.invalid", "http://user:secret@proxy.invalid:88", "http://bad:port"):
+            with patch.dict(os.environ,{"HTTPS_PROXY":proxy},clear=True):
+                with self.assertRaises(ValueError) as caught:
+                    cloud.connect(cloud.Credentials(self.base,self.key))
+                self.assertNotIn("secret",str(caught.exception))
+                self.assertNotIn(self.key,str(caught.exception))
+
+    def test_proxy_connect_headers_never_contain_api_key(self):
+        seen=[]
+        class Proxy(BaseHTTPRequestHandler):
+            def log_message(self,*_): pass
+            def do_CONNECT(self):
+                seen.append((self.path, str(self.headers)))
+                self.send_error(403)
+        with ThreadingHTTPServer(("127.0.0.1",0),Proxy) as server:
+            threading.Thread(target=server.serve_forever,daemon=True).start()
+            try:
+                with patch.dict(os.environ,{"HTTPS_PROXY":"http://127.0.0.1:"+str(server.server_port)},clear=True):
+                    self.assertIn("error",cloud.probe(cloud.Credentials(self.base,self.key)))
+                self.assertEqual([host for host,_ in seen],["example.invalid:443"])
+                self.assertNotIn(self.key,seen[0][1])
+            finally:
+                server.shutdown()
 
     def test_test_is_get_only_and_never_saves(self):
         seen=[]

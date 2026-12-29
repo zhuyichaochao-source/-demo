@@ -440,42 +440,6 @@ window.mdStudio=(()=>{
       else msg('已将 '+d.title+' 载入主视图。可在时间轴上切换帧。')
     }catch(error){report(error)}
   }
-  const compact=s=>s.toLowerCase().replace(/\s+/g,'')
-  function command(q,short){
-    const text=compact(short).replace(/^(请帮我|帮我|请|给我)/,'')
-    const name=names.find(n=>compact(n)===text.replace(/^(打开|启动|唤起)(我的|本地|本机)?/,''))
-    const sim=engines.find(n=>text.includes(compact(n)))
-    let action
-    if(/^(打开|查看)?软件中心$/.test(text))action=()=>show('Apps')
-    else if(/^(打开|查看)?(模拟与回放|运行模拟|模拟任务|模拟面板|模拟记录)$/.test(text))action=()=>show('Run')
-    else if(/^(打开|查看)?(轨迹回放|模拟回放)$/.test(text))action=()=>showReplay()
-    else if(name&&!desktopNames.includes(name)&&/^(打开|启动|唤起)/.test(text))action=()=>launch(name)
-    else if(/^(播放|回放|查看)(最近|最新|上次|刚才|上一条)?(的)?(namd|gromacs|openmm|charmm)?(模拟|模拟结果|模拟轨迹)$/.test(text))
-      action=()=>latest(sim,true)
-    else if(sim&&/^(打开)?(namd|gromacs|openmm|charmm)模拟(面板)?$/.test(text))action=()=>setup(sim)
-    else if(/(上传|自己的|我的|已选|当前|自定义).*(文件|输入|体系)/.test(text)&&/(运行|模拟|启动|跑)/.test(text))
-      action=()=>{
-        setSource(true);setup(sim||engine)
-        if(!packet)notify('请选择同一套输入文件，网页会先核对体系和运行参数。')
-      }
-    else if(sim&&/^(启动|打开|使用|用|运行|开始|跑)?(namd|gromacs|openmm|charmm)(并|来)?(运行|进行|启动|开始|跑)?(一次|一个)?(氩原子|氩气|示例)?(动力学|分子动力学)?模拟(示例)?$/.test(text))
-      action=async()=>{
-        if(custom&&(packet||failed)&&!/(氩原子|氩气|示例)/.test(text)){
-          setup(sim)
-          if(inspected?.engine===sim&&$('mdForm').reportValidity())await start(sim,undefined,undefined,false,true)
-          else notify('请检查输入文件后再运行。')
-          return
-        }
-        presetOK=true;setSource(false)
-        setup(sim);$('mdSteps').value='10000';$('mdTemp').value='100';configure(sim)
-        await start(sim)
-        msg('已提交 '+sim+' 氩原子示例 · 10,000 步 · 100 K，完成后可在「模拟与回放」中查看。')
-      }
-    if(!action)return false
-    field.value='';msg(q,'me')
-    Promise.resolve().then(action).catch(report)
-    return true
-  }
   async function showReplay(){
     show('Replay')
     if(!player.current()&&isServer){
@@ -555,5 +519,6 @@ window.mdStudio=(()=>{
   dialog.onclose=()=>{player.pause();reveal=null;readSerial++;$('mdDrop').hidden=true}
   setSource(true);workspaceButtons(software.value)
   if(new URLSearchParams(location.search).get('panel')==='simulation'&&!location.hash&&!window.links?.resuming())show('Run')
-  return {show,launch,workspace:workspaceButtons,importFiles,handles,command,fromViewer,start,latest,restoreJob}
+  return {show,launch,workspace:workspaceButtons,importFiles,handles,fromViewer,start,latest,restoreJob,
+    enginesWithJobs:()=>[...new Set(jobs.map(job=>job.engine.toLowerCase()))]}
 })()

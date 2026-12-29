@@ -11,6 +11,7 @@ import protein_search
 import pymol_bridge
 import shared_project
 import workflow
+from test_workflow import scripted
 
 SAMPLES=json.loads((Path(__file__).resolve().parents[1]/'models.js').read_text().split('=',1)[1])
 CONTEXT=dict(selected=0,frames=0,files=[],native=[],step_ps=None)
@@ -63,12 +64,12 @@ class ControlsTest(unittest.TestCase):
             def exchange(target,call):
                 seen.append((target,call['tool'],call['args']))
                 return {'ok':True,'result':{},'text':'ok'}
-            result=workflow.run(dict(query=query,context=dict(CONTEXT,**ctx)),exchange)
+            result=workflow.run(dict(query=query,context=dict(CONTEXT,**ctx)),exchange,scripted((*expected[:2],*expected[2])))
             self.assertEqual(seen,[expected],query)
             self.assertEqual(result['text'],'ok')
 
     def test_multichain_asks_without_side_effects(self):
-        result=workflow.run(dict(query='用 BLASTP 查询当前结构',context=dict(CONTEXT,blastp=True,pdb_chains=['A','B'])),self.fail)
+        result=workflow.run(dict(query='用 BLASTP 查询当前结构',context=dict(CONTEXT,blastp=True,pdb_chains=['A','B'])),self.fail,scripted(ask='chain'))
         self.assertEqual(result['type'],'ask')
 
     def test_project_scope_and_live_updates(self):
@@ -78,7 +79,7 @@ class ControlsTest(unittest.TestCase):
         self.assertNotIn('vmd',shared_project.snapshot(k2))
         state['frame']=4
         ctx=dict(CONTEXT,inside_pymol=True,shared=shared_project.snapshot(k1))
-        result=workflow.run(dict(query='查询VMD当前帧',context=ctx),self.fail)
+        result=workflow.run(dict(query='查询VMD当前帧',context=ctx),self.fail,scripted(('pymol','shared_state')))
         self.assertIn('第 4 / 7',result['text'])
         self.assertNotIn('vmd',workflow.interfaces(ctx))
         shared_project.bind(k1,'vmd',lambda:None)
@@ -87,7 +88,7 @@ class ControlsTest(unittest.TestCase):
     def test_guest_can_read_selection(self):
         scene=dict(atoms=12,selected=2,style='球棍',examples=['A/1/N','A/1/CA'])
         ctx=dict(CONTEXT,inside_vmd=True,frames=7,shared={'pymol':scene})
-        result=workflow.run(dict(query='查看 PyMOL 选区',context=ctx),self.fail)
+        result=workflow.run(dict(query='查看 PyMOL 选区',context=ctx),self.fail,scripted(('vmd','shared_state')))
         self.assertIn('A/1/CA',result['text'])
         self.assertNotIn('pymol',workflow.interfaces(ctx))
 
@@ -150,14 +151,14 @@ class DesktopSettingsTest(unittest.TestCase):
             def exchange(b,call):
                 self.assertEqual((b,call['tool']),('pymol','desktop'))
                 return dict(ok=True,result={},text='已打开')
-            result=workflow.run(dict(context=ctx,query=q),exchange,self.fail)
+            result=workflow.run(dict(context=ctx,query=q),exchange,scripted(('pymol','desktop')))
             self.assertEqual(result['text'],'已打开')
-        result=workflow.run(dict(context=ctx,query='不要打开 PyMOL'),self.fail)
+        result=workflow.run(dict(context=ctx,query='不要打开 PyMOL'),self.fail,scripted(text='已暂停'))
         self.assertIn('暂停',result['text'])
 
     def test_shared_snapshot_without_vmd(self):
         ctx=dict(CONTEXT,inside_pymol=True,shared={'pymol':dict(atoms=12,selected=4,style='球棍')})
-        result=workflow.run(dict(query='查看共享数据',context=ctx),self.fail,self.fail)
+        result=workflow.run(dict(query='查看共享数据',context=ctx),self.fail,scripted(('pymol','shared_state')))
         self.assertIn('选中 4 个',result['text'])
         self.assertNotIn('VMD',result['text'])
 
@@ -177,5 +178,6 @@ class DesktopSettingsTest(unittest.TestCase):
                 self.assertEqual(vmd_agent.answer(request,complete,shared_project.resolve)['text'],'ok')
                 self.assertEqual(seen[-1],(provider,model,port))
             request=dict(query='当前第几帧',id='active',provider='rules')
-            self.assertIn('第 4 / 7',vmd_agent.answer(request,self.fail,shared_project.resolve)['text'])
+            with self.assertRaisesRegex(ValueError,'模型'):
+                vmd_agent.answer(request,self.fail,shared_project.resolve)
             self.assertEqual(len(seen),2)

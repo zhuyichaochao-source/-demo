@@ -24,6 +24,7 @@ import websocket
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import server
+from test_workflow import scripted
 
 
 class Browser:
@@ -143,30 +144,57 @@ def browser():
                     proc.wait(5)
 
 
-def model_stub(data, messages, **_):
-    """Replay a deterministic agent through the live page transport."""
-    last = json.loads(messages[-1]["content"])
-    if last.get("request") == "把上次选区统计的回执找出来":
-        context = last["workspace"]
-        assert context["recent_turns"][-1]["query"] == "按当前选区重新统计原子"
-        action = {"recall_turn": context["archived_turns"][-1], "offset": 0}
-    elif "archive_page" in last:
-        assert "count_atoms" in last["archive_page"]["text"]
-        action = {"answer": "已找到先前的选区计数回执"}
-    elif "request" in last:
-        action = {"use":"pymol"}
-    elif last.get("dispatch") == "pymol" and "count_atoms" in last["interfaces"]:
-        action = {"call":{"tool":"count_atoms", "args":["selected"]}}
-    elif last.get("receipt", {}).get("ok"):
-        action = {"answer":"选区已复核"}
-    else:
-        raise AssertionError(last)
-    return {"choices":[{"message":{"content":json.dumps(action)}}]}
+def model_stub():
+    """Use a scripted local model for the existing browser exercises."""
+    def confirmation():
+        return scripted(ask='confirmation')
+    def stats():
+        return scripted(('namd','column_stats','run.log','TEMP'))
+    plans=iter([
+        scripted(('pymol','scene')),
+        scripted(('pymol','save_selection','selected','site1')),
+        scripted(('pymol','restore_selection','@site1')),
+        confirmation(),confirmation(),confirmation(),
+        scripted(('pymol','color','selected','蓝')),
+        scripted(('pymol','show_as','previous','sticks')),
+        scripted(('pymol','undo_color')),
+        stats(), 'history',
+        scripted(('gromacs','lookup','frames.xvg','frame',3,'step'),
+                 ('namd','lookup','run.log','TS',10,'TEMP')),
+        scripted(ask='file',text='请指定一个附件。'),stats(),
+        scripted(('gromacs','density_at_frame','frames.xvg',3)),stats(),
+        scripted(('openmm','particles','system.xml')),
+        scripted(('openmm','zero_mass_particles','system.xml')),
+        scripted(('openmm','total_mass_da','system.xml')),
+        scripted(('openmm','particle_mass_da','system.xml',1)),
+        scripted(('pymol','count_atoms','selected'),text='选区已复核'),'count',
+    ])
+    decide=None
+    def complete(data,messages,**_):
+        nonlocal decide
+        last=json.loads(messages[-1]['content'])
+        if 'request' in last:
+            decide=next(plans)
+        if callable(decide):
+            action=decide(messages)
+        elif 'archive_page' in last:
+            page=json.loads(last['archive_page']['text'])
+            if decide=='count':
+                assert page['receipts'][-1]['call']['tool']=='count_atoms'
+                action={'answer':'已找到先前的选区计数回执'}
+            else:
+                action={'answer':page['answer']}
+        else:
+            action={'recall_turn':last['workspace']['archived_turns'][-1],'offset':0}
+        return {'choices':[{'message':{'content':json.dumps(action)}}]}
+    return complete
 
 
 def exercise(page, folder, complete):
     page.wait("document.readyState==='complete' && window.bioFlow?.enabled")
     assert page.js("provider.value==='rules' && v.getCanvas().width>0")
+    page.js("provider.value='local';provider.dispatchEvent(new Event('change'))")
+    page.wait("selectedModel()==='test'")
     page.js("model.selectedIndex=1; model.dispatchEvent(new Event('change'))")
     page.wait("document.querySelectorAll('#sequence button').length===3")
     page.click("#sequence button")
@@ -222,7 +250,7 @@ def exercise(page, folder, complete):
     curve.write_text("# time_ps step frame temp_K density\n0.04 10 3 309 940\n0.08 20 1 306 945\n")
     page.upload(curve)
     answer=page.submit("frames.xvg 第 3 帧对应哪一步，再取 run.log 同一步的 TEMP")
-    assert "301.125" in answer and "lookup" in answer,answer
+    assert "301.125" in answer and page.js("$('log').textContent.includes('lookup')"),answer
     ambiguous=page.submit("查看温度统计")
     assert "指定一个附件" in ambiguous,ambiguous
     assert "308.25" in page.submit("run.log")
@@ -237,10 +265,8 @@ def exercise(page, folder, complete):
         answer=page.submit("system.xml 的"+request)
         assert done in answer,answer
 
-    # Exercise the real model path with a deterministic, in-process adapter.
     page.click("#sequence button")
-    page.js("provider.value='local';provider.dispatchEvent(new Event('change'))")
-    page.wait("selectedModel()==='test'")
+    complete.reset_mock()
     answer = page.submit("按当前选区重新统计原子")
     assert "选区已复核" in answer, answer
     initial = next(json.loads(m["content"]) for c in complete.call_args_list for m in c.args[1]
@@ -269,7 +295,7 @@ def main():
         threading.Thread(target=http.serve_forever, daemon=True).start()
         try:
             with patch.object(server, "catalog", return_value={"models":["test"]}), \
-                 patch.object(server, "complete", side_effect=model_stub) as complete, browser() as page:
+                 patch.object(server, "complete", side_effect=model_stub()) as complete, browser() as page:
                 page.call("Page.navigate", url="http://" + server.host + "/")
                 exercise(page, page.profile, complete)
         finally:

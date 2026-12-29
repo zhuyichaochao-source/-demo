@@ -6,7 +6,50 @@ from unittest.mock import Mock
 import workflow
 
 
-def request(query='读取当前结构', provider='rules', **context):
+def scripted(*steps, ask=None, text=None):
+    """Turn explicit (backend, tool, *args) tuples into a stream of model messages."""
+    actions = []
+    active = None
+    for backend, tool, *args in steps:
+        if backend != active:
+            actions.append({'use': backend})
+            active = backend
+        actions.append({'call': {'tool': tool, 'args': args}})
+    if ask:
+        actions.append({'ask': text or '请补充信息。', 'fields': [ask]})
+    elif text is not None:
+        actions.append({'answer': text})
+
+    def decide(messages):
+        if actions:
+            return actions.pop(0)
+        receipts = [json.loads(m['content'])['receipt'] for m in messages if
+                    m['role']=='user' and 'receipt' in json.loads(m['content'])]
+        return {'answer': '\n'.join(r.get('text') or r.get('error') or 'ok' for r in receipts) or '未执行操作。'}
+    return decide
+
+
+def completion(*steps, **kwargs):
+    decide = scripted(*steps, **kwargs)
+    def complete(data, messages):
+        return {'model': 'scripted', 'choices': [{'message': {'content': json.dumps(decide(messages))}}]}
+    return complete
+
+
+def legacy_history(fallback=None, available=True):
+    """Explicit fixture for testing the archived, offline history algorithm in isolation."""
+    import reading_history
+    def decide(messages):
+        action = reading_history.policy_action(messages, archive_available=available)
+        if action is not None:
+            return action
+        if fallback is not None:
+            return fallback(messages)
+        raise AssertionError('no offline history action')
+    return decide
+
+
+def request(query='读取当前结构', provider='local', **context):
     ctx = dict(files=[], native=[], frames=0, selected=0, step_ps=None)
     ctx.update(context)
     return dict(query=query, provider=provider, context=ctx, model='test-model')
@@ -33,7 +76,18 @@ class WebWorkflowTest(TestCase):
     def test_cross_file_lookup_uses_returned_step(self):
         for step, dt, expected in [(250, .002, .5), (120, .005, .6)]:
             with self.subTest(step=step):
-                event = self.step(request('最高温度时的密度', files=FILES, step_ps=dt))
+                def lookup_model(data,messages):
+                    last=json.loads(messages[-1]['content'])
+                    if 'workspace' in last: action={'use':'namd'}
+                    elif last.get('dispatch')=='namd':
+                        action={'call':{'tool':'peak_step','args':['simulation.log','TEMP']}}
+                    elif last.get('dispatch')=='gromacs':
+                        peak=json.loads(messages[-3]['content'])['receipt']['result']['x']
+                        action={'call':{'tool':'at_time','args':['data.xvg',peak*dt,'Density']}}
+                    elif 'x' in last['receipt']['result']: action={'use':'gromacs'}
+                    else: action={'answer':'peak\nvalue'}
+                    return {'choices':[{'message':{'content':json.dumps(action)}}]}
+                event = self.step(request('最高温度时的密度', files=FILES, step_ps=dt),lookup_model)
                 self.assertEqual(event['backend'], 'namd')
                 self.assertEqual(event['call'], {'tool': 'peak_step', 'args': ['simulation.log', 'TEMP']})
                 lookup = self.step(report(event, 'peak', x=step))
@@ -45,16 +99,16 @@ class WebWorkflowTest(TestCase):
 
     def test_missing_or_ambiguous_inputs_ask_before_lookup(self):
         for files, dt in [([], .002), (FILES, None), (FILES + [dict(FILES[0], name='other.log')], .002)]:
-            answer = self.step(request('最高温度时的密度', files=files, step_ps=dt))
+            answer = self.step(request('最高温度时的密度', files=files, step_ps=dt),completion(ask='file'))
             self.assertEqual(answer['type'], 'ask')
         self.assertEqual(self.step(request('最高温度时的密度', files=FILES, step_ps=-2))['type'], 'error')
 
     def test_selection_and_chain_scopes(self):
         for query, scope in [('把选中的原子染成蓝色', 'selected'), ('把 A 链染成蓝色', 'A'), ('全部改成蓝色', 'all')]:
-            event = self.step(request(query, selected=2))
+            event = self.step(request(query, selected=2),completion(('pymol','color',scope,'蓝')))
             self.assertEqual(event['call'], {'tool': 'color', 'args': [scope, '蓝']})
             self.assertEqual(self.step(report(event, 'done'))['type'], 'answer')
-        self.assertEqual(self.step(request('测量 A 链和 B 链 10 号残基距离'))['type'], 'ask')
+        self.assertEqual(self.step(request('测量 A 链和 B 链 10 号残基距离'),completion(ask='atoms'))['type'], 'ask')
 
     def test_model_observes_real_browser_receipt_and_dynamic_menu(self):
         seen = []
@@ -81,13 +135,13 @@ class WebWorkflowTest(TestCase):
         with self.assertRaisesRegex(ValueError, '没有提供'):
             workflow.validate(workflow.interfaces(request()['context']), 'pymol', {'tool': 'shell', 'args': []})
 
-    def test_failed_browser_receipt_stops_local_recipe(self):
-        first = self.step(request('最高温度时的密度', files=FILES, step_ps=.003))
+    def test_failed_browser_receipt_returns_to_model(self):
+        first = self.step(request('最高温度时的密度', files=FILES, step_ps=.003),completion(('namd','peak_step','simulation.log','TEMP'),ask='column',text='请检查列名。'))
         event = self.step(dict(id=first['id'], seq=first['seq'], receipt={'ok': False, 'error': 'missing column'}))
-        self.assertEqual((event['type'], event['text']), ('error', 'missing column'))
+        self.assertEqual((event['type'], event['text']), ('ask', '请检查列名。'))
 
     def test_task_isolation_wrong_sequence_and_cancel(self):
-        a, b = self.step(request()), self.step(request())
+        a, b = (self.step(request(), completion(('pymol','scene'))) for _ in range(2))
         self.assertNotEqual(a['id'], b['id'])
         with self.assertRaisesRegex(ValueError, '序号'):
             self.step(dict(report(a, 'unexpected'), seq=9))

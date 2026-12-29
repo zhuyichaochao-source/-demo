@@ -7,6 +7,7 @@ from unittest.mock import Mock
 import reading_history as history
 import web_commands
 import workflow
+from test_workflow import legacy_history
 
 
 def entry(n, value, query='请报读数', status='answer', receipts=None):
@@ -119,16 +120,12 @@ class HistoryTests(unittest.TestCase):
     def test_integration(self):
         records = [entry(n, n/2) for n in range(1, 13)]
         exchange = Mock(side_effect=AssertionError)
-        model = Mock(side_effect=AssertionError)
         req = dict(query='把之前的读数按从新到旧的顺序列成数组。', context=workspace(records), archive=records)
-        for policy in (model, None):
-            answer = workflow.run(req, exchange, policy)
-            self.assertEqual(answer['type'], 'answer')
-            self.assertEqual(json.loads(answer['text']), [n/2 for n in range(12,0,-1)])
-        for policy in (model, None):
-            missing = workflow.run(dict(req, archive=[]), exchange, policy)
-            self.assertEqual(missing['type'], 'ask')
-        model.assert_not_called()
+        answer = workflow.run(req, exchange, legacy_history())
+        self.assertEqual(answer['type'], 'answer')
+        self.assertEqual(json.loads(answer['text']), [n/2 for n in range(12,0,-1)])
+        missing = workflow.run(dict(req, archive=[]), exchange, legacy_history(available=False))
+        self.assertEqual(missing['type'], 'ask')
         exchange.assert_not_called()
         fresh = Mock(return_value={'answer': 'ok'})
         workflow.run(dict(req, query='请读取最新温度。'), exchange, fresh)

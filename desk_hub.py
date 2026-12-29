@@ -17,7 +17,7 @@ import threading
 import time
 import webbrowser
 
-VERSION = "1.1.2"
+VERSION = "1.1.3"
 APP = Path(__file__).resolve().parent
 LIMIT = 64 * 1024 * 1024
 PARTS = frozenset(("model", "view", "geometry", "files", "turns", "operations", "tasks", "messages", "preferences"))

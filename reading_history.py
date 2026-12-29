@@ -1,8 +1,8 @@
 """Read-only arithmetic on a tab's numeric journal.
 
-The policy receives the same messages as the model. Its only possible actions
-are reading an advertised archive page and returning numbers. Unknown wording,
-inconsistent pages and ambiguous indexing leave the policy undecided.
+The policy receives the same messages as the model. It can read an advertised
+archive page, return numbers or ask which revision the user wants. It cannot
+run tools. Unrecognised wording is delegated before the first page is read.
 """
 from __future__ import annotations
 
@@ -19,6 +19,8 @@ class Request(NamedTuple):
     positions: tuple = ()
     count: int | None = None
     turn: int | None = None
+    revision: int | None = None   # One-based replacement, or -1 for the latest.
+    edits: int | None = None      # Explicit "the cell edited N times".
 
 
 # A second line in the benchmark can specify the numeric wire format. Treat an
@@ -44,7 +46,7 @@ _REVERSE = re.compile(
 _REPORTED = re.compile(
     r'已报|报给我|报数|报的|报出|之前的读数|之前的回答|先前报|现有读数|前面那|只看你的回答|'
     r'漏记|从最后一个数往回|reported|replies|earlier (?:results|output)|recorded numbers|'
-    r'(?:previous|recorded|all) readings|results you already gave|read back the results|报过|给数|'
+    r'(?:previous|recorded|all) readings|results you already gave|read back the results|报过|给过的数|'
     r'收到的(?:这些)?(?:读数|数)|答过的数|给出的数|我记下的|复述当时|每笔读数|'
     r'数字.*编号|已给出|先前的数|过往读数|记录在案的数字|'
     r'figures i received|reply order|numbered each answer|initial figure numbered|'
@@ -60,10 +62,36 @@ _SLOT = re.compile(r'(?:第\s*(\d+)\s*(?:项|格|栏|笔|位(?!数)|列|个(?:�
 _REVISED = re.compile(r'修订|订正|修正|更正|纠正|修改|更新|换过|改过|改后|覆盖|替换|改完|校正|改动后|'
                        r'\b(?:revised|updated|corrected|edited|amended|replacement)\b')
 _TABLE_OPS = {'slot', 'old', 'revised', 'original'}
+# Numbers supplied in the request are data, not ordinals into the journal.
+# Match a reporting verb followed directly by values. Leave "take positions
+# 3, 1, 3 from previous readings" available to the ordinal parser.
+_INLINE_VALUES = re.compile(
+    r'(?:已报(?:过|出)?(?:的?(?:读数|数字|值))?|(?:读数|数字|数列|清单)(?:依次)?(?:是|为)|'
+    r'依次报(?:出)?|(?:reported|readings|values)\s+(?:are|were|as|of))'
+    r'\s*(?:依次)?\s*[:=]?\s*[\[(]?\s*[+\-−]?(?:\d+(?:\.\d+)?|\.\d+)'
+    r'(?:\s*[,、;]\s*|\s+)(?:[+\-−]?\d|[+\-−]?\.\d)')
+_LAST_CHANGE = re.compile(
+    r'上(?:一)?次|最近(?:的)?(?:一次|那次)?|最后(?:的)?(?:一次|那次|一笔)|刚才|'
+    r'\b(?:last|latest|most recent|just (?:changed|replaced|updated))\b')
+_ANY_CHANGE = re.compile(
+    r'某次|哪(?:一)?次|哪(?:一)?处|其中(?:一个|一处|一次)|还没选|待定|先让我选|'
+    r'\b(?:one of|which change|which edit|not (?:chosen|decided))\b')
+_EDIT_COUNT = re.compile(
+    r'(?:改|改写|更新|更正|修订|写回)(?:过|了)\s*(\d{1,2}|[一二两三四五六七八九十])\s*次的那(?:一)?(?:格|项|栏)')
+_EDIT_ORDER = re.compile(
+    r'第\s*(\d{1,2}|[一二两三四五六七八九十])\s*次(?=(?:修改|替换|更正|订正|更新|修订|校正|覆盖|改动|换掉|写回)(?:之|以)?前)')
 _ASC = re.compile(r'[从由]小[到至往]大|升序|低到高|最小(?:的数|数|的)排(?:在)?(?:开头|第一|最前)|'
                   r'ascending order|smallest(?: value)? to (?:the )?largest|lowest to highest')
 _DESC = re.compile(r'[从由]大[到至往]小|降序|高到低|最高到最低|最大(?:的数|数|的)排(?:在)?(?:开头|第一|最前)|'
                    r'descending order|largest(?: value)? to (?:the )?smallest|highest to lowest')
+
+
+class _NeedChoice(ValueError):
+    """Valid evidence with multiple possible answers."""
+
+
+def _ordinal(s):
+    return int(s) if s.isdecimal() else '零一二三四五六七八九十'.index(s.replace('两', '二'))
 
 
 def _normalize(text):
@@ -109,6 +137,8 @@ def parse(query):
     if not lines or len(lines) > 2 or (len(lines) == 2 and not _NOTE.fullmatch(lines[1])):
         return None
     q = _normalize(lines[0].strip())
+    if _INLINE_VALUES.search(q):
+        return None
     if len(lines) == 2 and _UNSUPPORTED.search(re.sub(
             r'不附单位或说明。|without text or units\.|no new measurements\.', '', lines[1], flags=re.I)):
         return None
@@ -120,9 +150,16 @@ def parse(query):
     if re.search(r'从\s*(?:0|零)\s*(?:开始|算起|编号|算)|首项为\s*0|(?:from|starting at)\s+(?:0|zero)\b', q):
         return None
     clean = _NUMBERING.sub('', q)
+    # A version ordinal or edit count never consumes a table position.
+    edit_count = _EDIT_COUNT.search(clean)
+    edit_order = _EDIT_ORDER.search(clean)
+    if edit_count or edit_order:
+        if len(_EDIT_COUNT.findall(clean)) > 1 or len(_EDIT_ORDER.findall(clean)) > 1:
+            return None
+        clean = _EDIT_ORDER.sub('', _EDIT_COUNT.sub('', clean))
     # The end point in "last to first" is not a selection index.
     clean = re.sub(r'从末项到第1项', '从末项到首项', clean)
-    numbered = clean != q
+    numbered = bool(_NUMBERING.search(q))
     turn = re.search(r'第\s*(\d+)\s*轮|\bturn\s+(\d+)\b', clean)
     if turn:
         if re.search(r'第\s*\d+\s*轮|\bturn\s+\d+\b', clean[turn.end():]):
@@ -151,19 +188,27 @@ def parse(query):
     slots = _slots(clean)
     # A request to change the table or to combine multiple lookups is never
     # a request to echo one value from it.
-    if re.search(r'改成|更正为|订正为|改为|填为|更新为|写成\s*[-\d]|现在记为|设为|覆盖为|'
+    if re.search(r'改成|更正为|订正为|改为|填为|更新为|写成\s*[-\d]|现在记为|设为|覆盖为|写回(?!(?:之|以)?前)|'
                  r'请替换|请更新|改一下|录入|跟.*比较|\b(?:set|update|overwrite)\b', q):
         return None
     if not positions or (len(positions) == 1 and slots == list(positions)):
         if re.search(r'最初的?(?:原始)?(?:读数|值|数字)|初始值|\b(?:initial|very first) value\b', q):
             if slots and not _REVERSE.search(q):
                 return Request('original', positions)
-        if re.search(r'覆盖掉的旧读数|(?:修改|替换|更正|订正|更新|修订|校正|覆盖|改动|换掉)(?:之|以)?前|'
+        if re.search(r'(?:改掉|换掉|替换掉|覆盖掉|换下)的(?:那(?:个|笔))?(?:旧|原始)?(?:读数|数字|数值|数|值)|'
+                     r'(?:修改|替换|更正|订正|更新|修订|校正|覆盖|改动|换掉|写回)(?:之|以)?前|'
                      r'被替换掉的那个旧数|换下来的数字|修改记录里的原数字|被覆盖的(?:数|值)|'
                      r'superseded value|original value that was replaced|old number from before|'
                      r'before (?:i |we |you )?(?:edited|amended|corrected|updated)', q):
             if not _REVERSE.search(q) and not re.search('新旧|和现在|和当前|前后|both|and now', q):
-                return Request('old', positions)
+                revision = _ordinal(edit_order[1]) if edit_order else None
+                edits = _ordinal(edit_count[1]) if edit_count else None
+                ambiguous = _ANY_CHANGE.search(q)
+                if revision == 0 or edits == 0 or (revision and (ambiguous or _LAST_CHANGE.search(q))):
+                    return None
+                if revision is None and not ambiguous and (positions or _LAST_CHANGE.search(q)):
+                    revision = -1
+                return Request('old', positions, revision=revision, edits=edits)
             return None
         if slots and not array and re.search(r'现在|当前|最终|最后保留|最后到|最后记|最新|现值|'
                                r'\b(?:now|current|currently|final|version i should keep)\b', q):
@@ -175,6 +220,8 @@ def parse(query):
                               r'\b(?:slot|cell|box|entry|table)\b', q)
                         and not re.search('时间|多少帧|文件|轨迹|温度|密度|哪个工具|参数|坐标|颜色', q)):
                     return Request('slot', positions)
+    if edit_count or edit_order:
+        return None
     asc,desc=bool(_ASC.search(q)),bool(_DESC.search(q))
     if asc and desc:
         return None
@@ -204,6 +251,28 @@ def parse(query):
     return None
 
 
+def request_for(query, previous=None):
+    """Only bind a short answer to the immediately pending, read-only lookup."""
+    current = parse(query)
+    if not isinstance(query, str) or len(query) > 60 or not isinstance(previous, dict):
+        return current
+    if previous.get('fields') != ['goal']:
+        return current
+    earlier = parse(previous.get('query'))
+    if not earlier or earlier.operation != 'old':
+        return current
+    text = _normalize(query).strip(' 。.!?')
+    choice = re.fullmatch(r'(?:请看|就看|选|要|取|用)?\s*第\s*(\d{1,2})\s*(?:格|项|栏|笔|列)', text)
+    if choice and not earlier.positions and 1 <= int(choice[1]) <= 32:
+        return earlier._replace(positions=(int(choice[1]),))
+    version = re.fullmatch(r'(?:请看|就看|选|要|取|用)?\s*第\s*(\d{1,2}|[一二两三四五六七八九十])\s*次(?:修改|写回|更新)?(?:之前|前)?', text)
+    if version and 1 <= _ordinal(version[1]) <= 32:
+        return earlier._replace(revision=_ordinal(version[1]))
+    if re.fullmatch(r'(?:就看|选|要)?(?:最近|最后|上)(?:的)?(?:那|一)?次(?:修改|写回|更新)?(?:之前|前)?', text):
+        return earlier._replace(revision=-1)
+    return current
+
+
 def _number(value):
     if isinstance(value, str):
         value = json.loads(value)
@@ -219,14 +288,14 @@ def _take(values, pos):
 
 
 _CHANGE = re.compile(
-    r'改为|改成|改写|改填|修改|改掉|换为|换成|换掉|代替|取代|替换|覆盖|更替|更正|纠正|'
+    r'改为|改成|改写|改填|修改|改掉|写回|换为|换成|换掉|代替|取代|替换|覆盖|更替|更正|纠正|'
     r'校正|订正|修订|修正|重填|更新|重记|重写|改记|覆写|改用|新数顶替|替掉|重新填写|'
     r'以.+为准|现在(?:记|填|写)(?:成|为)|'
     r'\b(?:correct|correction|revise|overwrite|replace|substitute|amend|update|change|'
     r'should (?:now )?(?:be|read)|now (?:is|reads))\b')
 _KEEP = re.compile(
     r'仅(?:作|供|用作|用于)对照|只(?:作|做|供|用来|用作|用于)(?:比较|对照|参考)|仅供参考|'
-    r'保持(?:原值|不变|原样)|保留原(?:值|数)|维持原值|留作对照|留在表外|不(?:入表|计入|写入|覆盖|替换|更新|改动)|'
+    r'保持(?:原值|不变|原样)|保留原(?:值|数)|维持原值|留作对照|留在表外|不(?:入表|计入|写入|写回|覆盖|替换|更新|改动)|'
     r'\b(?:comparison only|only for comparison|for reference only|keep .{0,40}unchanged|leave .{0,40}intact)\b')
 _SUSPECT = re.compile(
     r'对照|作废|撤销|删掉|删除|回退|取消|插入|调换|移除|换回|原位|恢复原|冲销|退回|校改|'
@@ -259,7 +328,7 @@ def _edit(query, value):
     count = int(size[1] or size[2]) if size else None
     slots = set(_slots(q))
     keep = _KEEP.search(q)
-    positive = re.sub(r'(?:不要|别|无需|不必|不)(?:覆盖|替换|更新|改动|修改|改写)|'
+    positive = re.sub(r'(?:不要|别|无需|不必|不)(?:覆盖|替换|更新|改动|修改|改写|写回)|'
                       r'\bchange in\b|\bcorrect (?:column|file|source|key|field)\b|(?:指标|字段|文件|附件|数据源)换成|'
                       r'换成(?=[^。,，\n]{0,14}(?:文件|附件|数据源))', '', q)
     change = _CHANGE.search(positive)
@@ -297,7 +366,7 @@ def _edit(query, value):
 
 def _table(request, answers):
     slots, initial, changes = [], [], {}
-    previous = None
+    last_slot = None
     # Rows outside a closed table are still reports but do not extend it.
     closed = False
     anchored = set()
@@ -324,8 +393,8 @@ def _table(request, answers):
         original = _take(slots, slot)
         anchored.add(slot)
         if op == 'replace':
-            previous = original
-            changes[slot] = original
+            last_slot = slot
+            changes.setdefault(slot, []).append(original)
             slots[slot-1] = value
     if request.operation in ('slot', 'original'):
         # A stream of scalar outputs proves the Nth reported value, not
@@ -334,10 +403,28 @@ def _table(request, answers):
             raise ValueError('No explicit assignment or declared table')
         source = initial if request.operation == 'original' else slots
         return _take(source, request.positions[0])
-    if previous is None:
+    if not changes:
         raise ValueError('No replacement')
     if request.operation == 'old':
-        return changes[request.positions[0]] if request.positions else previous
+        candidates = [n for n, versions in changes.items()
+                      if (not request.positions or n in request.positions)
+                      and (request.edits is None or len(versions) == request.edits)]
+        if not candidates:
+            raise ValueError('No matching replacement')
+        if request.revision == -1 and not request.positions and not request.edits:
+            return changes[last_slot][-1]
+        if len(candidates) > 1:
+            choices = '、'.join(f'第 {n} 格' for n in sorted(candidates))
+            raise _NeedChoice(f'{choices}都改写过。要看哪一格修改前的数？')
+        slot = candidates[0]
+        versions = changes[slot]
+        if request.revision == -1:
+            return versions[-1]
+        if request.revision is not None:
+            return _take(versions, request.revision)
+        if len(versions) > 1:
+            raise _NeedChoice(f'第 {slot} 格改写过 {len(versions)} 次。要看哪一次修改前的数？')
+        return versions[0]
     if request.operation != 'revised':
         raise ValueError('Unknown table operation')
     return slots[::-1]
@@ -365,15 +452,20 @@ def _answer(request, records):
             return [_take(values, n) for n in request.positions]
         return _reported(item)
     answers = []
+    previous = None
     for index in sorted(records):
         item = records[index]
+        prior, previous = previous, None
+        if item['status'] == 'ask':
+            previous = {'query': item.get('query'), 'fields': ['goal']}
         if item['status'] in ('ask', 'pending', 'cancelled', 'error'):
             continue
         if request.operation in _TABLE_OPS and item['status'] == 'answer':
             # Repeating the value from before an update or displaying a row
             # does not restore the old value or append a new cell.
             query = item.get('query')
-            if isinstance(query,str) and '...' not in _normalize(query) and parse(query):
+            if (isinstance(query, str) and '...' not in _normalize(query)
+                    and request_for(query, prior if not item.get('receipts') else None)):
                 continue
         answers.append((item, _reported(item)))
     values = [v for _, v in answers]
@@ -457,24 +549,49 @@ def _resolve(request, workspace, messages):
         part = ''
     if todo:
         return {'recall_turn': todo[0], 'offset': len(part)}
-    return {'answer': _answer(request, recent)}
+    try:
+        return {'answer': _answer(request, recent)}
+    except _NeedChoice as choice:
+        return {'ask': str(choice), 'fields': ['goal']}
+
+
+def _lookup(messages):
+    """Find the current request in the visible conversation only."""
+    previous = None
+    for i, message in enumerate(messages):
+        if not isinstance(message, dict) or message.get('role') != 'user':
+            continue
+        body = _message(message, 'user')
+        if 'request' in body:
+            return i, body, request_for(body['request'], previous)
+        if 'previous_question' in body:
+            previous = body['previous_question']
+    return None
+
+
+def _action(messages, *, host, archive_available=True):
+    try:
+        lookup = _lookup(messages)
+    except (ValueError, TypeError, KeyError, IndexError, AttributeError, OverflowError, RecursionError):
+        return None
+    if not lookup or lookup[2] is None:
+        return None
+    index, body, request = lookup
+    try:
+        action = _resolve(request, body['workspace'], messages[index+1:])
+    except (ValueError, TypeError, KeyError, IndexError, AttributeError, OverflowError, RecursionError):
+        action = None
+    if host:
+        # Leave one action for a final answer within the 48-action budget.
+        can_recall = archive_available and len(messages) - index - 1 < 2 * 47
+        if action is None or ('recall_turn' in action and not can_recall):
+            return {'ask': '无法从本次会话完整核对读数，请提供原始记录或明确要回顾的位置。', 'fields': ['goal']}
+    return action
 
 
 def next_action(messages):
     """Return one verifiable action, or None. Never read private setup data."""
-    try:
-        for i, message in enumerate(messages):
-            if message['role'] != 'user':
-                continue
-            body = _message(message, 'user')
-            if 'request' in body:
-                request = parse(body['request'])
-                if request:
-                    return _resolve(request, body['workspace'], messages[i+1:])
-                return None
-    except (ValueError, TypeError, KeyError, IndexError, AttributeError, OverflowError, RecursionError):
-        return None
-    return None
+    return _action(messages, host=False)
 
 
 def policy_action(messages, *, archive_available=True):
@@ -483,22 +600,4 @@ def policy_action(messages, *, archive_available=True):
     Delegate an unrecognised request to the caller. Once a read-only
     lookup has started, ask for missing evidence rather than guessing.
     """
-    for index, message in enumerate(messages):
-        if not isinstance(message, dict) or message.get('role') != 'user':
-            continue
-        try:
-            body = _message(message, 'user')
-        except (ValueError, TypeError, KeyError, RecursionError):
-            continue
-        if 'request' not in body:
-            continue
-        if not parse(body['request']):
-            return None
-        action = next_action(messages)
-        # Leave room for a final response if the host's 48-action budget
-        # would otherwise be exhausted by another page.
-        can_recall = archive_available and len(messages) - index - 1 < 2 * 47
-        if action is None or ('recall_turn' in action and not can_recall):
-            return {'ask': '无法从本次会话完整核对读数，请提供原始记录或明确要回顾的位置。', 'fields': ['goal']}
-        return action
-    return None
+    return _action(messages, host=True, archive_available=archive_available)

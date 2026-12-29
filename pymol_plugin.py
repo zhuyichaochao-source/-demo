@@ -112,7 +112,7 @@ class Dock(W.QDockWidget):
         self.input.installEventFilter(self)
         self.provider=W.QComboBox()
         self.provider.setAccessibleName('模型来源')
-        for text,value in [('跟随网页','follow'),('本地规则','rules'),('本地模型','local'),('云端 API','cloud')]:
+        for text,value in [('跟随网页','follow'),('本地模型','local'),('云端 API','cloud')]:
             self.provider.addItem(text,value)
         self.model=W.QLineEdit()
         self.model.setPlaceholderText('模型 ID（留空自动选择）')
@@ -296,7 +296,7 @@ class Dock(W.QDockWidget):
     def apply(self,patch):
         if 'settings' in patch:
             s=patch['settings']
-            source={'cloud':'云端','local':'本地','rules':'本地规则'}[s['provider']]
+            source={'cloud':'云端','local':'本地','rules':'未连接模型'}[s['provider']]
             self.provider.setItemText(0,('跟随网页 · '+source+' '+s['model']).strip())
             self.shortcut=s.get('shortcut','Space')
             self.follow_model=s['provider'] in ('local','cloud') and s['model']

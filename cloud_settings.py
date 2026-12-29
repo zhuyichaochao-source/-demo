@@ -1,12 +1,17 @@
 """In-memory cloud credentials. Only public settings and model IDs leave this module."""
 from dataclasses import dataclass, field
 import http.client
+import ipaddress
 import json
 import os
+from pathlib import Path
 import re
 import secrets
+import ssl
+import sys
 import threading
 from urllib.parse import urlsplit, urlunsplit
+from urllib.request import getproxies, proxy_bypass
 
 
 @dataclass(frozen=True, repr=False)
@@ -33,7 +38,7 @@ def normalize(value):
             or not re.fullmatch(r"[a-zA-Z0-9.:\-]+", name) or parts.netloc.endswith(":")):
         raise ValueError("请填写有效的完整 API 地址。")
     if parts.scheme != "https" and not (parts.scheme == "http" and name in ("localhost","127.0.0.1","::1")):
-        raise ValueError("云端 API 请使用 HTTPS。只有本机回环地址可用 HTTP。")
+        raise ValueError("远程接口请使用 HTTPS。只有本机回环地址可用 HTTP。")
     path = parts.path.rstrip("/")
     for suffix in ("/chat/completions","/models"):
         if path.endswith(suffix):
@@ -49,14 +54,69 @@ def normalize(value):
     return urlunsplit((parts.scheme,authority,path,"",""))
 
 
+def _loopback(host):
+    if host.rstrip(".").lower() == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def _https_proxy(host, port):
+    if _loopback(host) or proxy_bypass(f"{host}:{port}"):
+        return None
+    value = getproxies().get("https")
+    if not value and not any(k.lower() == "https_proxy" for k in os.environ):
+        # Desktop and editor launchers may not inherit the shell environment.
+        # Only a local, credential-free HTTP proxy may be saved here.
+        from desk_hub import home
+        try:
+            value = (home() / "https_proxy").read_text(encoding="ascii").strip()
+        except FileNotFoundError:
+            return None
+        if value and not re.fullmatch(r"http://(?:127\.0\.0\.1|localhost|\[::1\]):[0-9]{1,5}/?",value):
+            raise ValueError("BioDesk 的备用代理必须是本机 HTTP 代理。")
+    if not value:
+        return None
+    try:
+        proxy = urlsplit(value if "://" in value else "http://" + value)
+        if (proxy.scheme == "http" and proxy.hostname and proxy.port != 0
+                and proxy.username is None and not proxy.query and not proxy.fragment
+                and proxy.path in ("", "/") and not proxy.netloc.endswith(":")):
+            return proxy.hostname, proxy.port or 80
+    except ValueError:
+        pass
+    raise ValueError("请检查 HTTPS_PROXY，使用不含账号和密码的 HTTP 代理地址。")
+
+
+def _tls_context():
+    # Relocatable Python can retain paths from its build machine. Use the
+    # shipped CA bundle only when neither the user nor OpenSSL has a CA path.
+    paths = ssl.get_default_verify_paths()
+    bundle = Path(sys.prefix) / "ssl" / "cert.pem"
+    if (not paths.cafile and not paths.capath and bundle.is_file()
+            and not os.environ.get("SSL_CERT_FILE") and not os.environ.get("SSL_CERT_DIR")):
+        return ssl.create_default_context(cafile=str(bundle))
+    return ssl.create_default_context()
+
+
 def connect(config, timeout=40):
     if not config.base or not config.key:
         raise PermissionError()
     url = urlsplit(config.base)
     if url.scheme not in ("http","https") or not url.hostname:
         raise ValueError("请检查云端 API 地址。")
-    cls = http.client.HTTPSConnection if url.scheme == "https" else http.client.HTTPConnection
-    return (cls(url.hostname, url.port, timeout=timeout),
+    if url.scheme == "https":
+        origin = (url.hostname, url.port or 443)
+        proxy = _https_proxy(*origin)
+        conn = http.client.HTTPSConnection(*(proxy or origin), timeout=timeout, context=_tls_context())
+        if proxy:
+            # The tunnel carries no API headers. TLS authenticates the origin.
+            conn.set_tunnel(*origin)
+    else:
+        conn = http.client.HTTPConnection(url.hostname, url.port, timeout=timeout)
+    return (conn,
             {"Content-Type":"application/json","Authorization":"Bearer "+config.key},
             url.path.rstrip("/"))
 
@@ -107,7 +167,9 @@ def probe(config):
 
 
 class CloudSettings:
-    def __init__(self):
+    def __init__(self, provider="cloud", default=None):
+        self.provider = provider
+        self.default = default
         self._guard = threading.Lock()
         self._session = None
         self._revision = secrets.token_hex(12)
@@ -115,6 +177,10 @@ class CloudSettings:
     def _current(self):
         if self._session:
             return self._session
+        if self.default:
+            return self.default
+        if self.provider == "local":
+            return Credentials("", "")
         return Credentials(os.environ.get("BIODESK_BASE_URL",""), os.environ.get("BIODESK_API_KEY",""))
 
     def current(self):
@@ -178,3 +244,15 @@ class CloudSettings:
 
 
 settings = CloudSettings()
+local_settings = CloudSettings("local")
+
+
+def request(data):
+    # Both profiles share the authenticated settings route, never their credentials.
+    if not isinstance(data, dict):
+        raise ValueError("设置格式无效。")
+    provider = data.get("provider", "cloud")
+    if provider not in ("local", "cloud"):
+        raise ValueError("请选择云端 API 或本地模型。")
+    target = local_settings if provider == "local" else settings
+    return target.request(data)

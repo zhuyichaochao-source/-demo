@@ -92,11 +92,12 @@ class EditSafety(TestCase):
 
     def test_missing_page_or_excess_pages_asks(self):
         import workflow
+        from test_workflow import legacy_history
         from test_reading_history import workspace
         def never(*args, **kwargs):
-            self.fail('A journal lookup must not call a new tool or model')
+            self.fail('Journal example requested a new tool')
         request = '请把已报读数从新到旧列成数组。'
         rows = [entry(i, 3*i, receipts=[dict(ok=True, text='文'*4100)]) for i in range(1, 28)]
         for log in (rows, rows[1:]):
-            result = workflow.run(dict(query=request, context=workspace(rows), archive=log),never,never)
+            result = workflow.run(dict(query=request, context=workspace(rows), archive=log),never,legacy_history())
             self.assertEqual(result['type'],'ask')

@@ -8,7 +8,7 @@ const noop=()=>{}
 function fixture(){
   const controls=new Map(),labels=[],styles=new Map()
   function element(tag){
-    return {tag,style:{},classList:{toggle:noop},children:[],options:[],value:'',
+    return {tag,style:{},remove:noop,get lastChild(){return this.children.at(-1)},classList:{toggle:noop},children:[],options:[],value:'',
       append(child){this.children.push(child)},replaceChildren(){this.children=[]},
       add(o){if(!this.options.length)this.value=o.value;this.options.push(o)},
       get selectedOptions(){return this.options.filter(o=>o.value===this.value)},
@@ -199,17 +199,19 @@ test('local style masks only the requested scope and survives recoloring, hiding
   assert.equal(api.perform('scene',[]),undefined)
 })
 
-test('workflow interception runs before shortcuts, quick mode keeps direct undo',async()=>{
-  const {run,window}=fixture()
-  const calls=[]
-  run("dye([1],colors.蓝)")
-  window.bioFlow={enabled:true,intercept:q=>{calls.push(q);return q==='打开 PyMOL'},send:q=>calls.push('flow '+q)}
+test('workflow and quick mode both use the model for typed instructions',async()=>{
+  const {run,window}=fixture(),calls=[]
+  run("dye([1],colors.蓝); provider.disabled=false; provider.value='local'; list.value='stub'")
+  window.bioFlow={enabled:true,send:q=>calls.push(q)}
   await run("send('打开 PyMOL')")
   await run("send('撤销上次染色')")
-  assert.deepEqual(calls,['打开 PyMOL','撤销上次染色','flow 撤销上次染色'])
+  assert.deepEqual(calls,['打开 PyMOL','撤销上次染色'])
   assert.equal(run('dyes.size'),1)
   window.bioFlow.enabled=false
+  window.requests=[]
+  run("post=async(path,body)=>{window.requests.push({path,body});return {json:async()=>({actions:['撤销上次染色']})}}")
   await run("send('撤销上次染色')")
+  assert.equal(window.requests[0].path,'plan')
+  assert.deepEqual(Object.keys(window.requests[0].body).sort(),['model','port','provider','query'])
   assert.equal(run('dyes.size'),0)
-  assert.equal(calls.length,3)
 })
