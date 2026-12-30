@@ -52,15 +52,17 @@ function group(items,action,active,disabled){
   return h('div',{className:'bd-target-group'},items.map(([value,label,title])=>h('button',{
     key:value,type:'button',className:'msp-btn','data-bd-action':action,'data-bd-value':value,
     title:title||label,disabled,'aria-pressed':active(value),
-    onClick:()=>panel().manual(action,[value])
+    onClick:()=>action==='style'?window.viewerLayout.changeStyle(value):panel().manual(action,[value])
   },label)))
 }
 
 export function StructureShortcuts(){
   const {rows,target,busy}=useState()
   const available=rows.length&&target==='main'
+  const pending=window.viewerLayout.surfaceBusy()
   const shortcut=(detail,key)=>h('button',{type:'button',className:'msp-btn bd-native-'+key,
-    disabled:!available||busy,title:available?detail:'请先选择顶部打开的文件对应的结构。',
+    disabled:!available||busy||pending===key,'aria-pressed':window.bioRenderer.appearance.cxSurface===key,
+    title:available?detail:'请先选择顶部打开的文件对应的结构。',
     onClick:()=>window.dispatchEvent(new CustomEvent('biodesk-native-style',{detail}))
   },detail)
   return h('div',{className:'bd-target-group bd-native-shortcuts'},
@@ -74,9 +76,10 @@ function Display({light}){
   const color=selected[0]?.color
   const common=selected.every(row=>row.color===color)
   const current=common&&Object.hasOwn(palettes,color)?color:''
-  const outline=window.bioRenderer?.treeStatus()?.outline
+  const outline=window.bioRenderer.treeStatus().outline
+  const width=window.bioRenderer.appearance.outlineWidth
   return h(Fragment,null,
-    group(ribbons,'style',matches,disabled||selected.some(r=>!r.polymer)),
+    group(ribbons,'style',matches,disabled||selected.some(r=>!r.polymer||r.id==='main'&&!window.viewerLayout.canRibbon())),
     group(shapes,'style',matches,disabled),
     selected.some(r=>r.isolated)&&h('div',{className:'bd-atom-hint'},'无化学键的结构在球棍模式下只显示原子。'),
     h('label',{className:'bd-row bd-color'},h('span',null,'配色'),
@@ -87,8 +90,13 @@ function Display({light}){
     h('div',{className:'bd-light'},h('span',null,'全局光照'),
       h('div',{className:'bd-target-group'},[false,true].map(on=>h('button',{
         key:String(on),className:'msp-btn',type:'button',disabled:busy,'aria-pressed':on===outline,
-        onClick:()=>light(on)
-      },on?'插画':'标准')))))
+        id:on?'pv-outline':'pv-normal',onClick:()=>light(on,width)
+      },on?'插画':'标准')))),
+    outline&&h('label',{className:'bd-row bd-line-width'},
+      h('span',null,'描边粗细'),
+      h('input',{type:'range',id:'pv-outline-width',min:1,max:4,step:1,value:width,
+        onInput:e=>{window.bioRenderer.setOutlineWidth(e.target.valueAsNumber);panel().refresh()}}),
+      h('output',{htmlFor:'pv-outline-width'},width)))
 }
 
 function Motion(){
@@ -102,7 +110,7 @@ function Motion(){
 
 export function createTargetPanels(light){
   class StylePanel extends StructureQuickStylesControls{
-    renderControls(){return h(Display,{light:on=>light(this.plugin,on)})}
+    renderControls(){return h(Display,{light:(on,width)=>light(this.plugin,on,width)})}
   }
   class MotionPanel extends StructureProceduralAnimationControls{
     renderControls(){return h(Motion)}
@@ -137,6 +145,7 @@ export const targetSkin=`
   .msp-plugin .bd-target-group button[aria-pressed=true]{background:#d8ede5;color:#125949;font-weight:600;box-shadow:inset 0 -2px #147a61}
   .msp-plugin .bd-target-group button:disabled{opacity:.5}
   .msp-plugin .bd-atom-hint{font-size:12px;line-height:1.4;padding:4px 7px;color:#555048;white-space:normal}
+  .msp-plugin .bd-line-width input{flex:1;min-width:0;accent-color:#127960}
   .msp-plugin .bd-light{padding-top:0}
   .msp-plugin .bd-light .msp-btn{background:#faf9f6;height:25px;line-height:25px}
   .msp-plugin .bd-light .bd-target-group{margin:0}

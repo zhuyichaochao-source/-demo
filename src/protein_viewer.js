@@ -3,6 +3,7 @@ import {createElement as h,Fragment,Children,cloneElement} from 'react'
 import {createRoot} from 'react-dom/client'
 import {flushSync} from 'react-dom'
 import {map} from 'rxjs'
+import {ViewerLeftPanel} from './viewer_help'
 import {createViewerSpec} from 'molstar/lib/apps/viewer/plugin-spec'
 import {ViewerAutoPreset} from 'molstar/lib/apps/viewer/presets'
 import {PluginCommands} from 'molstar/lib/mol-plugin/commands'
@@ -17,7 +18,7 @@ import {DefaultStructureTools} from 'molstar/lib/mol-plugin-ui/controls'
 import skin from 'molstar/build/viewer/theme/light.css'
 
 const callbacks=new WeakMap()
-const targetPanels=createTargetPanels((plugin,on)=>callbacks.get(plugin)?.(on))
+const targetPanels=createTargetPanels((plugin,on,width)=>callbacks.get(plugin)?.(on,width))
 class StructureTools extends DefaultStructureTools{
   render(){
     const tools=super.render()
@@ -46,6 +47,7 @@ export function createProteinViewer(context,light){
     viewportShowExpand:false,viewportShowToggleFullscreen:false
   })
   addVolseg(spec)
+  spec.components.controls={...spec.components.controls,left:ViewerLeftPanel}
   spec.components.structureTools=StructureTools
   const plugin=new PluginUIContext(spec)
   callbacks.set(plugin,light)

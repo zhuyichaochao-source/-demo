@@ -117,17 +117,7 @@
   const uploadRow=el('div',toolsMenu,'pv-open')
   header.append($('open'),$('file'))
   examples.append($('sampleEntry'))
-  const guidance=el('div',examples,'pv-guide')
-  el('strong',guidance,'','三维视图')
-  el('p',guidance,'','左键拖动旋转，滚轮缩放。按住 Ctrl 拖动平移，双击选区聚焦。')
-  el('strong',guidance,'','状态树')
-  el('p',guidance,'','点击名称编辑参数，展开「应用操作」添加表示。眼睛控制整个分支，删除只影响当前场景。')
-  el('strong',guidance,'','快速样式')
-  el('p',guidance,'','第一行切换结构表示，第二行调整光照与描边。选择双链示例，先点「空间填充」，再点「插画描边」，可查看带黑色轮廓的双色结构。')
-  el('strong',guidance,'','选择与染色')
-  el('p',guidance,'','点序列或结构选择残基，按住 Shift 可多选。右键打开操作菜单。')
-  el('strong',guidance,'','Agent')
-  el('p',guidance,'','在底部选择模型并输入指令，点对话图标展开执行记录。Ctrl K 打开指令示例。')
+  make('button',examples,'查看帮助',()=>{switchPane('');v.openTab('viewer_help')})
   settings.append(modeRow,$('providerRow'),$('local'),$('models'),$('note'))
   window.bioSkills=BioMol.mountSkillProfiles(settings)
 
@@ -171,56 +161,27 @@
   toolbar.className='float pv-camera'
   toolbar.prepend(minus,$('zoomPct'),plus)
   $('ruler').replaceChildren(icon('ruler'),'测距')
-  const treeRecovery=el('div',source,'pv-row pv-recovery')
-  const restoreTree=make('button',treeRecovery,'恢复当前结构',showAllAtoms)
-  const unhide=make('button',treeRecovery,'显示全部',showAllAtoms)
-  treeRecovery.hidden=true
+  const showAll=make('button',source,'显示全部',showAllAtoms)
+  showAll.id='pv-show'
+  function updateRecovery(status){
+    showAll.hidden=status.visible&&!hiddenAtoms.size
+    showAll.textContent=status.representations?'显示全部':'恢复当前结构'
+    showAll.title=hiddenAtoms.size?'显示隐藏的原子':showAll.textContent
+  }
   const measurePanel=group(right,'ruler','测量')
   measurePanel.append($('geometryOpen'))
-  const styles=group(right,'style','快速样式')
-  styles.append($('styles'))
-  const surface=make('button',$('styles'),'表面',()=>run('表面'))
-  surface.id='pv-surface'
-  surface.title='分子表面'
-  const cxRow=el('div',styles,'pv-row pv-appearance')
-  const cxPlain=make('button',cxRow,'ChimeraX 表面',()=>run('ChimeraX 表面'))
-  const cxEsp=make('button',cxRow,'静电势着色',()=>run('静电势着色'))
-  cxPlain.id='pv-cx-surface';cxEsp.id='pv-cx-esp'
-  cxPlain.title='用本机 ChimeraX 计算当前文件的分子表面'
-  cxEsp.title='用本机 ChimeraX 计算库仑静电势，红负蓝正'
   const cxInfo=el('div',stage,'pv-cx-note')
   cxInfo.setAttribute('role','status')
   cxInfo.hidden=true
   view.addEventListener('biodesk-cx-surface',e=>{
     const {busy,error}=e.detail
     cxInfo.dataset.busy=busy||''
-    const locked=window.viewerLayout?.comparison?.target
-    cxPlain.disabled=!!(locked&&locked!=='main')||busy==='plain';cxEsp.disabled=!!(locked&&locked!=='main')||busy==='esp'
-    const actions=nativePanel.shadowRoot?.querySelectorAll('.bd-native-shortcuts button')
-    if(actions?.length===2){actions[0].disabled=cxPlain.disabled;actions[1].disabled=cxEsp.disabled}
+    window.viewerLayout?.comparison?.refresh()
     cxInfo.hidden=!busy&&!error
     cxInfo.classList.toggle('pv-cx-failure',!!error)
     cxInfo.textContent=error||(busy==='esp'?'正在计算静电势…':busy?'正在生成 ChimeraX 表面…':'')
   })
-  const appearance=el('div',styles,'pv-row pv-appearance')
-  const normal=make('button',appearance,'标准光照',()=>run('标准光照'))
-  normal.id='pv-normal'
-  const outline=make('button',appearance,'插画描边',()=>run('插画描边'))
-  outline.id='pv-outline'
-  outline.title='添加黑色轮廓、平光和接触阴影。ChimeraX 表面或静电势会切回普通表面。'
-  const weight=el('label',styles,'pv-outline-width')
-  el('span',weight,'','描边粗细')
-  const width=el('input',weight,'')
-  width.id='pv-outline-width'
-  width.type='range';width.min='1';width.max='4';width.step='1'
-  const indicator=el('output',weight,'')
-  indicator.setAttribute('for',width.id)
-  width.oninput=()=>{
-    indicator.textContent=width.value
-    v.setAppearance({...v.appearance,outlineWidth:Number(width.value)})
-    v.render()
-  }
-  const retry=make('button',styles,'',()=>{
+  const retry=make('button',source,'',()=>{
     const ids=[...overrides.keys()]
     overrides.clear()
     paint()
@@ -228,22 +189,8 @@
   })
   retry.id='pv-reset-overrides'
   retry.title='仅移除局部显示方式，保留已染颜色和选区'
-  const colour=el('div',styles,'pv-row pv-colour')
-  const ribbonChoice=el('select',colour,'')
-  ribbonChoice.setAttribute('aria-label','丝带配色')
-  ribbonChoice.id='pv-ribbon'
-  ribbonChoice.add(new Option('翡翠绿','#249c81'))
-  ribbonChoice.add(new Option('彩虹色','spectrum'))
-  colour.prepend('丝带配色')
-  const customTint=new Option('自定义颜色','custom')
-  customTint.disabled=true
-  ribbonChoice.add(customTint)
-  let ribbonColor=ribbonChoice.value
-  ribbonChoice.onchange=()=>{ribbonColor=ribbonChoice.value;tint='';paint()}
-  // Selection and color belong together. The tree owns branch visibility.
-  const showAll=make('button',source,'显示全部',showAllAtoms)
-  showAll.id='pv-show'
-  showAll.title='显示隐藏的原子'
+  // Keep legacy scene colors readable without a second palette.
+  let ribbonColor='#249c81'
   source.append($('paints'))
   const external=group(right,'apps','软件联动')
   external.id='pv-software'
@@ -253,7 +200,7 @@
   $('launch').title='软件中心、模拟与回放'
   const exporting=group(snapshots,'download','PyMOL · 独立视角',false)
   exporting.append($('ray'))
-  right.prepend(title,source.parentElement,styles.parentElement,measurePanel.parentElement)
+  right.prepend(title,source.parentElement,measurePanel.parentElement)
   right.append(examples.parentElement)
   const related=group(right,'file','数据与附件',false)
   related.append($('flowFiles'))
@@ -410,49 +357,21 @@
     $('ruler').title=ruling?'取消测距':chosen.size===2?'测量所选两个原子的距离':'依次点选两个原子测距'
     $('dropColor').disabled=!dyes.size||!!chosen.size&&![...chosen].some(i=>dyes.has(i))
     $('dropColor').title=chosen.size?'恢复选区原色':'恢复全部原色'
-    const look=v.appearance
-    normal.setAttribute('aria-pressed',String(!look.illustrative))
-    outline.setAttribute('aria-pressed',String(look.illustrative))
-    weight.hidden=!look.illustrative
-    width.value=String(look.outlineWidth)
-    if(indicator.textContent!==width.value)indicator.textContent=width.value
     retry.hidden=!overrides.size
     retry.textContent='清除局部样式 · '+overrides.size+' 个原子'
-    if(!isMulti()&&ribbonChoice.value!=='custom')ribbonColor=ribbonChoice.value
-    customTint.hidden=!tint
-    ribbonChoice.value=tint?'custom':ribbonColor
     if(lastModel!==model.options[idx]){
       lastModel=model.options[idx]
       refreshBookmarks()
     }
-    showAll.hidden=!hiddenAtoms.size
-    colour.hidden=mode!==0
+    updateRecovery(v.treeStatus())
     if(chosen.size||hiddenAtoms.size)source.parentElement.open=true
     if(ruling)measurePanel.parentElement.open=true
     if(isMulti())reflectTarget()
   }
   let lastModel
   v.watchTree(status=>{
-    normal.setAttribute('aria-pressed',String(!status.outline))
-    outline.setAttribute('aria-pressed',String(status.outline))
-    weight.hidden=!status.outline
-    const kind=status.mainType??status.type
-    for(const [b,key] of [[cxPlain,'plain'],[cxEsp,'esp']]){
-      const on=status.visible&&kind==='chimerax-surface'&&v.appearance.cxSurface===key
-      b.classList.toggle('active',on)
-      b.setAttribute('aria-pressed',String(on))
-      const native=nativePanel.shadowRoot?.querySelectorAll('.bd-native-shortcuts button')[key==='plain'?0:1]
-      native?.setAttribute('aria-pressed',String(on))
-    }
     $('save').disabled=!status.visible
-    treeRecovery.hidden=status.visible
-    unhide.hidden=!status.representations
-    restoreTree.hidden=!!status.representations
-    for(const [i,b] of Array.from($('styles').children).entries()){
-      const on=status.visible&&['cartoon','ball-and-stick','spacefill','line','molecular-surface'][i]===kind
-      b.classList.toggle('active',on)
-      b.setAttribute('aria-pressed',String(on))
-    }
+    updateRecovery(status)
   })
   function openPane(id){
     if(!['tools','snapshots','reference'].includes(id))throw Error('未提供该面板。')
@@ -460,7 +379,10 @@
     const target=id==='tools'?right:panels.get(id)
     if(!target.getClientRects().length)throw Error('未能打开面板。')
   }
-  window.viewerLayout={row,sequence,refresh,closePane:()=>switchPane(''),openPane,ribbon:()=>isMulti()||ribbonChoice.value==='custom'?ribbonColor:ribbonChoice.value}
+  window.viewerLayout={row,sequence,refresh,closePane:()=>switchPane(''),openPane,ribbon:()=>ribbonColor,
+    canRibbon:()=>ribbonAvailable,
+    restoreRibbon(color){if(['#249c81','spectrum'].includes(color))ribbonColor=color},
+    surfaceBusy:()=>cxInfo.dataset.busy}
   const nativePanel=el('div',stage,'pv-native-panel')
   nativePanel.id='pv-native'
   const top=el('div',center,'pv-native-bar')
@@ -503,13 +425,6 @@
   folder.id='pv-folder'
   const comparison=BioMol.mountComparisonPanel(references,v,()=>rotate(false))
   window.viewerLayout.comparison=comparison
-  const toolsTarget=el('label',styles,'pv-row pv-colour','作用范围')
-  styles.prepend(toolsTarget)
-  const selectTarget=el('select',toolsTarget,'')
-  selectTarget.id='pv-tools-target'
-  selectTarget.translate=false
-  selectTarget.onchange=()=>comparison.choose(selectTarget.value)
-  const shapeNames=['cartoon','ball-and-stick','spacefill','line','surface']
   const isMulti=()=>{
     const {rows}=comparison.snapshot()
     return rows.length>1||rows.length===1&&rows[0].id!=='main'
@@ -520,42 +435,17 @@
     if(spin||!isMulti()&&!selected.some(r=>r.spinning))return oldSpin(e)
     comparison.manual('animation',[selected.every(r=>r.spinning)?'stop-spin':'spin'])
   }
-  for(const [i,button] of Array.from($('styles').children).entries()){
-    const primaryClick=button.onclick
-    button.onclick=e=>isMulti()?comparison.manual('style',[shapeNames[i]]):primaryClick(e)
-  }
-  const primaryRibbon=ribbonChoice.onchange
-  ribbonChoice.onchange=e=>isMulti()?comparison.manual('color',[ribbonChoice.value==='spectrum'?'sequence-id':'green']):primaryRibbon(e)
-  let optionsKey=''
   function reflectTarget(){
-    const {target,options,selected,busy}=comparison.snapshot()
     rotation()
-    toolsTarget.hidden=!isMulti()
-    selectTarget.disabled=turn.disabled=busy
-    const k=JSON.stringify(options)
-    if(optionsKey!==k){
-      optionsKey=k
-      selectTarget.replaceChildren(...options.map(o=>new Option(o.text,o.value)))
-    }
-    selectTarget.value=target
-    const restrict=target&&target!=='main'
-    for(const [b,kind] of [[cxPlain,'plain'],[cxEsp,'esp']]){
-      b.disabled=!!restrict||busy||cxInfo.dataset.busy===kind
-      const native=nativePanel.shadowRoot?.querySelectorAll('.bd-native-shortcuts button')[kind==='plain'?0:1]
-      if(native)native.disabled=b.disabled
-    }
-    for(const [i,b] of Array.from($('styles').children).entries()){
-      b.disabled=busy||i===0&&(isMulti()?selected.some(r=>!r.polymer):!ribbonAvailable)
-      if(!isMulti())continue
-      const on=selected.every(r=>r.type===shapeNames[i])
-      b.classList.toggle('active',on)
-      b.setAttribute('aria-pressed',String(on))
-    }
-    if(isMulti()){
-      colour.hidden=!selected.every(r=>['cartoon','backbone','ribbon','tube','putty'].includes(r.type))
-      ribbonChoice.value=selected.every(r=>r.color==='green')?'#249c81':selected.every(r=>r.color==='sequence-id')?'spectrum':'custom'
-      customTint.hidden=ribbonChoice.value!=='custom'
-    }
+    turn.disabled=comparison.snapshot().busy
+  }
+  // Whole-model local masks and the temporary measuring view must be
+  // dismissed before changing the underlying representation.
+  window.viewerLayout.changeStyle=value=>{
+    const name=({cartoon:'丝带','ball-and-stick':'球棍',spacefill:'空间填充',line:'线框',surface:'表面'})[value]
+    if(name&&!isMulti()&&(ruling||overrides.size===atoms.length||tint||v.appearance.cxSurface))
+      return timeCommand(name,()=>run(name))
+    return comparison.manual('style',[value])
   }
   comparison.subscribe(reflectTarget)
   v.watchTree(reflectTarget)

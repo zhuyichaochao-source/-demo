@@ -142,7 +142,7 @@
     mode=s.mode;tint=s.tint
     if(['atom','res','chain'].includes(s.scope))scope.value=s.scope
     v.setAppearance(s.appearance)
-    if($('pv-ribbon')&&['#249c81','spectrum'].includes(s.ribbon))$('pv-ribbon').value=s.ribbon
+    window.viewerLayout?.restoreRibbon?.(s.ribbon)
     for(const [k,c] of s.dyes)dyes.set(k,c)
     for(const [k,kind] of s.styles)overrides.set(k,kind)
     for(const k of s.hidden)hiddenAtoms.add(k)

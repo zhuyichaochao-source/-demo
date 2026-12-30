@@ -82,10 +82,21 @@ def open_state_tree(p):
     p.wait("nodes().length>0")
 
 
+def native_style(p,value):
+    selector='#'+value if value.startswith('pv-') else '[data-bd-value="'+value+'"]'
+    p.js("""(()=>{const b=$('pv-native').shadowRoot.querySelector(%s)
+      if(!b||b.disabled)throw Error('Unavailable style '+%s)
+      b.click();return true})()"""%(json.dumps(selector),json.dumps(value)))
+    p.wait("!viewerLayout.comparison.snapshot().busy")
+    p.js('v.ready()')
+    if value in ('pv-outline','pv-normal'):
+        p.wait("v.treeStatus().outline==="+str(value=='pv-outline').lower())
+
+
 def show_tools(p):
     if p.js("$('pv-extra-tools').hidden"):
         p.click('#pv-tools')
-    p.wait("""$('pv-tools').getAttribute('aria-expanded')==='true' && $('styles').getClientRects().length===1
+    p.wait("""$('pv-tools').getAttribute('aria-expanded')==='true' && $('scope').getClientRects().length===1 && !$('styles') && !$('pv-tools-target')
         && $('pv-panel-settings').hidden && $('pv-panel-snapshots').hidden""")
 
 
@@ -173,8 +184,8 @@ def exercise(p):
     p.js("""leftPanel().querySelector('button:is([title="全部移除"],[title="Remove All"])').click()""")
     p.wait("v.treeStatus().empty && !v.representations")
     show_tools(p)
-    p.wait("!document.querySelector('.pv-recovery').hidden && $('save').disabled")
-    p.click('.pv-recovery button:first-child')
+    p.wait("!$('pv-show').hidden && $('save').disabled")
+    p.click('#pv-show')
     p.wait("v.treeStatus().visible && $('focus').disabled && !$('save').disabled")
     p.js("choose([1,2]);v.ready()")
     before_focus=p.js("v.getView()")
@@ -255,10 +266,10 @@ def exercise(p):
     click('mdClose',"!$('mdStudio').open")
     click('go',"document.activeElement===field")
     show_tools(p)
-    click('pv-outline',"v.appearance.illustrative")
+    native_style(p,'pv-outline')
     p.js("window.requestCount=routes.length")
     click('ray',"$('log').textContent.includes('导出当前视角 PNG') && routes.length===requestCount")
-    click('pv-normal',"!v.appearance.illustrative")
+    native_style(p,'pv-normal')
     p.js("clearPick();v.ready()")
     click('geometryOpen',"!$('geometryPanel').hidden")
     click('geomMeasure',"$('geoMetric').value==='coordinates' && $('geoScope').value==='all'")

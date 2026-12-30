@@ -192,7 +192,7 @@ window.deskLink = (() => {
     if(typeof s.inputName==='string'&&s.inputName!==v.inputName?.()){
       try{v.restoreInputName?.(s.inputName)}catch(e){msg(e.message)}
     }
-    if($('pv-ribbon')&&['#249c81','spectrum'].includes(s.ribbon))$('pv-ribbon').value=s.ribbon
+    window.viewerLayout?.restoreRibbon?.(s.ribbon)
     if([...scope.options].some(o=>o.value===s.scope))scope.value=s.scope
     ;[chosen,hiddenAtoms].forEach((set,i)=>{
       set.clear()

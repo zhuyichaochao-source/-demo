@@ -57,6 +57,17 @@ def exercise(p):
         assert receipt['verification']==dict(check='panel',panel=panel),receipt
         if panel=='state_tree':
             p.wait("$('pv-native').shadowRoot.querySelectorAll('.msp-tree-row').length>0")
+        if panel=='viewer_help':
+            p.js("""window.helpPanel=$('pv-native').shadowRoot.querySelector('.msp-layout-left')
+                helpPanel.querySelectorAll('.msp-control-group-header button').forEach(b=>b.click())
+                true""")
+            p.wait("helpPanel.innerText.includes('鼠标中键') && helpPanel.innerText.includes('锁定鼠标指针')")
+            chinese=p.js("helpPanel.innerText")
+            assert not p.js("/[a-z]{2,}/i.test(helpPanel.innerText.replace(/Ctrl|Shift|PNG/g,''))")
+            p.click('#pv-language')
+            p.wait("helpPanel.innerText.includes('middle mouse button') && !/[一-鿿]/.test(helpPanel.innerText)")
+            p.click('#pv-language')
+            p.wait("helpPanel.innerText==="+json.dumps(chinese))
         if panel=='volseg':
             p.wait("$('pv-native').shadowRoot.querySelector('.msp-layout-left').innerText.includes('EMD-1832')")
         if close:

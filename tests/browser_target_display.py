@@ -66,9 +66,9 @@ def exercise(page,commands):
     page.click('.pv-reference button')
     page.wait("!$('pv-folder').disabled && bd('#bd-display-target')?.value==='ref1' && row('ref1')?.visible")
     def scope_options():
-        menus=page.js("""[bd('#bd-display-target'),$('pv-structure-target'),$('pv-tools-target')]
+        menus=page.js("""[bd('#bd-display-target'),$('pv-structure-target')]
           .map(el=>Array.from(el.options,o=>[o.value,o.text]))""")
-        assert menus[0]==menus[1]==menus[2],menus
+        assert menus[0]==menus[1],menus
         return menus[0]
     choices=scope_options()
     assert [k for k,_ in choices]==['main','ref1','all'] and choices[-1][1]=='全部结构（2）',choices
@@ -139,8 +139,8 @@ def exercise(page,commands):
     page.click('#pv-spin')
     page.wait("!row('ref1').spinning")
     page.click('#pv-tools')
-    page.wait("!$('pv-extra-tools').hidden && $('pv-tools-target').value==='ref1'")
-    page.click('#pv-surface')
+    page.wait("!$('pv-extra-tools').hidden && !$('pv-tools-target') && bd('#bd-display-target').value==='ref1'")
+    button('surface')
     page.wait("row('ref1').type==='surface' && row('main').type==='cartoon' && !viewerLayout.comparison.snapshot().busy")
     page.click('#pv-tools')
     run('对照 1 管状丝带','structure_style','ref1','tube')

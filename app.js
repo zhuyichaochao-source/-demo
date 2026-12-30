@@ -126,12 +126,6 @@ window.bioSelection?.track()
 window.geometryUI?.refresh()
 v.setStyle({},modeStyle(colors[tint]))
 decorate();v.render()
-Array.from($('styles').children).forEach((b,i)=>{
- const {surface,cxSurface}=v.appearance||{}
- const active=cxSurface?b.id===(cxSurface==='esp'?'pv-cx-esp':'pv-cx-surface'):(surface?4:mode)===i
- b.classList.toggle('active',active)
- b.setAttribute('aria-pressed',String(active))
-})
 }
 function rotate(on){const changed=spin!==on;spin=on;if(changed)window.recommendations?.record(on?'rotate':'stop');v.spin(on?'y':false,.6);document.querySelector('.float').lastChild.classList.toggle('active',on)}
 function reset(){
@@ -164,9 +158,6 @@ window.bioFlow?.syncSession?.()
 if(!sameAtoms){
  let count=0
  ribbonAvailable=a.some(p=>p.atom==='CA'&&!p.hetflag&&++count===4)
- const ribbon=$('styles').children[0]
- ribbon.disabled=!ribbonAvailable
- ribbon.title=ribbonAvailable?'':ribbonHint
  mode=ribbonAvailable?0:1;tint=''
  window.deskActivity?.clear()
 }
@@ -217,7 +208,6 @@ function run(action,fromModel=false){
  window.deskActivity?.color(indices(atoms).filter(i=>!dyes.has(i)),colors[color])
  paint();msg(color?'已换成'+color+'色':'已恢复默认配色')
 }
-labels.forEach(s=>{let b=document.createElement('button');b.textContent=s;b.onclick=()=>timeCommand(s,()=>run(s));$('styles').append(b)})
 document.querySelectorAll('.float button').forEach((b,i)=>b.onclick=()=>[()=>v.zoom(1.25),()=>v.zoom(.8),reset,()=>rotate(!spin)][i]())
 model.onchange=()=>{
  stop()

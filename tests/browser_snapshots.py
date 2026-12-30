@@ -1,7 +1,7 @@
 """Local snapshots, native session files and recovery. No app or model service."""
 import threading
 from http.server import ThreadingHTTPServer
-from browser_buttons import Static, INSTRUMENT, browser, assert_camera, open_state_tree, show_snapshots, show_tools, wait_native
+from browser_buttons import native_style, Static, INSTRUMENT, browser, assert_camera, open_state_tree, show_snapshots, show_tools, wait_native
 
 
 def exercise(p):
@@ -15,10 +15,10 @@ def exercise(p):
         document.addEventListener('click',e=>{if(e.target.download)window.lastFile=blobs[e.target.href]},true)
         load(1);v.ready()""")
     show_tools(p)
-    p.click('#styles button:nth-child(3)')
-    p.click('#pv-outline')
-    p.wait("$('pv-outline-width').getClientRects().length")
-    p.js("$('pv-outline-width').value=2;$('pv-outline-width').dispatchEvent(new Event('input'));v.ready()")
+    native_style(p,'spacefill')
+    native_style(p,'pv-outline')
+    p.wait("$('pv-native').shadowRoot.querySelector('#pv-outline-width').getClientRects().length")
+    p.js("$('pv-native').shadowRoot.querySelector('#pv-outline-width').value=2;$('pv-native').shadowRoot.querySelector('#pv-outline-width').dispatchEvent(new Event('input',{bubbles:true}));v.ready()")
     assert p.js("v.captureState().snapshot.canvas3d.props.postprocessing.outline.params.scale===2")
     p.js("v.ready()")
     open_state_tree(p)
@@ -33,7 +33,7 @@ def exercise(p):
     p.click('#bd-add-snapshot')
     p.wait("done()&&records().length===1&&records()[0].querySelector('img').naturalWidth")
     show_tools(p)
-    p.click('#pv-normal')
+    native_style(p,'pv-normal')
     p.js("clearPick();showAllAtoms();v.rotate(33,'x');v.ready()")
     show_snapshots(p)
     p.click('#bd-add-snapshot')

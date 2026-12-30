@@ -110,7 +110,7 @@ export function createStateViewer(host,context){
     host.dispatchEvent(new CustomEvent('biodesk-preset',{detail:{primary,type,lit}}))
     invalidate()
   }
-  async function relight(on){
+  async function relight(on,width=1){
     // The lighting pass is global. Set only ignoreLight so per-model
     // animation parameters are not reset by Mol* component defaults.
     const update=state.build()
@@ -120,7 +120,7 @@ export function createStateViewer(host,context){
         update.to(ref).update(old=>{old.type.params.ignoreLight=on})
     }
     if(update.editInfo.count)await update.commit({revertOnError:true,doNotUpdateCurrent:true})
-    lighting(gl,on,1,false)
+    lighting(gl,on,width,status().mainType==='spacefill')
     onPreset([],null,on?'illustrative':'default')
     gl.requestDraw()
   }

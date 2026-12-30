@@ -211,10 +211,9 @@ function nativeSelectionFixture(model){
 test('quick styles preserve the native selection without replacing dyed atom colors',async()=>{
   const {get,styles,run,renderer}=nativeSelectionFixture(0)
   run('dye([1],colors.绿);choose(indices(atoms))')
-  const buttons=get('styles').children
   const expected=[['cartoon'],['stick','sphere'],['sphere'],['line']]
   for(const [i,keys] of expected.entries()){
-    await buttons[i].onclick()
+    await run('run(labels['+i+'])')
     assert.equal(run('mode'),i)
     assert.deepEqual(renderer.selected,Array.from({length:327},(_,k)=>k))
     assert.deepEqual(Object.keys(renderer.baseStyle),keys)
@@ -235,7 +234,7 @@ test('quick styles replace model-wide overrides, preserve partial edits and reap
   const applied=[]
   window.bioRenderer.setQuickStyle=i=>applied.push(i)
   call('show_as','all','spheres')
-  await get('styles').children[3].onclick()
+  await run("run('线框')")
   assert.equal(run('overrides.size'),0)
   assert.equal(styles.size,0)
   call('show_as','B','sticks')
@@ -423,19 +422,18 @@ test('quick plans stop on failed or superseded surface requests before executing
   }
 })
 
-test('the ribbon button reflects model compatibility and a rejected request leaves styles intact',()=>{
+test('ribbon availability reflects model compatibility and a rejected request leaves styles intact',()=>{
   const {get,call,run,window}=fixture()
-  const ribbon=get('styles').children[0],loads=[]
+  const loads=[]
   window.bioRenderer.use=(_model,label,sameAtoms)=>loads.push([label,sameAtoms])
-  assert.equal(ribbon.disabled,true)
-  assert.match(ribbon.title,/Cα/)
+  assert.equal(run('ribbonAvailable'),false)
+  assert.match(run('ribbonHint'),/Cα/)
   call('show_as','all','spheres')
   run("run('丝带')")
   assert.equal(run('mode'),1)
   assert.equal(run('overrides.size'),12)
   run('load(0);load(0,true)')
-  assert.equal(ribbon.disabled,false)
-  assert.equal(ribbon.title,'')
+  assert.equal(run('ribbonAvailable'),true)
   assert.deepEqual(loads,[['first',false],['first',true]])
 })
 
