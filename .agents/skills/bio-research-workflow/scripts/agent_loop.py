@@ -32,9 +32,9 @@ WEB_JSON_PROTOCOL = """当前网页宿主使用 JSON 路由。按本轮菜单用
 WEB_NATIVE_PROTOCOL = """当前网页宿主使用原生工具。文档中的 JSON 路由和调用示例仅供理解操作含义，不能作为本轮输出格式。按当前函数声明调用工具，仅在提供 use 函数时先选软件，最终直接答复。"""
 
 
-def host_protocol() -> str:
+def host_protocol(document=None) -> str:
     """The standalone driver uses the protocol embedded in its own document."""
-    skill = default_skill()
+    skill = default_skill() if document is None else document
     marker = "```"
     blocks = skill.split("\n" + marker + "markdown\n")
     if len(blocks) == 2:
@@ -127,13 +127,68 @@ def system_prompt(menu: str, *, request: str = '', product_root: Path | None = N
     return '\n'.join(x for x in parts if x)
 
 
-def native_guidance() -> str:
+def native_guidance(rules=None) -> str:
     """Share the standalone decision rules without requesting JSON actions."""
     # The pinned protocol has wire-specific bullets for use, answer, summary and recall.
     # Keep the evidence rule, receipt rule, and all the checks after recall.
-    intro, _, receipt, _, _, _, checks = host_protocol().split('\n- ', 6)
+    intro, _, receipt, _, _, _, checks = (rules or host_protocol()).split('\n- ', 6)
     evidence = intro.split('\n\n', 1)[1].removeprefix('每轮返回一个 JSON 对象。')
     return '\n- '.join((evidence, receipt, checks))
+
+
+def module_names(ctx, menu, web_mode):
+    """Use only capabilities and visible state. No matching on the request or file text."""
+    ws = menu.get('workspace', {})
+    if 'structure_style' in ws:
+        yield '工作区与名称'
+    if 'structure_style' in ws or ctx.get('files') or ctx.get('inside_pymol'):
+        yield '文件身份核对'
+    if 'structure_style' in ws:
+        yield '结构显示与比较'
+    if web_mode:
+        yield '网页与选区'
+    if 'panel' in ws:
+        yield '组件与工具发现'
+    if ctx.get('geometry') or ctx.get('files') or 'measure' in menu.get('pymol', {}):
+        yield '附件与测量'
+    if any(k in menu for k in ('vmd','namd','charmm','openmm','gromacs','blast')):
+        yield '轨迹与数据'
+    if web_mode or any(ctx.get('inside_'+k) for k in ('pymol','vmd','chimerax')):
+        yield '历史与确认'
+    if ctx.get('inside_pymol'):
+        yield 'PyMOL 桌面'
+    if 'chimerax' in menu:
+        yield 'ChimeraX 独立窗口'
+    if ctx.get('inside_vmd'):
+        yield 'VMD 独立窗口'
+
+
+def turn_guidance(ctx, menu, labels, *, web_mode, panels, boundary):
+    """One immutable Skill snapshot for both wire formats and fallback."""
+    document = default_skill()
+    rules = host_protocol(document)
+    sections = {}
+    for part in document.split('\n## ')[1:]:
+        name, _, body = part.partition('\n')
+        if not body.strip() or name in sections:
+            raise ValueError('内置工作流模块为空或重复。')
+        sections[name] = body.strip()
+    keys = tuple(module_names(ctx, menu, web_mode))
+    if not all(k in sections for k in keys):
+        raise ValueError('当前宿主所需的内置工作流模块不完整。')
+    place = next((title for key, title in [('pymol','PyMOL 桌面'), ('chimerax','ChimeraX 面板'), ('vmd','VMD 桌面')]
+                  if ctx.get('inside_'+key)), 'BioDesk 网页')
+    parts = ['当前窗口：' + place, '本轮可选软件：' + labels]
+    for key in keys:
+        parts.append('【' + key + '】' + sections[key])
+    if 'panel' in menu.get('workspace', {}):
+        parts.append('当前组件 ID 与名称：' + '、'.join(k + '=' + v for k,v in panels.items()))
+    if web_mode:
+        parts.append(boundary.strip())
+    shared = '\n'.join(parts)
+    json_mode = rules + shared + '\n每轮只输出一个 JSON 对象，不要用代码块。'
+    native = native_guidance(rules) + shared
+    return json_mode, native, ('共同规则', *keys)
 
 
 def compact(value) -> str:
