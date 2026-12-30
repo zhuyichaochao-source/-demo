@@ -2,6 +2,10 @@
 
 BioDesk 2.1.0 在网页与 VS Code 中统一使用原生 Mol* 查看器。新项目默认打开内置的 1CRN（Crambin）。两端共用科研工作流和本机 Python 服务。直接打开网页可手动查看内置示例。使用数据分析、模型或桌面联动时，请通过本机启动器进入。
 
+## 下载 2.1.0
+
+[网页工作台](https://github.com/zhuyichaochao-source/-demo/raw/refs/heads/2.1.0/downloads/BioDesk-Web-2.1.0.zip) · [VS Code 插件](https://github.com/zhuyichaochao-source/-demo/raw/refs/heads/2.1.0/downloads/BioDesk-2.1.0.vsix) · [Codex 安装包](https://github.com/zhuyichaochao-source/-demo/raw/refs/heads/2.1.0/downloads/install-biodesk-vscode.zip) · [SHA-256 校验值](downloads/SHA256SUMS)
+
 ## 快速开始
 
 推荐 Python 3.12。下载版包含前端库和服务代码。首次使用数据功能时，在解压后的 BioDesk-Web 目录中为项目准备数据依赖。以下命令适用于 macOS 和 Linux。
