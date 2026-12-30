@@ -127,12 +127,20 @@ def exercise(page, commands, requests):
     original = read_scene(page)
     view = page.js('v.getView()')
     x,y = page.js('(()=>{const r=v.getCanvas().getBoundingClientRect();return [r.x+r.width*.67,r.y+r.height*.5]})()')
-    # A middle drag always moves the camera, even under the target overlay.
-    page.call('Input.dispatchMouseEvent',type='mousePressed',x=x,y=y,button='middle',buttons=4,clickCount=1)
-    for delta in (3,12,32,50):
-        page.call('Input.dispatchMouseEvent',type='mouseMoved',x=x+delta,y=y-delta/2,button='middle',buttons=4)
-    page.call('Input.dispatchMouseEvent',type='mouseReleased',x=x+50,y=y-25,button='middle',buttons=0,clickCount=1)
-    page.wait("Math.hypot(...v.getView().slice(0,3).map((v,i)=>v-"+json.dumps(view[:3])+"[i]))>.1")
+    # Pan by exactly the CSS pointer displacement at the camera target plane.
+    # A single mousemove used to be discarded as the start of the gesture.
+    x,y=round(x),round(y)
+    for path in [[(50,-25)], [(-18,9),(-32,16),(-50,25)]]:
+        anchor=page.js('v.referenceCameraTarget()')
+        page.call('Input.dispatchMouseEvent',type='mousePressed',x=x,y=y,button='middle',buttons=4,clickCount=1)
+        for dx,dy in path:
+            page.call('Input.dispatchMouseEvent',type='mouseMoved',x=x+dx,y=y+dy,button='middle',buttons=4)
+        page.call('Input.dispatchMouseEvent',type='mouseReleased',x=x+dx,y=y+dy,button='middle',buttons=0,clickCount=1)
+        page.wait(f"""(()=>{{
+            const target=v.referenceCameraTarget(), delta=v.dragVector(target,{dx},{dy})
+            return Math.hypot(...target.map((v,i)=>v+delta[i]-{json.dumps(anchor)}[i]))<.001
+        }})()""")
+    assert math.dist(view[:3],page.js('v.getView().slice(0,3)'))<.001
     assert math.dist(view[3:],page.js('v.getView().slice(3)'))<.001
     check_shift(original,read_scene(page),'all',ZERO)
     page.js("v.setView("+json.dumps(view)+");v.ready()")
