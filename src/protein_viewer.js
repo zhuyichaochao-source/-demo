@@ -2,7 +2,8 @@
 import {createElement as h,Fragment,Children,cloneElement} from 'react'
 import {createRoot} from 'react-dom/client'
 import {flushSync} from 'react-dom'
-import {map} from 'rxjs'
+import {map,mergeMap} from 'rxjs'
+import {ButtonsType,ModifiersKeys} from 'molstar/lib/mol-util/input/input-observer'
 import {ViewerLeftPanel} from './viewer_help'
 import {createViewerSpec} from 'molstar/lib/apps/viewer/plugin-spec'
 import {ViewerAutoPreset} from 'molstar/lib/apps/viewer/presets'
@@ -38,10 +39,23 @@ function shadowHover(context){
   }))
 }
 
+function anchorMiddlePan({canvas,input}){
+  // Mol* marks the first mousemove as the drag origin. Seed only middle
+  // drags at the actual press so even one mousemove pans the full distance.
+  // InputObserver reports dx/dy as fractions of the CSS canvas dimensions.
+  input.drag=input.drag.pipe(mergeMap(e=>{
+    if(!e.isStart||e.buttons!==ButtonsType.Flag.Auxilary||!ModifiersKeys.areNone(e.modifiers)||e.useDelta)return [e]
+    const dx=e.dx*canvas.clientWidth,dy=e.dy*canvas.clientHeight
+    const press={...e,x:e.x-dx,y:e.y-dy,pageX:e.pageX-dx,pageY:e.pageY-dy,dx:0,dy:0}
+    return [press,{...e,isStart:false}]
+  }))
+}
+
 export function createProteinViewer(context,light){
   const {canvas}=context
   let mounted=false,viewRoot
   shadowHover(context)
+  anchorMiddlePan(context)
   const spec=createViewerSpec({
     layoutIsExpanded:false,layoutShowRemoteState:false,
     viewportShowExpand:false,viewportShowToggleFullscreen:false
