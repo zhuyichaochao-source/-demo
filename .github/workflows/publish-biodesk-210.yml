@@ -7,7 +7,7 @@ permissions:
   contents: write
 jobs:
   release:
-    if: github.repository == 'zhuyichaochao-source/-demo' && github.event.before == '21a2153217d671ab704b2454fea1969945405608'
+    if: github.repository == 'zhuyichaochao-source/-demo' && github.event.before == '4ee1524102cf5379cc0e90f56f0158403ead306c'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -18,9 +18,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          gh api -H "Accept: application/vnd.github.raw+json" "repos/$GH_REPO/contents/downloads/BioDesk-Web-2.1.0.zip?ref=21a2153217d671ab704b2454fea1969945405608" > BioDesk-Web-2.1.0.zip
+          curl --fail --silent --show-error --retry 3 -H "Accept: application/vnd.github.raw+json" "https://api.github.com/repos/$GH_REPO/git/blobs/f30dce11da54ff4c318a2c1609df69129c8b0baf" --output BioDesk-Web-2.1.0.zip
           echo "6f7652ec83f6942ecb20674067f357e349ba1fd94f8aa7119a55f48956ece06d  BioDesk-Web-2.1.0.zip" | sha256sum --check
-          gh api -H "Accept: application/vnd.github.raw+json" "repos/$GH_REPO/contents/downloads/BioDesk-2.1.0.vsix?ref=21a2153217d671ab704b2454fea1969945405608" > BioDesk-2.1.0.vsix
+          curl --fail --silent --show-error --retry 3 -H "Accept: application/vnd.github.raw+json" "https://api.github.com/repos/$GH_REPO/git/blobs/d84308b3aa01b9091efb0df167a538ccd6172c15" --output BioDesk-2.1.0.vsix
           echo "1a7451f60e496f031bf8135d6bc8b1e2a838098858ab220780a85cfa5ee8fd2d  BioDesk-2.1.0.vsix" | sha256sum --check
           cat > notes.md <<'EOF'
           ## BioDesk 2.1.0
