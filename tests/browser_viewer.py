@@ -1,7 +1,7 @@
 """Check the standalone web layout via Chromium, with no model credentials."""
 import threading
 from browser_smoke import QuietHandler, browser, server
-from browser_buttons import assert_camera, open_state_tree, show_snapshots, show_tools, wait_native
+from browser_buttons import native_style, assert_camera, open_state_tree, show_snapshots, show_tools, wait_native
 
 
 def resize(p, width, height):
@@ -26,7 +26,7 @@ def exercise(p):
     p.wait('originalCanvas.clientWidth==='+str(width))
     assert p.js("document.documentElement.lang==='zh-CN'")
     p.click('#pv-language')
-    assert p.js("document.documentElement.lang==='en' && $('styles').children[1].textContent==='Ball & stick'")
+    assert p.js("document.documentElement.lang==='en' && nativeRoot.querySelector('[data-bd-value=ball-and-stick]').textContent==='Ball & stick' ")
     # Tree, viewport and structure controls share a single native Mol* plugin.
     p.wait("nodes().length===5&&nodes()[4].innerText.includes('Cartoon')")
     assert p.js("v.treeStatus().visible&&v.count===327")
@@ -46,8 +46,9 @@ def exercise(p):
     p.js("choose([0]);clearPick();v.ready()")
     assert p.js("!v.representations")
     show_tools(p)
-    p.click('#styles button:first-child')
-    p.wait("v.representations===1&&nodes().length===5")
+    p.click('#pv-show')
+    # Mol* may keep a separate Measurements root after a selection.
+    p.wait("v.representations===1 && v.treeStatus().mainType==='cartoon' && $('pv-show').hidden")
     p.click('#pv-language')
     p.wait("document.documentElement.lang==='zh-CN'&&nodes()[1].innerText.includes('模型')")
     assert p.js("""!$('pv-more') && !document.querySelector('.pv-pick,.pv-style') &&
@@ -70,14 +71,14 @@ def exercise(p):
     assert p.js("dyes.size===7 && !chosen.size && $('selection').disabled")
     p.click('#undoColor')
     assert p.js('!dyes.size')
-    p.click('#styles button:nth-child(2)')
-    assert p.js("mode===1 && $('pv-ribbon').parentElement.hidden")
+    native_style(p,'ball-and-stick')
+    assert p.js("mode===1 && !$('pv-ribbon')")
     p.js("choose(indices(atoms));true")
     for n,kind in [(4,'line'),(3,'spacefill'),(2,'ball-and-stick'),(1,'cartoon')]:
-        p.click(f'#styles button:nth-child({n})')
+        native_style(p,kind)
         assert p.js("v.ready().then(()=>[v.treeStatus().type,v.representations,chosen.size])")==[kind,1,327]
     p.js("clearPick();localStyle(indices(atoms),'sphere');v.ready()")
-    p.click('#styles button:nth-child(2)')
+    native_style(p,'ball-and-stick')
     assert p.js("v.ready().then(()=>!overrides.size&&v.treeStatus().type==='ball-and-stick')")
     p.click('#pv-close-tools')
     p.wait("$('pv-extra-tools').hidden && v.fullViewer && v.getCanvas()===originalCanvas && nativeRoot.contains(originalCanvas)")
@@ -108,14 +109,13 @@ def exercise(p):
     p.wait("$('pv-chain').options.length===3 && v.count===12")
     p.js("v.ready()")
     open_state_tree(p)
-    assert p.js("$('styles').firstElementChild.disabled")
+    assert p.js("nativeRoot.querySelector('[data-bd-value=cartoon]').disabled")
     p.click('#pv-language')
-    assert p.js("Array.from(document.querySelectorAll('.pv-appearance button'),b=>b.id)")==[
-        'pv-cx-surface','pv-cx-esp','pv-normal','pv-outline']
+    assert p.js("!$('styles') && nativeRoot.querySelectorAll('.bd-native-shortcuts button,.bd-light button').length===4")
     show_tools(p)
-    p.click('#styles button:nth-child(3)')
-    p.click('#pv-outline')
-    p.wait("v.count===12&&nodes().length===5&&nodes()[4].innerText.includes('Spacefill')")
+    native_style(p,'spacefill')
+    native_style(p,'pv-outline')
+    p.wait("v.count===12&&Array.from(nodes()).some(n=>n.innerText.includes('Spacefill'))")
     assert p.js("v.ready().then(()=>v.appearance.illustrative&&v.treeStatus().type==='spacefill')")
     assert p.js("""(()=>{
         const {outline,occlusion,shadow}=v.captureState().snapshot.canvas3d.props.postprocessing
@@ -132,25 +132,25 @@ def exercise(p):
     })()""")
     camera=p.js("v.getView()")
     p.click('#pv-language')
-    assert p.js("v.appearance.illustrative&&$('styles').children[2].classList.contains('active')")
+    assert p.js("v.appearance.illustrative&&nativeRoot.querySelector('[data-bd-value=spacefill]').getAttribute('aria-pressed')==='true'")
     assert_camera(p,camera)
     show_tools(p)
-    p.click('#pv-normal')
+    native_style(p,'pv-normal')
     assert p.js("v.ready().then(()=>!v.appearance.illustrative&&v.treeStatus().type==='spacefill')")
-    p.click('#pv-surface')
+    native_style(p,'surface')
     assert p.js("v.ready().then(()=>v.treeStatus().type==='molecular-surface')")
     p.js("run('紫色');v.ready()")
-    p.click('#styles button:nth-child(3)')
-    p.click('#pv-outline')
+    native_style(p,'spacefill')
+    native_style(p,'pv-outline')
     assert p.js("""v.ready().then(()=>{
         const theme=v.captureState().display.layers[0].repr.params.colorTheme
         return v.appearance.illustrative && !v.appearance.surface && v.treeStatus().type==='spacefill' &&
             tint==='紫' && theme.name==='uniform' && theme.params.value===parseInt(colors['紫'].slice(1),16)
     })""")
-    p.click('#pv-normal')
+    native_style(p,'pv-normal')
     assert p.js("v.ready().then(()=>!v.appearance.illustrative && v.scene().layers[0].base===colors['紫'])")
     p.js("run('默认配色');v.ready()")
-    p.click('#styles button:nth-child(2)')
+    native_style(p,'ball-and-stick')
     p.js("v.ready()")
     show_snapshots(p)
     assert p.js("$('pv-panel-snapshots').contains($('pv-bookmarks'))")

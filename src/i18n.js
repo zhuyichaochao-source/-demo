@@ -1,5 +1,6 @@
 // Local display strings only. Never translate command IDs, input values, model
 // data or transcripts. The webview and the standalone page share this bundle.
+import {helpLabel} from './viewer_help'
 import panels from './i18n_panels'
 import features from './i18n_features'
 import molstar from './i18n_molstar'
@@ -150,7 +151,7 @@ const labels={
   '已恢复默认配色':'Default colors restored','已放大':'Zoomed in','已缩小':'Zoomed out','已调整缩放':'Zoom updated',
   '操作菜单':'Actions','已配置':'Configured','操作记录':'Activity','当前模型':'Current model','已启用':'Enabled',
   '选定原子':'Visible subset','本地文件':'Local file','应用操作':'Apply Action','按住 Shift 多选':'Shift-click to select more',
-  '状态树':'State Tree','收起侧栏':'Close sidebar','示例与帮助':'Examples & help','模型与接口':'Models & API',
+  '状态树':'State Tree','收起侧栏':'Close sidebar','示例与帮助':'Examples & help','查看帮助':'View help','模型与接口':'Models & API',
   '打开文件':'Open file','清空状态树':'Clear State Tree','恢复当前结构':'Restore structure',
   '清空当前状态树及其显示设置？原始文件和选区会保留。':'Clear the State Tree and its display settings? Your file and selections will be kept.',
   '用当前坐标重建状态树，恢复已删除的节点':'Rebuild the tree from the current coordinates to restore deleted nodes',
@@ -164,11 +165,6 @@ const labels={
   '螺旋':'Helix','折叠':'Sheet','线圈':'Coil','其他':'Other','折叠或展开序列':'Toggle sequence',
   '点击选择整段，右键拖动选择范围，Shift 多选，滚轮缩放':'Click a segment to select it. Right-drag for a range, Shift for multiple selections, scroll to zoom.',
   '切换残基列表和可缩放序列':'Toggle residue list and zoomable sequence',
-  '左键拖动旋转，滚轮缩放。按住 Ctrl 拖动平移，双击选区聚焦。':'Drag to rotate, scroll to zoom, Ctrl-drag to pan, or double-click a selection to focus.',
-  '点击名称编辑参数，展开「应用操作」添加表示。眼睛控制整个分支，删除只影响当前场景。':'Click a name to edit parameters or expand Apply Action to add a representation. The eye toggles a branch. Deletion only affects this scene.',
-  '第一行切换结构表示，第二行调整光照与描边。选择双链示例，先点「空间填充」，再点「插画描边」，可查看带黑色轮廓的双色结构。':'Choose a representation in the first row and adjust lighting and outlines in the second. Open the two-chain example, then click Spacefill and Illustrative for a two-tone view with black outlines.',
-  '点序列或结构选择残基，按住 Shift 可多选。右键打开操作菜单。':'Click the sequence or structure to select residues. Shift-click to add more. Right-click for actions.',
-  '在底部选择模型并输入指令，点对话图标展开执行记录。Ctrl K 打开指令示例。':'Select a model and enter a command below. Open chat for the activity log or press Ctrl K for examples.',
   '重置视角':'Reset view','放大':'Zoom in','缩小':'Zoom out','自动旋转':'Spin','停止旋转':'Stop spinning',
   '只显示结构':'Full screen','恢复面板':'Restore panels','导出当前视角 PNG':'Export current view as PNG',
   '结构工具':'Structure tools','收起结构工具':'Hide structure tools','结构':'Structure','测量':'Measurements',
@@ -298,7 +294,8 @@ function renderText(node,key,value,write,native){
   const source=previous?.shown===value?previous.source:value
   const text=source.trim()
   if(!text)return
-  const translated=language==='en'?english(text):native?treeChinese(text):text
+  const help=native&&key==='text'?helpLabel(text,node,language):undefined
+  const translated=help??(language==='en'?english(text):native?treeChinese(text):text)
   const shown=text===translated?source:source.replace(text,()=>translated)
   if(value===shown)return
   if(!fields){fields={};originals.set(node,fields)}

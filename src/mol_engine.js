@@ -390,8 +390,21 @@ function primary(host){
       lines:lines.map(l=>[xyz(l.start),xyz(l.end)])
     }),
     async clearTree(){await api.ready();await tree.clear();redraw()},
-    restoreTree(){version++;dirty=true;api.render()},
+    restoreTree(){
+      // Restore a deleted representation in its existing component when
+      // possible. Reopen the file only if its structure was removed too.
+      if(tree.status().count)force=true
+      else version++
+      dirty=true;api.render()
+    },
     setQuickStyle(){force=true;surface=false;cxSurface=undefined;dirty=true},
+    setOutlineWidth(value){
+      const outline=gl.props.postprocessing.outline
+      if(outline.name!=='on'||![1,2,3,4].includes(value))return
+      outlineWidth=value
+      gl.setProps({postprocessing:{outline:{name:'on',params:{...outline.params,scale:value}}}})
+      window.dispatchEvent(new Event('biodesk-state'))
+    },
     setAppearance(options){
       look=options?.illustrative===true
       outlineWidth=[1,2,3,4].includes(options?.outlineWidth)?options.outlineWidth:1

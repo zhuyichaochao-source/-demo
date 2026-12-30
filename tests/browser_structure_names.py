@@ -50,7 +50,7 @@ def exercise(page):
     rename('游离态','同名')
     rename('all','保留')
     rename('结合态')
-    page.wait("""[qs('#bd-display-target'), $('pv-tools-target'), $('pv-structure-target')].every(
+    page.wait("""[qs('#bd-display-target'), $('pv-structure-target')].every(
         s=>s.options[0].text==='游离态'&&s.options[1].text==='结合态'&&s.options[2].text==='全部结构（2）')""")
     page.wait("['游离态','结合态'].every(n=>Array.from(root.querySelectorAll('.msp-btn-tree-label span')).some(el=>el.textContent===n))")
     assert page.js("v.captureState().snapshot.bioDeskNames.map(pair=>pair[1])")==['游离态','结合态']

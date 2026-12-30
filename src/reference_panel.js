@@ -24,7 +24,6 @@ export function mountComparisonPanel(host, renderer, stopSpin){
   box.hidden=true
   const bar=el(box,'div','pv-layout-buttons')
   const separate=button(bar,'pv-separate','全部并排',()=>manual('separate',[],'all'))
-  button(bar,'pv-restore-all','全部回原位',()=>manual('reset',[],'all'))
   const targetLabel=el(box,'label','pv-target-label','作用范围')
   const target=el(box,'select','pv-structure-target')
   targetLabel.htmlFor=target.id
@@ -32,7 +31,7 @@ export function mountComparisonPanel(host, renderer, stopSpin){
   const actions=el(box,'div','pv-target-actions')
   const focus=button(actions,'pv-ref-focus','聚焦',()=>manual('focus'))
   const toggle=button(actions,'pv-ref-visible','隐藏',()=>manual(toggle.dataset.action))
-  button(actions,'pv-ref-reset','原位',()=>manual('reset'))
+  const reset=button(actions,'pv-ref-reset','原位',()=>manual('reset'))
   const distance=el(box,'label','pv-step-label')
   el(distance,'span','','移动步长')
   const step=el(distance,'input','pv-move-step')
@@ -66,7 +65,7 @@ export function mountComparisonPanel(host, renderer, stopSpin){
       if(id)renderer.setStructureTarget(id)
     }
     const error=notice.classList.contains('pv-ref-error')?notice.textContent:''
-    const next=JSON.stringify([id,rows,busy,error,renderer.treeStatus().outline,document.documentElement.lang])
+    const next=JSON.stringify([id,rows,busy,error,renderer.treeStatus().outline,renderer.appearance.outlineWidth,renderer.appearance.cxSurface,window.viewerLayout?.surfaceBusy?.(),document.documentElement.lang])
     if(snapshotKey===next)return
     snapshotKey=next
     snapshot={rows,selected,target:id,busy,error,options:Array.from(target.options,opt=>({value:opt.value,text:opt.text}))}
@@ -100,7 +99,8 @@ export function mountComparisonPanel(host, renderer, stopSpin){
     const allVisible=selected.every(r=>r.visible)
     if(!visible)setDrag(false)
     for(const item of box.querySelectorAll('button,input,select'))item.disabled=busy
-    separate.disabled=busy||!compare
+    bar.hidden=!compare
+    reset.textContent=target.value==='all'?'全部回原位':'原位'
     toggle.dataset.action=allVisible?'hide':'show'
     toggle.textContent=allVisible?'隐藏':'显示'
     focus.disabled=drag.disabled=busy||!visible

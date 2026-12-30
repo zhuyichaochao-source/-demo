@@ -127,6 +127,15 @@ def exercise(page, commands, requests):
     original = read_scene(page)
     view = page.js('v.getView()')
     x,y = page.js('(()=>{const r=v.getCanvas().getBoundingClientRect();return [r.x+r.width*.67,r.y+r.height*.5]})()')
+    # A middle drag always moves the camera, even under the target overlay.
+    page.call('Input.dispatchMouseEvent',type='mousePressed',x=x,y=y,button='middle',buttons=4,clickCount=1)
+    for delta in (3,12,32,50):
+        page.call('Input.dispatchMouseEvent',type='mouseMoved',x=x+delta,y=y-delta/2,button='middle',buttons=4)
+    page.call('Input.dispatchMouseEvent',type='mouseReleased',x=x+50,y=y-25,button='middle',buttons=0,clickCount=1)
+    page.wait("Math.hypot(...v.getView().slice(0,3).map((v,i)=>v-"+json.dumps(view[:3])+"[i]))>.1")
+    assert math.dist(view[3:],page.js('v.getView().slice(3)'))<.001
+    check_shift(original,read_scene(page),'all',ZERO)
+    page.js("v.setView("+json.dumps(view)+");v.ready()")
     page.call('Input.dispatchMouseEvent',type='mousePressed',x=x,y=y,button='left',buttons=1,clickCount=1)
     page.call('Input.dispatchMouseEvent',type='mouseMoved',x=x+40,y=y-25,button='left',buttons=1)
     page.call('Input.dispatchMouseEvent',type='mouseReleased',x=x+40,y=y-25,button='left',buttons=0,clickCount=1)

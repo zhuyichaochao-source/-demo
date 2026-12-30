@@ -154,20 +154,13 @@ body.pv main .pv-head button{margin-left:auto;padding:0 3px;min-height:25px;back
 .pv #pv-selections #objects{width:100%;margin:0;padding:0;max-height:none;border:none;overflow:visible;background:none}
 body.pv .pv-tools #pickbar #scope{flex:1 1 45%;width:0}
 .pv .pv-tools #paints #swatches{flex-wrap:wrap}
-body.pv #styles button{padding:0 4px;flex:1 1 auto}
-body.pv #styles button:disabled{opacity:.45;cursor:not-allowed}
-body.pv .pv-outline-width{width:100%;box-sizing:border-box;display:flex;align-items:center;gap:12px;padding:0 12px;height:34px;background:var(--pv-cell);color:var(--pv-ink);font-size:12px}
-body.pv .pv-outline-width #pv-outline-width{flex:1;min-width:0;max-width:100%;padding:0;margin:0;height:20px;cursor:pointer;accent-color:var(--pv-accent);background:transparent}
-body.pv .pv-outline-width output{color:var(--pv-accent);font-variant-numeric:tabular-nums}
-body.pv .pv-appearance button{padding:0 4px;flex:1 1 0}
-body.pv .pv-appearance button[aria-pressed=true]{background:var(--pv-lit);color:#075d49;box-shadow:inset 0 -2px var(--pv-accent)}
 body.pv #pv-reset-overrides{width:100%;color:var(--pv-warm);font-size:12px}
-.pv .pv-body,.pv .pv-row,.pv .pv-tools #pickbar,.pv .pv-tools #styles,.pv #pv-panel-settings>.row,.pv .modebar{
+.pv .pv-body,.pv .pv-row,.pv .pv-tools #pickbar,.pv #pv-panel-settings>.row,.pv .modebar{
   position:static;display:flex;align-items:stretch;flex-wrap:wrap;margin:0;padding:0;border:0;border-radius:0;
   gap:1px;color:inherit;background:var(--pv-bg);box-shadow:none;width:100%;
 }
 .pv .pv-body>.pv-row,.pv .pv-body>.label,.pv .pv-body>#flowFiles,.pv .pv-body>#paints {width:100%}
-.pv .pv-body>button,.pv .pv-row>button,body.pv #pickbar>*,body.pv #styles>*,.pv .modebar>button{
+.pv .pv-body>button,.pv .pv-row>button,body.pv #pickbar>*,.pv .modebar>button{
   flex:1 1 auto;background:var(--pv-cell);color:var(--pv-ink);font-size:13px;
   min-height:var(--pv-row);margin:0;padding:0 7px;border:0;border-radius:0;box-shadow:none;max-width:100%;
 }
@@ -175,11 +168,9 @@ body.pv #pv-reset-overrides{width:100%;color:var(--pv-warm);font-size:12px}
 .pv .label #name,.pv .label #info{color:var(--pv-ink);font-size:13px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:0}
 .pv .label #info{font-size:11px;color:var(--pv-dim);margin-left:auto}
 .pv .label #info a{color:var(--pv-warm)}
-body.pv #styles button.active,body.pv #ruler.active,body.pv .modebar button[aria-pressed=true] {
+body.pv #ruler.active,body.pv .modebar button[aria-pressed=true] {
   background:var(--pv-lit);color:#075d49;box-shadow:inset 0 -2px var(--pv-accent)
 }
-body.pv .pv-body .pv-colour{padding-left:12px;align-items:center;color:var(--pv-dim);font-size:13px}
-body.pv .pv-colour select {margin-left:auto;width:62%}
 body.pv #pv-show{flex-basis:100%;color:var(--pv-accent)}
 .pv .pv-tools #paints {position:static;display:block;background:var(--pv-cell);padding:8px 10px;box-shadow:none;border-radius:0;border:0}
 .pv #paints .row{font-size:12px;gap:5px;justify-content:space-between;color:var(--pv-dim);flex-wrap:wrap}
@@ -198,8 +189,6 @@ body.pv #pv-show{flex-basis:100%;color:var(--pv-accent)}
 }
 .pv #rows .obj .pv-entity.chosen{background:#f9e4ee;color:#873666;border-left-color:#e17cb0}
 .pv #rows .pv-muted button,.pv #rows .pv-partial{opacity:.55}
-.pv .pv-guide{padding:16px;font-size:13px}
-.pv .pv-guide p{margin:6px 0 20px;line-height:1.7;color:var(--pv-dim)}
 .pv #pv-panel-settings #providerRow,.pv #pv-panel-settings :is(#models,#local){padding:8px;background:none;gap:4px;border:0}
 .pv #pv-panel-settings #providerRow>*{flex:1;display:flex;align-items:center;justify-content:center;gap:6px}
 .pv #pv-panel-settings #models :is(input,select){width:100%}
@@ -324,10 +313,6 @@ body.pv #pv-software #projectMark:not(.linked):not(.locating){display:none}
 body.pv #pv-software #launch.active:after{content:"";display:inline-block;width:6px;height:6px;background:var(--pv-accent);border-radius:50%;margin-left:6px}
 .pv .pv-status #historyBtn::before{background:var(--pv-accent)}
 .pv .pv-status #clear svg,.pv #cloudOpen svg{stroke:currentColor}
-html[lang=en] body.pv #styles{display:grid;grid-template-columns:repeat(6,minmax(0,1fr))}
-html[lang=en] body.pv #styles button{grid-column:span 2;font-size:12px}
-html[lang=en] body.pv #styles button:nth-child(n+4){grid-column:span 3}
-body.pv .pv-appearance button{font-size:12px}
 html[lang=en] body.pv #bd-sequence>button{font-size:11px}
 html[lang=en] body.pv .pv-seq-head{gap:6px}
 html[lang=en] body.pv .pv-tools .pv-body>button{font-size:12px}
@@ -417,9 +402,6 @@ body.pv #pv-fold-submit{background:#126c57;color:white}
   .pv .pv-tools .pv-seq-head b{display:none}
   .pv .pv-dock .composer{gap:2px;padding-inline:3px}
   .pv .pv-dock .composer #pv-config{gap:3px}
-  body.pv .pv-tools #styles{display:grid;grid-template-columns:repeat(6,minmax(0,1fr))}
-  body.pv .pv-tools #styles button{grid-column:span 2}
-  body.pv .pv-tools #styles button:nth-child(n+4){grid-column:span 3}
 }
 @media(max-height:570px){
   .pv .pv-center .pv-feed #log{max-height:17dvh}
