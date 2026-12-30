@@ -61,7 +61,6 @@ window.deskActivity=(()=>{
     entries.push({item,target,time})
     if(entries.length>max)entries.shift()
     update()
-    if(source==='web'&&!actor)queueMicrotask(()=>window.links?.poll())
     window.recommendations?.refresh()
   }
   function atom(action,ids,extra={}){
@@ -82,35 +81,6 @@ window.deskActivity=(()=>{
     const byId=new Map(atoms.map(a=>[a.serial,a.index]))
     if(byId.size!==atoms.length||new Set(ids).size!==ids.length||!ids.every(id=>Number.isInteger(id)&&byId.has(id)))return []
     return ids.map(id=>byId.get(id))
-  }
-  function desktopMol(data,prev,sent){
-    if(!enabled||!data.summary||data.summary.atoms!==atoms.length)return
-    const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b)
-    if(!prev)add('open',{source:'pymol',detail:data.summary.style})
-    if(!equal(data.selected,prev?.selected||[])&&!equal(data.selected,sent?.selected)){
-      if(data.selected?.length)atom('select',serials(data.selected),{source:'pymol'})
-      else if(prev?.selected?.length)add('clear',{source:'pymol'})
-    }
-    if(!equal(data.paint,prev?.paint||{})&&!equal(data.paint,sent?.paint)){
-      const old=new Map()
-      for(const [hex,ids] of Object.entries(prev?.paint||{}))for(const id of ids)old.set(id,hex)
-      let changes=0
-      for(const [hex,ids] of Object.entries(data.paint||{})){
-        const fresh=ids.filter(id=>old.get(id)!==hex)
-        for(const id of ids)old.delete(id)
-        if(fresh.length&&/^#[a-f\d]{6}$/i.test(hex)&&++changes<=6)color(serials(fresh),hex,'pymol')
-      }
-      if(old.size)color(serials([...old.keys()]),null,'pymol')
-    }
-    if(prev&&prev.summary?.style!==data.summary.style&&sent?.mode!==data.mode)
-      add('view',{source:'pymol',detail:data.summary.style})
-  }
-  function desktopVmd(data,prev,sent){
-    if(!enabled||data.atoms!==atoms.length)return
-    if(data.pick&&data.pick!==prev.pick)atom('select',serials([data.atom]),{source:'vmd',frame:data.frame})
-    if('frame' in sent||'playing' in sent)return
-    if(data.playing!==prev.playing)add(data.playing?'play':'pause',{source:'vmd',frame:data.frame})
-    else if(!data.playing&&data.frame!==prev.frame)add('frame',{source:'vmd',frame:data.frame})
   }
   function replay(action,info){
     sync()
@@ -205,7 +175,7 @@ window.deskActivity=(()=>{
     sync()
     return entries.map(({item,target,time})=>({item,target:target&&Array.from(target),time}))
   }
-  return {add,atom,color,resolve,clear,sync,show,mainFrame,desktopMol,desktopVmd,asAgent,archive,relay,requestedSerials,player,replay,share,resume,
+  return {add,atom,color,resolve,clear,sync,show,mainFrame,asAgent,archive,relay,requestedSerials,player,replay,share,resume,
     epoch:()=>{sync();return epoch},
     localStyle:(ids,style)=>atom('style',ids,{style,detail:styles[style]}),
     stamp:()=>{sync();return [epoch,entries.at(-1)?.item.id,player()?.frame]},

@@ -9,7 +9,7 @@ const readline = require('node:readline');
 const ROUTES = new Set([
   '/render', '/tool', '/desktop', '/chimerax', '/links', '/models', '/workflow',
   '/project', '/recommend', '/plan', '/simulation', '/simulation/files', '/data',
-  '/ai/vmd', '/ai/pymol', '/ai/chimerax', '/shared', '/cloud'
+  '/ai/vmd', '/ai/pymol', '/ai/chimerax', '/shared', '/cloud', '/skills', '/cx-surface'
 ]);
 const LARGE = new Set(['/tool', '/desktop', '/chimerax', '/simulation/files', '/data']);
 
@@ -17,7 +17,7 @@ function request(port, route, body, key) {
   if (!Number.isInteger(port) || port < 1 || port > 65535 || !ROUTES.has(route)) {
     return Promise.reject(new Error('BioDesk 不支持这个接口。'));
   }
-  const limit = route === '/cloud' ? 16384 : route === '/shared' ? 76 * 1024 * 1024 :
+  const limit = route === '/cx-surface' ? 10 * 1024 * 1024 : route === '/cloud' ? 16384 : route === '/skills' ? 1024 * 1024 : route === '/shared' ? 76 * 1024 * 1024 :
     route === '/simulation' ? 2048 : LARGE.has(route) ? 34999999 : 3999999;
   if (typeof body !== 'string' || !body.length || Buffer.byteLength(body) > limit) {
     return Promise.reject(new Error('请求数据为空或超过 BioDesk 的大小限制。'));
@@ -26,7 +26,7 @@ function request(port, route, body, key) {
     const host = '127.0.0.1:' + port;
     const req = http.request({
       hostname: '127.0.0.1', port, path: route, method: 'POST', agent: false,
-      headers: { Host: host, Origin: 'http://' + host, ...((route === '/shared' || route === '/cloud') && key ? {'X-BioDesk-Key': key} : {}),
+      headers: { Host: host, Origin: 'http://' + host, ...((route === '/shared' || route === '/cloud' || route === '/skills' || route === '/cx-surface') && key ? {'X-BioDesk-Key': key} : {}),
         'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) }
     }, response => {
       let size = 0;

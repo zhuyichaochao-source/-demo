@@ -90,6 +90,30 @@ class SceneTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 cx._status(session,dict(packet,**bad))
 
+    def test_local_balls_require_one_explicit_scoped_action(self):
+        local=dict(scope='selected',show_as='球棍')
+        self.assertEqual(cx.validate_patch(local,{1,2},1,explicit=True),local)
+        with self.assertRaises(ValueError):cx.validate_patch(local,{1,2},1,explicit=False)
+        for bad in (dict(show_as='球棍'),dict(local,scope='all'),dict(local,show_as='丝带'),
+                    dict(local,style='球棍'),dict(local,color='蓝'),dict(local,selected=[1])):
+            with self.assertRaises(ValueError):cx.validate_patch(bad,{1,2},1,explicit=True)
+
+    def test_local_readback_never_promotes_a_partial_or_unknown_result(self):
+        session=dict(id='private',ids=set(range(1,13)),mode='desktop',total=1)
+        packet=dict(SUMMARY,selected=[2,10],style='空间填充')
+        for invalid in (-1,True,1.5,3):
+            with self.assertRaises(ValueError):
+                cx._status(session,dict(packet,selected_ball_stick=invalid))
+        for state in (packet,dict(packet,selected_ball_stick=1),dict(packet,selected=[],selected_ball_stick=0)):
+            self.assertFalse(agent.receipt(cx._status(session,state),'cx_show_as')['ok'])
+        actual=cx._status(session,dict(packet,selected_ball_stick=2))
+        result=agent.receipt(actual,'cx_show_as')
+        self.assertTrue(result['ok'])
+        self.assertEqual(result['result'],dict(SUMMARY,scope='selected',style='空间填充',affected=2,
+                                              selected_ball_stick=2,local_style='球棍'))
+        self.assertNotIn('private',repr(result))
+        self.assertNotIn('[2, 10]',repr(result))
+
 
 class OwnershipTest(unittest.TestCase):
     def test_no_raw_launch_or_invalid_settings(self):
@@ -122,12 +146,12 @@ class OwnershipTest(unittest.TestCase):
                 else:
                     with self.assertRaises(ValueError):job.result(timeout=2)
                 self.assertNotIn('lookup',room)
-                self.assertEqual(room['members'],[])
+                self.assertNotIn('members',room)
             self.assertEqual(send.call_count,1)
 
-    def test_selection_and_frame_opt_in(self):
+    def test_only_explicit_owner_actions_can_change_chimerax(self):
         project,page=uuid.uuid4().hex,uuid.uuid4().hex
-        body=dict(id='session',project=project,page=page,op='sync',patch={'selected':[2]})
+        body=dict(id='session',project=project,page=page,op='act',patch={'selected':[2]})
         r=workbench._create(dict(project=project,page=page,pdb=SAMPLE))
         r.update(chimerax='session')
         with tempfile.TemporaryDirectory() as folder:
@@ -137,18 +161,17 @@ class OwnershipTest(unittest.TestCase):
             with patch.dict(workbench._rooms,{project:r}),patch.dict(cx.sessions,{'session':state}), \
                     patch.object(cx,'handle',return_value={'ok':True}) as handler:
                 for update in (dict(page=uuid.uuid4().hex),dict(id='other'),dict(project=uuid.uuid4().hex),
-                               dict(op='detach',page=uuid.uuid4().hex),dict(version=0)):
+                               dict(op='detach',page=uuid.uuid4().hex),dict(version=0),dict(op='sync'),
+                               dict(op='status'),dict(op='raise')):
                     with self.assertRaises(ValueError):
                         workbench.chimerax_control(dict(body,**update))
                 handler.assert_not_called()
                 self.assertTrue(workbench.chimerax_control(dict(body,op='act'))['ok'])
-                self.assertTrue(workbench.chimerax_control(dict(body,patch={}))['ok'])
-                with self.assertRaises(ValueError):workbench._set_members(r,['chimerax','vmd'])
-                workbench._set_members(r,['web','chimerax'])
-                self.assertTrue(workbench.chimerax_control(dict(body,version=r['version']))['ok'])
-                with self.assertRaises(ValueError):workbench.chimerax_control(dict(body,version=0))
-                self.assertEqual(workbench.handle(dict(body,op='resume'))['sync'],[])
-                with self.assertRaises(ValueError):workbench.chimerax_control(dict(body,version=1))
+                for op in ('status','raise'):
+                    self.assertTrue(workbench.chimerax_control(dict(id='session',project=project,page=page,op=op))['ok'])
+                resumed=workbench.handle(dict(op='resume',project=project,page=page))
+                self.assertEqual(resumed['chimerax'],'session')
+                self.assertNotIn('sync',resumed)
                 proc.poll.return_value=0
                 self.assertFalse(workbench.chimerax_connected(body))
 
@@ -180,6 +203,54 @@ class AgentTest(unittest.TestCase):
             self.assertFalse(self.calls)
         self.ask('打开 ChimeraX',chimerax_desktop=False)
         self.assertFalse(self.calls)
+
+    def test_local_balls_use_only_the_live_chimerax_selection(self):
+        call=dict(tool='cx_show_as',args=['selected','球棍'])
+        empty=dict(CTX,selected=2,linked_chimerax=dict(SUMMARY,selected=0))
+        with self.assertRaisesRegex(ValueError,'选区为空'):agent.check_call(empty,call)
+        for args in (['all','球棍'],['selected','分子表面'],['selected'],['球棍','selected']):
+            with self.assertRaises(ValueError):agent.validate('cx_show_as',args)
+        self.assertEqual(agent.native_patch('cx_show_as',call['args']),dict(scope='selected',show_as='球棍'))
+        self.assertEqual(agent.native_patch('cx_style',['球棍']),dict(style='球棍'))
+        events=[dict(backend='chimerax',call=dict(tool='cx_pick'),receipt=dict(ok=True,result=SUMMARY))]
+        agent.check_call(empty,call,events)
+        events.append(dict(backend='chimerax',call=dict(tool='cx_clear'),receipt=dict(ok=True,result={})))
+        with self.assertRaisesRegex(ValueError,'选区为空'):agent.check_call(empty,call,events)
+
+    def test_selected_ball_and_color_chain_for_both_model_protocols(self):
+        from test_native_tools import response, call
+        actions=[('cx_show_as',['selected','球棍']),('cx_color',['selected','蓝'])]
+        state=dict(SUMMARY,style='丝带',selected_ball_stick=2)
+        for mode in ('native','json'):
+            with self.subTest(mode=mode),patch.dict(os.environ,BIODESK_TOOL_MODE=mode):
+                if mode=='native':
+                    replies=iter([response(None,call('s','chimerax__cx_show_as',scope='selected',style='球棍')),
+                                  response(None,call('c','chimerax__cx_color',scope='selected',color='蓝')),
+                                  response('已显示并染色')])
+                else:
+                    replies=iter([response('{"use":"chimerax"}'),
+                                  *[response(json.dumps(dict(call=dict(tool=t,args=a)))) for t,a in actions],
+                                  response('{"answer":"已显示并染色"}')])
+                seen=[]
+                def complete(data,messages,tools=None):
+                    if tools:
+                        schema=next(t['function'] for t in tools if t['function']['name']=='chimerax__cx_show_as')
+                        props=schema['parameters']['properties']
+                        self.assertEqual((props['scope']['enum'],props['style']['enum']),(['selected'],['球棍']))
+                    seen.append(messages[-1])
+                    return next(replies)
+                calls=[]
+                def exchange(backend,cmd):
+                    self.assertEqual(backend,'chimerax')
+                    calls.append((cmd['tool'],cmd['args']))
+                    return agent.receipt(dict(summary=state),cmd['tool'])
+                data=dict(context=dict(CTX,inside_chimerax=mode=='native',linked_chimerax=SUMMARY),
+                          query='在 ChimeraX 中把选区显示为球棍并染成蓝色')
+                result=workflow.run(data,exchange,workflow.Inference(data,complete))
+                self.assertEqual(calls,actions)
+                self.assertEqual(result['text'],'已显示并染色')
+                local=json.loads(seen[-2]['content'])['receipt']['result']
+                self.assertEqual((local['selected_ball_stick'],local['local_style'],local['style']),(2,'球棍','丝带'))
 
     def test_pair_read_does_not_replace_selection_or_use_an_old_pair(self):
         self.ask('测量 1 号原子和 2 号原子之间的距离',('cx_pair',1,2),inside_chimerax=True)

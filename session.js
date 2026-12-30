@@ -94,7 +94,10 @@ window.createDeskSession=({scope,stamp,run,clearFollow,geometryStamp})=>{
       make('p',item,'以下记录来自刷新前的页面，可能属于其他结构。系统不会重复执行。')
       if(recovered.pending)make('p',item,'最后一个调用未收到回执，请先检查目标软件状态。')
       make('pre',item,JSON.stringify(recovered,null,2))
-      make('button',item,'移除此记录',()=>{forgetRecovery();item.remove()})
+      make('button',item,'移除此记录',()=>{
+        forgetRecovery();item.remove()
+        if(!turns.length)make('p',root,'当前结构和模型下还没有对话。')
+      })
     }
     if(!turns.length&&!recovered)make('p',root,'当前结构和模型下还没有对话。')
     for(const t of [...turns].reverse()){
@@ -116,7 +119,7 @@ window.createDeskSession=({scope,stamp,run,clearFollow,geometryStamp})=>{
       }
       item.open=t===turns.at(-1)
     }
-    window.deskActivity?.show(operations||!turns.length)
+    window.deskActivity?.show(!recovered&&(operations||!turns.length))
     $('historyPanel').showModal()
   }
   function present(job){

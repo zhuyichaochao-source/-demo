@@ -62,7 +62,7 @@ body.pv dialog :is(.historySwitch, #peers > div, #sampleGrid > div, .commandSear
   background: var(--pv-cell); color: var(--pv-ink); border-color: var(--pv-border); border-radius: 3px;
 }
 body.pv dialog :is(#commandSource, #commandResults button span:last-child, #samplePdb, #sampleState,
-  #sampleStatus, #sampleGrid .success, #sampleGrid a, #sampleGrid button:not(.end), #linkBody #syncState,
+  #sampleStatus, #sampleGrid .success, #sampleGrid a, #sampleGrid button:not(.end),
   .operationEntry small) { color: var(--pv-accent) }
 body.pv #sampleDesk .sampleBody > .row { color: var(--pv-dim) }
 body.pv #sampleDesk .sampleBody strong { color: var(--pv-ink) }
@@ -70,7 +70,7 @@ body.pv dialog :is(#commandResults, #historyList, #operationList) { color-scheme
 body.pv #commandPalette .commandSearch:focus-within { border-color: var(--pv-accent) }
 body.pv #commandPalette #commandQuery { color: var(--pv-ink); background: transparent; outline: none }
 body.pv dialog :is(#commandResults [aria-selected=true], #commandResults button:hover,
-  #commandResults [aria-selected=true] small, #peers > div:has(input:checked), #peers button.connected) {
+  #commandResults [aria-selected=true] small, #peers button.connected) {
   background: var(--pv-active); color: #105e4b; box-shadow: none;
 }
 
@@ -91,7 +91,8 @@ body.pv #cloudPanel :is(#cloudTest:hover:enabled, #cloudOptions [role=option]:ho
 body.pv #cloudPanel #cloudClose, body.pv #cxPanel :is(#cxClose, #cxRaise, #cxTitle) { color: var(--pv-ink) }
 body.pv #cxPanel :is(.cxTop, .cxStage, .cxCanvas, #cxTimeline), body.pv #geometryPanel .geomHead { background: var(--pv-bg) }
 body.pv #cxPanel :is(.cxDetails, .cxBottom, #cxEmpty, #cxPicked, #cxTime) { color: var(--pv-dim) }
-body.pv #cxPanel :is(#cxMode, #cxSync, #cxStyles button[aria-pressed=true], #cxRender, #cxResult),
+body.pv #cxPanel #cxSelectedBall {width:100%;min-height:32px;font-weight:600}
+body.pv #cxPanel :is(#cxSelectedBall:enabled, #cxMode, #cxStyles button[aria-pressed=true], #cxRender, #cxResult),
 body.pv #geometryPanel :is(.geomTabs [aria-pressed=true], #geoStatus) {
   color: #105e4b; background: var(--pv-active); border-color: var(--pv-border);
 }
@@ -131,9 +132,9 @@ body.pv :is(dialog, #geometryPanel, #taskPanel, #workspace)
   :is(#cloudClear, #cloudFeedback[data-kind=error], #cxDetach, #cxResult.problem, #sampleGrid .problem,
     #jobs summary .problem, #geoStatus.problem, #mdDetected.error, #mdNotice.error, .mdJob[data-state=failed] .mdState,
     .mdCancel, .problem) { color: var(--pv-alert); background: #f6e5e1 }
-body.pv :is(dialog, #geometryPanel) :is(#cloudSave, #cxAsk, #applySync, #sampleBoth, .mdPrimary, .geomPrimary) {
+body.pv :is(dialog, #geometryPanel) :is(#cloudSave, #cxAsk, #sampleBoth, .mdPrimary, .geomPrimary) {
   background: var(--pv-accent); color: white; border-color: var(--pv-accent);
 }
-body.pv :is(dialog, #geometryPanel) :is(#cloudSave, #cxAsk, #applySync, #sampleBoth, .mdPrimary, .geomPrimary):enabled:hover {
+body.pv :is(dialog, #geometryPanel) :is(#cloudSave, #cxAsk, #sampleBoth, .mdPrimary, .geomPrimary):enabled:hover {
   background: #0b604a; color: white;
 }

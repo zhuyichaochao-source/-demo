@@ -8,7 +8,7 @@ HELP = r'如何|怎么|解释|介绍|能不能|能否|是否支持|会不会|支
 HELP_TEXT = ('ChimeraX 支持查看结构、按 PDB 序号选原子、染色、聚焦、切换显示方式和轨迹帧、测距及导出 PNG。'
              '例如“选中 2 和 10 号原子并测距”。本轮未更改视图。')
 OPEN = r'打开|启动|唤起|调出|定位.*(?:窗口|chimera)|载入|加载|open|launch'
-SEND = r'(?:网页|页面|当前|web).*?(?:选区|选择|选中).*?(?:发|传|带|交|同步|复制|推送)|(?:发|传|带|交|同步|复制|推送|用|取|导入).*?(?:网页|页面|web).*?(?:选区|选择|选中)|(?:把|将|发送|同步).*?选区.*?(?:给|到).*?chimera'
+SEND = r'(?:网页|页面|当前|web).*?(?:选区|选择|选中).*?(?:发|传|带|交|复制|推送)|(?:发|传|带|交|复制|推送|用|取|导入).*?(?:网页|页面|web).*?(?:选区|选择|选中)|(?:把|将|发送).*?选区.*?(?:给|到).*?chimera'
 RECEIVE = r'chimera.*?(?:选区|选中|选择).*?(?:回|到|给).*?(?:网页|页面|web)|(?:取回|接收|拉取|导回|取出).*?chimera.*?(?:选区|选择|选中)'
 IMAGE = r'截图|渲染|快照|(?:导出|保存|生成|另存|下载|拍).{0,10}(?:图|png)|snapshot|render|save png'
 CLEAR = r'(?:清除|清空|取消).{0,10}(?:选择|选区|选中)|deselect'
@@ -84,7 +84,7 @@ def recipe(q,ctx):
             return [],'当前没有共享数据。'
         return [('shared_state',)], None
     if inside and any(t[0] in WEB and not (t[0]=='cx_selection' and ctx.get('chimerax_page')) for t in steps):
-        return [], '请在网页操作选区传递，或用「设置同步」勾选网页和 ChimeraX。'
+        return [], '请在网页的 ChimeraX 面板手动传递一次选区。'
     opening = not inside and re.search(OPEN,q,re.I)
     if opening:
         steps.insert(0,('desktop',))

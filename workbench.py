@@ -15,12 +15,11 @@ _rooms={}
 _tickets={}
 _lock=threading.RLock()
 NAMES={'pymol':'PyMOL','vmd':'VMD','chimerax':'ChimeraX','web':'网页'}
-DESKTOPS={'vmd','pymol'}
 EVENT_TIMEOUT=8.0
 
 
 def _signal(room):
-    '''Wake every owner request. The event cursor is independent of edit permission versions.'''
+    '''Wake the project owner on explicit requests or window lifecycle events.'''
     with room['wake']:
         room['event']+=1
         room['wake'].notify_all()
@@ -80,8 +79,7 @@ def _create(d):
     guard=threading.RLock()
     return dict(project=key,page=d['page'],label=d.get('label','PDB'),pdb=pdb,frames=frames,
                 demo=d.get('demo') is True,ids=set(ids),selected=[],frame=1,seen=time.monotonic(),
-                guard=guard,wake=threading.Condition(guard),event=0,waiters=0,web_seq=0,web_ack=0,peers=None,members=[],version=0,
-                picked=0,last_frame=None,last_selection=None,open_sync=False)
+                guard=guard,wake=threading.Condition(guard),event=0,waiters=0,web_seq=0,web_ack=0,peers=None)
 
 
 def _update(r,data):
@@ -94,7 +92,6 @@ def _update(r,data):
         r['selected']=list(dict.fromkeys(ids))
     if data.get('ack')==r['web_seq'] and r['web_ack']<r['web_seq']:
         r['web_ack']=r['web_seq']
-        r['open_sync']=False
         r['wake'].notify_all()
     if 'operations' in data:
         history=data['operations']
@@ -156,7 +153,7 @@ def agent_history(data,key,kind,sid):
 
 
 def send_selection_to_chimerax(project,sid):
-    """Read the current selection from the owner once, without enabling the sync group."""
+    """Read the current selection from the owner once on an explicit request."""
     with _lock:r=_rooms.get(project)
     error='未收到当前网页选区，请确认原页面仍打开且已选中原子。'
     if not r:raise ValueError(error)
@@ -182,106 +179,37 @@ def send_selection_to_chimerax(project,sid):
             r.pop('response',None)
 
 
-def _set_members(r,members):
-    if not isinstance(members,list) or any(not isinstance(m,str) or m not in NAMES for m in members):
-        raise ValueError('请从网页、PyMOL、VMD 和 ChimeraX 中选择视图。')
-    members=list(dict.fromkeys(members))
-    if len(members)==1:raise ValueError('请至少选择两个视图。')
-    if 'chimerax' in members and 'web' not in members:
-        raise ValueError('ChimeraX 通过网页同步选区和帧，请同时勾选网页。')
-    for name in members:
-        if name!='web' and not _live(r,name):raise ValueError('请先打开 '+NAMES[name]+'。')
-    if members and not r['ids']:raise ValueError('同步要求 PDB 原子编号有效且唯一。')
-    if set(members)==set(r['members']):return
-    r['members']=members
-    r['version']+=1
-    r['last_frame']=r['last_selection']=None
-    r['picked']=0
-    if DESKTOPS.issubset(members):
-        r['picked']=desktop_vmd.control({'id':r['vmd']}).get('pick',0)
-
-
 def _announce(r):
-    mol,vm=_live(r,'pymol'),_live(r,'vmd')
-    cx=_live(r,'chimerax')
-    flags=(mol and r['pymol'],vm and r['vmd'],cx and r['chimerax'])
-    live={'web':True,'pymol':bool(mol),'vmd':bool(vm),'chimerax':bool(cx)}
-    remaining=[x for x in r['members'] if live[x]]
-    if len(remaining)!=len(r['members']):_set_members(r,remaining if len(remaining)>1 else [])
-    signature=(*flags,r['version'])
-    if signature!=r['peers']:
-        r['peers']=signature
+    """Publish window availability only. Each application owns its own view."""
+    kinds=('pymol','vmd','chimerax')
+    sessions=[_live(r,k) for k in kinds]
+    peers={k:r[k] if s else None for k,s in zip(kinds,sessions)}
+    if peers!=r['peers']:
+        r['peers']=peers
         _signal(r)
-        for kind,s in (('pymol',mol),('vmd',vm),('chimerax',cx)):
-            if not s:continue
-            root=s.get('root') or s['path']
-            members=r['members']
-            status=('同步 · '+'、'.join(NAMES[m] for m in members if m!=kind)) if kind in members else '独立视图'
-            for name,content in (('peers',f'{int(bool(mol))} {int(bool(vm))}'),('sync',status)):
-                tmp=root/(name+'.tmp')
-                try:
-                    tmp.write_text(content+'\n',encoding='utf8')
-                    tmp.replace(root/(name+'.txt'))
-                except OSError:pass
-    return dict(pymol=flags[0],vmd=flags[1],chimerax=flags[2],seq=r['web_seq'],sync=r['members'],
-                version=r['version'],event=r['event'],openSync=r['open_sync'],
-                closed={k:r[k] for k in ('pymol','vmd','chimerax') if not live[k] and r.get(k)})
-
-
-def _relay(r):
-    """Only bridge explicit desktop pairs. No web state enters this path."""
-    if not DESKTOPS.issubset(r['members']):return
-    if 'web' in r['members'] and (r['waiters'] or time.monotonic()-r['seen']<2):return
-    mol=_live(r,'pymol')
-    if not mol or not _live(r,'vmd'):
-        _announce(r)
-        return
-    report=desktop_vmd.control(dict(id=r['vmd']))
-    if report.get('error'):return
-    try:
-        state=json.loads((mol['root']/'out.json').read_text(encoding='utf-8'))
-        ids=state['selected']
-    except (OSError,ValueError,KeyError):return
-    if not all(i in r['ids'] for i in ids):return
-    patch={}
-    frame=report['frame']
-    if r['frames'] and frame!=r['last_frame'] and 1<=frame<=len(r['frames']):
-        rows=r['frames'][frame-1].splitlines()
-        patch['coords']=[[int(l[6:11]),float(l[30:38]),float(l[38:46]),float(l[46:54])]
-                         for l in rows if l.startswith(('ATOM  ','HETATM'))]
-    if report.get('pick',0)>r['picked'] and report.get('atom') in r['ids']:
-        ids=patch['selected']=[report['atom']]
-    elif ids!=r['last_selection']:
-        if desktop_vmd.control(dict(id=r['vmd'],selected=ids)).get('error'):return
-    if patch:
-        if pymol_bridge.handle(dict(op='sync',id=r['pymol'],patch=patch)).get('error'):return
-    r['last_frame']=frame
-    r['last_selection']=ids
-    r['picked']=max(r['picked'],report.get('pick',0))
-
-
-def tick(key,sid):
-    """Called only from the local VMD window watcher, including with no tab open."""
-    if not key:return
-    with _lock:r=_rooms.get(key)
-    if not r or r.get('vmd')!=sid or not r['guard'].acquire(blocking=False):return
-    try:
-        if not _live(r,'pymol'):_announce(r)
-        elif DESKTOPS.issubset(r['members']):_relay(r)
-    finally:
-        r['guard'].release()
+        status=f"{int(bool(peers['pymol']))} {int(bool(peers['vmd']))}\n"
+        for session in sessions:
+            if not session:continue
+            root=session.get('root') or session['path']
+            tmp=root/'peers.tmp'
+            try:
+                tmp.write_text(status,encoding='utf8')
+                tmp.replace(root/'peers.txt')
+            except OSError:pass
+    return dict(peers,seq=r['web_seq'],event=r['event'],
+                closed={k:r[k] for k in kinds if not peers[k] and r.get(k)})
 
 
 def _pdb(r):
     return r['frames'][r['frame']-1] if r['frames'] else r['pdb']
 
 
-def _show(r,kind):
+def _show(r,kind,initial_frame=1):
     show=bool(_live(r,kind))
     config=shared_project.settings(r['project'])
     if kind=='pymol':
         if show:
-            reply=pymol_bridge.handle(dict(op='sync',id=r[kind],patch={'raise':True}))
+            reply=pymol_bridge.handle(dict(op='raise',id=r[kind]))
         else:
             # Opening a new view always starts independently at frame one.
             initial=(r['frames'] or [r['pdb']])[0]
@@ -292,23 +220,17 @@ def _show(r,kind):
                                             pdb=initial,patch=patch))
     elif kind=='chimerax':
         if show:
-            reply=chimerax_bridge.handle(dict(op='sync',id=r[kind],patch={'raise':True}))
+            reply=chimerax_bridge.handle(dict(op='raise',id=r[kind]))
         else:
             initial=(r['frames'] or [r['pdb']])[0]
-            reply=chimerax_bridge.open_structure(initial,r['frames'],r['project'],r['frame'],r['label'],HOST)
+            reply=chimerax_bridge.open_structure(initial,r['frames'],r['project'],initial_frame,r['label'],HOST)
     else:
         if show:
             reply=desktop_vmd.control({'id':r[kind],'raise':True})
             reply.update(id=r[kind],text='已定位到当前 VMD 窗口。')
         else:
             reply=desktop_vmd.open_structure((r['frames'] or [r['pdb']])[0],r['frames'],r['project'],config or None,r['label'])
-            if reply.get('id'):
-                ready=desktop_vmd.control(dict(id=reply['id'],frame=1))
-                reply.update(ready)
     if 'error' not in reply and reply.get('id'):
-        if not show and kind in r['members']:
-            rest=[x for x in r['members'] if x!=kind]
-            _set_members(r,rest if len(rest)>1 else [])
         r[kind]=reply['id']
         _announce(r)
     return reply
@@ -316,6 +238,10 @@ def _show(r,kind):
 
 def launch(data,kind):
     """Register a scene once, and serialize repeated opens from any connected window."""
+    allowed={'page','project','pdb','frames','label','demo','frame','selected','settings'}
+    allowed.update(('tool','desktop') if kind=='vmd' else ('op',))
+    if not shared_project.valid(data.get('page')) or set(data)-allowed:
+        raise ValueError('无效的窗口启动请求。')
     _discard()
     key=data.get('project')
     if not shared_project.valid(key):raise ValueError('项目无效。')
@@ -327,13 +253,33 @@ def launch(data,kind):
     with r['guard']:
         if data.get('page')!=r['page']:raise ValueError('此项目已在其他页面接管，请使用当前页面。')
         _update(r,data)
-        settings=data.get('settings') or data.get('patch',{}).get('settings')
+        settings=data.get('settings')
         if settings:shared_project.configure(key,settings)
-        return _show(r,kind)
+        # An explicit ChimeraX launch may choose the starting frame once.
+        frame=r['frame'] if kind=='chimerax' and 'frame' in data else 1
+        return _show(r,kind,frame)
+
+
+def update_project(data):
+    """Publish the read-only project summary and refresh the desktop model labels."""
+    result=shared_project.web(data)
+    key=data['project']
+    with _lock:room=_rooms.get(key)
+    if not room or 'settings' not in data:return result
+    with room['guard']:
+        config=shared_project.settings(key)
+        if config and config!=room.get('display_settings'):
+            for kind in ('pymol','chimerax'):
+                session=_live(room,kind)
+                if session and session.get('mode')!='offscreen':
+                    try:pymol_bridge.write(session['root']/'settings.json',config)
+                    except OSError:pass
+            room['display_settings']=config
+    return result
 
 
 def open_simulation(job_id, settings=None):
-    """Keep the original scene and its sync group intact. DCDs come only from completed local jobs."""
+    """Open a separate project for this trajectory. DCDs come only from completed local jobs."""
     import simulations
     import md_results
     q=simulations.queue
@@ -355,9 +301,8 @@ def open_simulation(job_id, settings=None):
         return {k:reply.get(k) for k in ('text','atoms','total','agent')}
 
 
-def _web(r,settings=False):
+def _web(r):
     with r['guard']:
-        r['open_sync']=settings
         r['web_seq']+=1
         seq=r['web_seq']
         _signal(r)
@@ -383,9 +328,6 @@ def _resume(data):
     with r['guard']:
         if not data.get('ticket') and r['page']!=data['page']:raise ValueError('此页面已移交。')
         if not any(_live(r,k) for k in NAMES if k!='web'):raise ValueError('桌面窗口均已关闭。')
-        if 'web' in r['members']:
-            keep=[m for m in r['members'] if m in DESKTOPS and _live(r,m)]
-            _set_members(r,keep if len(keep)>1 else [])
         r.pop('operations',None)
         r['page']=data['page'];r['web_ack']=r['web_seq'];r['seen']=time.monotonic()
         _signal(r)
@@ -414,8 +356,6 @@ def handle(data):
                                        timeout=EVENT_TIMEOUT)
                 finally:r['waiters']-=1
                 if data['page']!=r['page']:return {'moved':True}
-                # Keep the web owner live between the end of this wait and
-                # its next snapshot. The autonomous VMD relay must not race it.
                 r['seen']=time.monotonic()
                 return {'event':r['event']}
             if data.get('op')=='atoms':
@@ -428,55 +368,51 @@ def handle(data):
                     r['response']=ids
                 pending[1].set()
                 return {'ok':True}
-            if data.get('op') in ('poll','sync'):
+            if data.get('op')=='status':
                 if data.get('page')!=r['page']:return {'moved':True}
-                if data['op']=='sync':
-                    _set_members(r,data.get('members'))
+                if set(data)-{'op','project','page','ack','operations'}:
+                    raise ValueError('无效的窗口状态请求。')
                 _update(r,data)
                 state=_announce(r)
-                if data['op']=='poll' and r.get('lookup'):state['lookup']=r['lookup'][0]
+                if r.get('lookup'):state['lookup']=r['lookup'][0]
                 return state
             source,target=data.get('source'),data.get('target')
-            if data.get('op')!='locate' or source not in ('vmd','pymol','chimerax') or target not in (*NAMES,'settings') or target==source:
+            if data.get('op')!='locate' or source not in ('vmd','pymol','chimerax') or target not in NAMES or target==source:
                 raise ValueError('无效的窗口操作。')
             if data.get('id')!=r.get(source) or not _live(r,source):
                 raise ValueError('此窗口已断开，请从网页重新打开。')
             if target=='chimerax' and chimerax_bridge.mode()=='offscreen':
                 raise ValueError('当前使用离屏渲染，请从网页打开 ChimeraX 面板。')
-            if target not in ('web','settings'):
+            if target!='web':
                 reply=_show(r,target)
                 if reply.get('error'):raise ValueError(reply['error'])
                 return {'text':'已定位到 '+NAMES[target]+'。'}
-        return {'text':_web(r,target=='settings')}
+        return {'text':_web(r)}
     except (ValueError,OSError,KeyError,TypeError,AttributeError) as exc:
         return {'error':str(exc)[:180] or '未能定位窗口。'}
 
 
 def web_control(kind,data,dispatch):
-    """Serialize each edit with opt-in changes, including the write to the desktop."""
-    if kind=='pymol' and data.get('op') not in ('sync','detach'):return dispatch(data)
-    if kind=='vmd' and data.get('kind')!='control':return dispatch(data)
-    sid=data.get('id')
-    if not isinstance(sid,str):return dispatch(data)
-    with _lock:
-        room=next((r for r in _rooms.values() if r.get(kind)==sid),None)
-    if not room:return dispatch(data)
+    """Only the current owner can query, raise or detach its own window."""
+    allowed={'id','page','project'}
+    if kind=='pymol':
+        allowed.add('op')
+        valid=data.get('op') in ('raise','status','detach')
+    elif kind=='vmd':
+        allowed.update(('tool','kind','raise','detach'))
+        valid=(data.get('tool')=='VMD' and data.get('kind')=='control' and
+               all(type(data.get(flag,False)) is bool for flag in ('raise','detach')))
+    else:valid=False
+    if not valid or set(data)-allowed or not shared_project.valid(data.get('project')):
+        return {'error':'无效的窗口操作。'}
+    with _lock:room=_rooms.get(data['project'])
+    if not room:return {'error':'桌面项目已结束。'}
     with room['guard']:
-        owner=data.get('page')==room['page']
-        if data.get('op')=='detach' or data.get('detach') is True:
-            if not owner:return {'ok':True}
-            result=dispatch(data)
-            _announce(room)
-            return result
-        if not (owner and data.get('version')==room['version'] and {'web',kind}.issubset(room['members'])):
-            if kind=='pymol':
-                allowed={'raise','settings'} if owner else set()
-                data=dict(data,patch={k:v for k,v in data.get('patch',{}).items() if k in allowed})
-            else:
-                allowed={'tool','kind','id'}
-                if owner:allowed.add('raise')
-                data={k:v for k,v in data.items() if k in allowed}
-        return dispatch(data)
+        if data.get('page')!=room['page'] or room.get(kind)!=data.get('id') or not _live(room,kind):
+            return {'error':'此页面没有接管该桌面窗口。'}
+        result=dispatch(data)
+        if data.get('op')=='detach' or data.get('detach') is True:_announce(room)
+        return result
 
 
 def chimerax_control(data):
@@ -496,22 +432,15 @@ def chimerax_control(data):
             raise ValueError('结构名称无效。')
         chimerax_bridge.scene(data['pdb'],data.get('frames'))
         return launch(data,'chimerax')
-    allowed.update(('id','version'))
-    if op in ('act','sync'):allowed.add('patch')
-    if op not in ('act','sync','detach') or set(data)-allowed:
+    allowed.add('id')
+    if op=='act':allowed.add('patch')
+    if op not in ('act','status','raise','detach') or set(data)-allowed:
         raise ValueError('无效的 ChimeraX 操作或项目。')
     with _lock:r=_rooms.get(data['project'])
     if not r:raise ValueError('项目已结束。')
     with r['guard']:
         if r.get('page')!=data['page'] or not r.get('chimerax') or data.get('id')!=r['chimerax']:
             raise ValueError('此页面没有接管该 ChimeraX 会话。')
-        if op=='sync':
-            patch=data.get('patch',{})
-            if not isinstance(patch,dict):
-                raise ValueError('无效的同步参数。')
-            if set(patch)-{'raise'} and not (type(data.get('version')) is int and
-                    data['version']==r['version'] and {'web','chimerax'}.issubset(r['members'])):
-                raise ValueError('ChimeraX 同步已停止或设置已变化。')
         reply=chimerax_bridge.handle(data)
         if op=='detach':_announce(r)
         return reply

@@ -6,12 +6,11 @@ const crypto=require('node:crypto')
 const fs=require('node:fs')
 const path=require('node:path')
 const code=name=>fs.readFileSync(path.join(__dirname,'..',name),'utf8')
-const fake=()=>({checked:false,disabled:false,style:{setProperty(){}},classList:{toggle(){},add(){},remove(){}},
+const fake=()=>({addEventListener(){},disabled:false,style:{setProperty(){}},classList:{toggle(){},add(){},remove(){}},
   setAttribute(){},replaceChildren(){},showModal(){this.open=true},close(){this.open=false}})
 function environment(){
   const ids=new Map()
   const $=id=>{if(!ids.has(id))ids.set(id,fake());return ids.get(id)}
-  for(const [id,name] of [['syncWeb','web'],['syncMol','pymol'],['syncVmd','vmd']])$(id).value=name
   return {$,crypto,URL,MutationObserver:class {observe(){}},queueMicrotask,
     setTimeout:()=>1,clearTimeout(){},performance:{getEntriesByType:()=>[]},history:{replaceState(){}},
     location:{protocol:'http:',href:'http://127.0.0.1/'},document:{querySelector:()=>null,addEventListener(){}},
@@ -23,150 +22,142 @@ function environment(){
 
 function page(){
   const c=environment(),{$}=c
-  let current=[],version=0,reply,online={vmd:true,pymol:true}
-  const sent=[],changes=[]
-  c.window.bioDesktop={context:()=>online.pymol?{}:null,syncChanged:()=>changes.push('pymol')}
-  c.window.analysisDesk={hasVMD:()=>online.vmd,refreshStatus(){},syncChanged:()=>changes.push('vmd')}
+  const sent=[],online={pymol:false,vmd:false,chimerax:false}
+  c.window.bioDesktop={context:()=>online.pymol?{}:null}
+  c.window.analysisDesk={hasVMD:()=>online.vmd}
+  c.window.bioChimeraX={context:()=>online.chimerax?{}:null}
   c.rawPost=async(route,body)=>{
     assert.equal(route,'links')
     sent.push(body)
-    if(body.op==='sync'){current=body.members;version++}
-    return {json:async()=>reply||{sync:current,version,seq:0}}
+    return {json:async()=>({seq:0})}
   }
   vm.runInNewContext(code('links.js'),c)
-  const link=c.window.links
-  function check(...names){
-    for(const key of ['syncWeb','syncMol','syncVmd']){
-      const box=$(key);box.checked=names.includes(box.value);box.onchange()
-    }
-  }
-  return {c,$,sent,changes,online,link,check,apply:()=>$('applySync').onclick(),ignoreLate:d=>{reply=d}}
+  return {c,$,sent,online,link:c.window.links}
 }
 
-test('opening and drafting a sync group does not mutate any view',async()=>{
-  const {link,$,check,sent,changes,apply}=page()
-  assert.equal($('syncViews').textContent,'视图同步 · 关')
-  $('syncViews').onclick()
+test('the desktop panel has launchers and a read-only badge with no group controls',()=>{
+  const {$,sent,c,link}=page()
+  const html=code('index.html')
+  const launcher=html.match(/<button[^>]*id="desktopApps"[^>]*>[^<]*/)?.[0]||''
+  assert.match(launcher,/title="打开或定位桌面软件"/)
+  assert.match(launcher,/>软件联动$/)
+  const panel=html.match(/<dialog id="connections".*?<\/dialog>/s)[0]
+  assert.doesNotMatch(panel,/checkbox|applySync|stopSync|syncState|syncHint/)
+  assert.doesNotMatch(html,/id="cxSync"/)
+  assert.equal($('projectMark').onclick,undefined)
+  c.chosen.add(0)
+  $('desktopApps').onclick()
   assert.equal($('connections').open,true)
-  assert.ok(['syncWeb','syncMol','syncVmd'].every(id=>!$(id).checked))
-  check('web')
-  assert.equal($('applySync').disabled,true)
-  check('web','pymol')
-  assert.equal($('applySync').disabled,false)
+  assert.equal($('badgeText').textContent,$('projectMark').textContent)
   $('closeConnections').onclick()
+  assert.equal($('connections').open,false)
   assert.equal(sent.length,0)
-  assert.equal(link.enabled('pymol'),false)
-  $('projectMark').onclick()
-  assert.equal($('syncMol').checked,false)
-  check('web','pymol')
-  await apply()
-  assert.equal(link.enabled('pymol'),true)
-  assert.equal(link.enabled('vmd'),false)
-  assert.deepEqual(changes,['pymol'])
-  assert.equal($('applySync').disabled,true)
-  assert.equal($('syncViews').textContent,'同步中 · 2 窗')
+  assert.equal(c.frameNo,2)
+  assert.deepEqual([...c.chosen],[0])
+  const launch=link.launch(true)
+  assert.equal(launch.page,link.page)
+  assert.equal(launch.frames,c.frames)
+  assert.equal(launch.frame,3)
+  assert.equal(launch.selected,undefined)
+  assert.equal(link.launch(false).frames,undefined)
 })
 
-test('all opt-in combinations and stop have distinct web and desktop membership',async()=>{
-  const {c,$,link,check,apply,ignoreLate}=page()
-  for(const names of [['web','pymol'],['web','vmd'],['pymol','vmd'],['web','pymol','vmd']]){
-    check(...names);await apply()
-    for(const id of ['vmd','pymol']){
-      assert.equal(link.participates(id),names.includes(id))
-      assert.equal(link.enabled(id),names.includes(id)&&names.includes('web'))
-    }
+test('the desktop panel launches only the requested app and respects disabled launchers',()=>{
+  const {$,sent}=page(),calls=[]
+  for(const key of ['Mol','Vmd','Cx']){
+    const launch=$('link'+key)
+    launch.click=()=>calls.push(key)
+    $('desktopApps').onclick()
+    launch.disabled=true
+    $('project'+key).onclick()
+    assert.equal($('connections').open,true)
+    launch.disabled=false
+    $('project'+key).onclick()
+    assert.equal($('connections').open,false)
   }
-  const version=link.stamp().version
-  await $('stopSync').onclick()
-  assert.equal($('syncViews').textContent,'视图同步 · 关')
-  ignoreLate({sync:['web','pymol','vmd'],version})
-  await link.poll()
-  assert.equal(link.enabled('pymol'),false)
-  assert.equal(link.enabled('vmd'),false)
-  c.projectID=crypto.randomUUID();link.changed();link.refresh()
-  assert.equal(link.stamp().version,-1)
-  assert.equal($('stopSync').disabled,true)
+  assert.deepEqual(calls,['Mol','Vmd','Cx'])
+  assert.equal(sent.length,0)
 })
 
-test('a desktop that disappears and comes back never rejoins by itself',async()=>{
-  const {link,$,online,check,apply}=page()
-  check('web','pymol','vmd');await apply()
-  online.vmd=false;link.refresh()
-  assert.ok($('syncVmd').disabled)
-  assert.equal(link.enabled('vmd'),false)
-  assert.equal(link.enabled('pymol'),true)
-  online.pymol=false;link.refresh()
-  assert.equal($('syncViews').textContent,'视图同步 · 关')
-  online.pymol=online.vmd=true;link.refresh()
-  assert.equal(link.enabled('pymol'),false)
-  assert.equal(link.enabled('vmd'),false)
+test('desktop status and project changes update the launcher labels without touching the web selection',async()=>{
+  const {c,$,link,online,sent}=page()
+  c.chosen.add(1)
+  const labels=()=>['Mol','Vmd','Cx'].map(key=>$('project'+key).textContent)
+  assert.deepEqual(labels(),['打开','打开','打开'])
+  online.vmd=online.pymol=online.chimerax=true
+  link.refresh()
+  assert.deepEqual(labels(),['显示窗口','显示窗口','查看面板'])
+  online.vmd=false
+  link.refresh()
+  assert.deepEqual(labels(),['显示窗口','打开','查看面板'])
+  await new Promise(resolve=>setImmediate(resolve))
+  assert.ok(sent.length && sent.every(s=>s.op==='status'&&!('selected' in s)&&!('frame' in s)))
+  online.pymol=online.chimerax=false
+  c.projectID=crypto.randomUUID()
+  link.changed()
+  link.refresh()
+  assert.deepEqual(labels(),['打开','打开','打开'])
+  assert.ok($('badgeText').textContent.endsWith(c.projectID.slice(0,6).toUpperCase()))
+  assert.deepEqual([...c.chosen],[1])
+  assert.equal(c.frameNo,2)
 })
 
-function vmdDesk(){
+test('web scrubbing and playback stay local while a VMD window is attached',async()=>{
   const c=environment(),sent=[],moves=[]
-  let active=false,version=0,busy=false,resolve,pick=0,frame=1
-  c.window.links={enabled:()=>active,participates:()=>active,refresh(){},launch:()=>({}),
-    stamp:()=>({version}),revision:()=>version}
+  c.window.links={refresh(){},page:'owner',launch:()=>({page:'owner'})}
   c.frame=i=>{moves.push(i+1);c.frameNo=i}
-  c.choose=ids=>{c.chosen=new Set(ids)}
-  c.post=async(route,data)=>{
-    sent.push(data)
-    const report={id:'vm',frame:data.frame||frame,total:4,pick,playing:false,atom:9}
-    if(busy){busy=false;await new Promise(done=>{resolve=done})}
-    frame=report.frame
-    return {json:async()=>report}
+  c.play=()=>{c.timer=1}
+  c.stop=()=>{c.timer=null}
+  c.post=c.rawPost=async(route,data)=>{
+    sent.push({route,...data})
+    return {json:async()=>({id:'vm',frame:1,total:4,playing:false,atom:9,pick:1})}
   }
   vm.runInNewContext(code('analysis.js'),c)
   const desk=c.window.analysisDesk
-  return {c,desk,sent,moves,block:()=>{busy=true},release:()=>resolve(),pick:()=>pick++,
-    set:on=>{active=on;version++;return desk.syncChanged()}}
-}
-
-test('independent VMD picks and before-opt-in picks are not applied to the browser',async()=>{
-  const {c,desk,set,pick,sent}=vmdDesk()
   c.chosen.add(0)
   await desk.openVMD()
-  pick();await desk.control()
+  assert.equal(desk.hasVMD(),true)
   assert.equal(c.frameNo,2)
-  assert.deepEqual([...c.chosen],[0])
-  assert.equal(sent.at(-1).selected,undefined)
-  await set(true)
-  assert.equal(sent.at(-1).frame,3)
-  assert.deepEqual([...sent.at(-1).selected],[7])
-  assert.deepEqual([...c.chosen],[0])
-  pick();await desk.control()
-  assert.deepEqual([...c.chosen],[1])
-  await set(false)
   await desk.jump(4)
-  assert.equal(c.frameNo,3)
-  assert.equal(sent.at(-1).frame,undefined)
-})
-
-test('new scrub supersedes an older poll and older drag without flicker',async()=>{
-  const {c,desk,sent,moves,block,release,set}=vmdDesk()
-  await desk.openVMD();await set(true)
-  sent.length=0;block()
-  const first=desk.control({frame:1})
-  const second=desk.control({frame:2})
-  const third=desk.control({frame:4})
-  release()
-  await Promise.all([first,second,third])
-  assert.deepEqual(sent.map(d=>d.frame),[1,4])
+  desk.playing(true)
+  assert.equal(c.timer,1)
+  desk.toggle()
+  assert.equal(c.timer,null)
+  await assert.rejects(desk.jump(5),/帧编号/)
   assert.deepEqual(moves,[4])
+  assert.equal(sent.length,1)
+  await desk.openVMD()
+  assert.equal(sent.length,2)
+  assert.deepEqual(sent.at(-1),{route:'tool',tool:'VMD',kind:'control',id:'vm',project:c.projectID,page:'owner',raise:true})
   assert.equal(c.frameNo,3)
+  assert.deepEqual([...c.chosen],[0])
+  desk.disconnect()
+  assert.equal(desk.hasVMD(),false)
+  assert.equal(sent.at(-1).detach,true)
 })
 
-test('stop during a pending poll cancels queued playback and old frame writes',async()=>{
-  const {c,desk,sent,moves,block,release,set}=vmdDesk()
-  await desk.openVMD();await set(true)
-  sent.length=0;block()
-  const first=desk.control({frame:1})
-  const second=desk.control({frame:4,playing:true})
-  await set(false);release()
-  await Promise.all([first,second])
-  assert.deepEqual(sent.map(d=>d.frame),[1])
-  assert.deepEqual(moves,[])
-  assert.equal(c.frameNo,2)
+test('shared model preferences exclude live selections, camera and playback state',async()=>{
+  const c=environment(),sent=[]
+  c.window.bioBlast={latest:()=>null}
+  c.window.links={resuming:()=>false}
+  c.rawPost=async(route,body)=>sent.push({route,...body})
+  c.webSettings=()=>({provider:'local',model:'example',port:'11434'})
+  c.chosen.add(1)
+  vm.runInNewContext(code('analysis.js'),c)
+  const publish=c.window.analysisDesk.publishProject
+  publish()
+  await new Promise(resolve=>setImmediate(resolve))
+  assert.equal(sent.length,1)
+  assert.equal(sent[0].route,'project')
+  assert.equal(sent[0].project,c.projectID)
+  assert.deepEqual(sent[0].settings,c.webSettings())
+  for(const key of ['selected','camera','paint','frame','playing']){
+    assert.ok(!(key in sent[0])&&!(key in sent[0].data))
+  }
+  c.chosen.clear();c.frameNo=0
+  publish()
+  await new Promise(resolve=>setImmediate(resolve))
+  assert.equal(sent.length,1)
 })
 
 test('24-frame sample preserves atom identities, first frame and rigid distances',()=>{
@@ -188,32 +179,35 @@ test('24-frame sample preserves atom identities, first frame and rigid distances
     assert.ok(Math.abs(distance(lines)-distance(original))<.002)
   }
 })
-test('versioned desktop waits publish fresh state on wake and never block owner interaction',async()=>{
+test('a desktop requests the current selection once without publishing it to idle waiters',async()=>{
   const c=environment(),sent=[],waiting=[]
   let serial=1,lookup=false
-  c.window.bioDesktop={context:()=>({}),syncChanged(){}}
-  c.window.analysisDesk={hasVMD:()=>false,refreshStatus(){},syncChanged(){}}
+  c.window.bioDesktop={context:()=>({})}
+  c.window.analysisDesk={hasVMD:()=>false}
   c.rawPost=async(route,body)=>{
     assert.equal(route,'links')
     sent.push(body)
     if(body.op==='wait')await new Promise(resolve=>waiting.push(resolve))
-    return {json:async()=>({version:0,event:serial,seq:0,sync:[],
-      ...(lookup&&body.op==='poll'?{lookup:{kind:'cx_selection',request:'now'}}:{})})}
+    return {json:async()=>({event:serial,seq:0,
+      ...(lookup&&body.op==='status'?{lookup:{kind:'cx_selection',request:'now'}}:{})})}
   }
+  c.chosen.add(0)
   vm.runInNewContext(code('links.js'),c)
   const settled=()=>new Promise(resolve=>setImmediate(resolve))
   await settled()
-  assert.deepEqual(sent.map(s=>s.op),['poll','wait'])
+  assert.deepEqual(sent.map(s=>s.op),['status','wait'])
   assert.equal(sent[1].after,1)
-  assert.ok(!('selected' in sent[1]))
-  c.chosen.add(0)
-  await c.window.links.poll()
-  assert.deepEqual([...sent.at(-1).selected],[7])
+  c.window.links.openSettings()
+  await settled()
+  assert.equal(sent.at(-1).op,'status')
   assert.equal(waiting.length,1)
   c.chosen.clear();c.chosen.add(1)
   serial=2;lookup=true;waiting.shift()()
   await settled()
-  assert.deepEqual(sent.slice(-3).map(s=>s.op),['poll','atoms','wait'])
+  assert.deepEqual(sent.slice(-3).map(s=>s.op),['status','atoms','wait'])
   assert.deepEqual([...sent.at(-2).ids],[9])
+  assert.equal(sent.at(-2).request,'now')
   assert.equal(sent.at(-1).after,2)
+  assert.ok(sent.every(body=>!('selected' in body)&&!('frame' in body)))
+  assert.equal(sent.filter(body=>'ids' in body).length,1)
 })

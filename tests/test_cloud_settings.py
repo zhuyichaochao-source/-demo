@@ -28,7 +28,7 @@ class CloudSettingsTest(unittest.TestCase):
         return self.config.request(dict(op=op,revision=revision,**params))
 
     def test_normalize(self):
-        for suffix in ("", "/", "/models","/chat/completions", "/chat/completions/"):
+        for suffix in ("", "/", "/models","/responses","/chat/completions", "/chat/completions/"):
             self.assertEqual(cloud.normalize("  "+self.base+suffix),self.base)
         for bad in ("","http://example.invalid","https://name:pass@example.invalid","https://example.invalid/v1?token=x",
                     "https://example.invalid#x","https://example.invalid/../tools","file:///data",

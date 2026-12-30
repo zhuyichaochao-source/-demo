@@ -38,14 +38,27 @@
 .mdActions{gap:7px;flex-wrap:wrap}
 #mdNotice{background:#213d3d;color:#adf2dd;padding:10px 15px;border-radius:10px;font-size:13px;overflow-wrap:anywhere;margin-bottom:16px}
 #mdNotice.error{background:#492937;color:#ffc9c6}
-.mdIntro,.mdReplayHead{margin-bottom:20px}
-#mdAppList{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
-.mdApp,.mdHistory,.mdConfig,.mdMetric{border:1px solid var(--edge);border-radius:16px;background:var(--tile);min-width:0}
-.mdApp{display:flex;flex-direction:column;gap:9px;padding:18px}
-.mdApp h3{color:#ecf0ff}
-#mdStudio .mdApp p{margin:0 0 10px;flex:1}
-#mdStudio .mdApp button{font-size:12px;padding:7px 10px}
-.mdApp .mdAvail{color:#86e1c4;font-size:12px}
+.mdReplayHead{margin-bottom:20px}
+.mdHistory,.mdConfig,.mdMetric{border:1px solid var(--edge);border-radius:16px;background:var(--tile);min-width:0}
+#mdStudio:has(#mdApps:not([hidden])){max-width:900px}
+#mdApps .mdIntro{margin-bottom:10px;flex-wrap:wrap}
+#mdApps #mdAppList{display:grid;grid-template-columns:minmax(0,1fr);gap:2px}
+#mdAppList .mdApp{
+  display:grid;grid-template-columns:minmax(175px,1fr) minmax(0,1.45fr) minmax(215px,auto);
+  align-items:center;gap:18px;padding:9px 14px;background:var(--tile);min-width:0;
+}
+#mdAppList .mdApp .mdFlex{gap:8px}
+#mdAppList .mdApp h3{font-size:14px;color:var(--ink)}
+#mdAppList .mdApp small{display:inline-flex;align-items:center;gap:6px}
+#mdAppList .mdApp small:before{content:"";width:6px;height:6px;border-radius:50%;background:var(--muted)}
+#mdAppList .mdApp small.mdAvail:before{background:var(--mint)}
+#mdStudio .mdApp p{margin:0;line-height:1.4;font-size:12px}
+#mdStudio .mdApp .mdActions{justify-content:flex-end}
+#mdStudio .mdApp button,#mdStudio .mdIntro button{font-size:12px;padding:7px 10px}
+#mdStudio .mdApp .mdLine{border:1px solid var(--edge);min-width:86px}
+/* Keep contextual import actions when the run or playback view is empty. */
+#mdStudio:has(#mdRun:not([hidden]) #mdEmptyJobs:not([hidden])) #mdImport,
+#mdStudio:has(#mdReplay:not([hidden]) #mdEmptyReplay:not([hidden])) #mdImport{display:none}
 .mdGrid{display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,1fr);gap:18px}
 .mdConfig,.mdHistory{padding:24px}
 #mdStudio fieldset{border:0;padding:0;min-width:0;margin:20px 0}
@@ -98,9 +111,27 @@
 #mdE{color:#a7c8ff}
 #mdNoMetrics{justify-content:center;align-items:flex-start;gap:14px}
 #mdDrop{position:absolute;inset:0;z-index:6;pointer-events:none;background:#0c2436ea;border:2px dashed #8de5cc;border-radius:18px;display:grid;place-items:center;font-size:18px;font-weight:600}
-@media(max-width:1060px){#mdAppList{grid-template-columns:repeat(2,minmax(0,1fr))}.mdBody{padding:16px}.mdHistory,.mdConfig{padding:17px}.mdGrid{gap:12px}.mdMetric{padding:12px}.mdReplayHead{flex-wrap:wrap}.mdLayout{gap:12px}}
+@media(max-width:1060px){.mdBody{padding:16px}.mdHistory,.mdConfig{padding:17px}.mdGrid{gap:12px}.mdMetric{padding:12px}.mdReplayHead{flex-wrap:wrap}.mdLayout{gap:12px}}
 @media(max-width:880px){.mdLayout,.mdGrid{grid-template-columns:1fr}.mdTop{padding:12px;gap:8px}#mdStudio .mdTabs button{padding:7px 11px}.mdStats{grid-template-columns:repeat(2,minmax(0,1fr))}#mdNoMetrics{grid-column:1/-1}.mdMetric:only-child{grid-column:1/-1}#mdStudio{width:calc(100vw - 24px);max-height:calc(100dvh - 24px)}#mdScene{height:clamp(260px,54vw,420px)}#mdJobs{max-height:340px}}
-@media(max-width:700px){.mdTop{flex-wrap:wrap}.mdTop>strong{font-size:15px}.mdTabs{order:5;width:100%}.mdTabs button{flex:1}#mdImport{margin-left:auto}.mdStats{grid-template-columns:1fr}#mdAppList{grid-template-columns:1fr 1fr}.mdApp{padding:12px}.mdApp .mdFlex{flex-wrap:wrap;gap:4px}.mdParams{gap:9px}.mdMetric canvas{height:160px}.mdPlayRow{padding-inline:12px}#mdStudio .mdActions button,#mdStudio .mdActions select{padding:7px 10px;font-size:12px}}
+@media(max-width:700px){.mdTop{flex-wrap:wrap}.mdTop>strong{font-size:15px}.mdTabs{order:5;width:100%}.mdTabs button{flex:1}#mdImport{margin-left:auto}.mdStats{grid-template-columns:1fr}.mdParams{gap:9px}.mdMetric canvas{height:160px}.mdPlayRow{padding-inline:12px}#mdStudio .mdActions button,#mdStudio .mdActions select{padding:7px 10px;font-size:12px}}
+@media(max-width:880px){
+  #mdStudio .mdTop{flex-wrap:wrap}
+  #mdStudio .mdTop>.mdTabs{order:5;width:100%}
+  #mdStudio .mdTop>.mdTabs button{flex:1;min-width:0;white-space:normal}
+  #mdStudio .mdTop>strong{margin-right:auto}
+}
+@media(max-width:720px){
+  #mdAppList .mdApp{grid-template-columns:minmax(0,1fr) auto;gap:3px 12px;padding:9px 12px}
+  #mdAppList .mdApp .mdFlex{justify-content:flex-start;flex-wrap:wrap}
+  #mdAppList .mdApp .mdActions{grid-column:2;grid-row:1 / span 2}
+}
+@media(max-width:510px){
+  #mdAppList .mdApp{grid-template-columns:1fr;gap:4px}
+  #mdAppList .mdApp .mdFlex{justify-content:space-between}
+  #mdStudio .mdApp .mdActions{grid-column:1;grid-row:auto;justify-content:flex-start;margin-top:3px}
+  #mdStudio .mdApp .mdActions button{flex:1}
+  #mdStudio .mdTop>.mdTabs button{padding:6px 3px;font-size:12px}
+}
 @media(max-width:500px){#mdStudio{width:calc(100vw - 12px);max-height:calc(100dvh - 12px);border-radius:14px}.mdBody{padding:10px}.mdConfig,.mdHistory{padding:14px}#mdStudio #mdEngines button{font-size:12px}#mdStudio .mdParams :is(input,select){font-size:12px;padding:7px}.mdSystem{padding:10px;gap:9px}.mdActions{gap:5px}.mdStartRow,.mdPlayRow,.mdIntro{flex-wrap:wrap}#mdStudio #mdStart{width:100%}.mdPlayRow{gap:3px}.mdTrack{padding-inline:12px}.mdSceneTop{padding:12px 12px 0}#mdStudio #mdPlay{min-width:67px}#mdStudio .mdReplayHead button{padding:7px 8px}#mdStudio #mdLoop{padding-inline:4px}#mdStudio #mdSpeed{padding-inline:4px}.mdSceneTop strong,.mdMetric strong{font-size:21px}}
 
 /* Keep the most used actions together and let the studio carry advanced controls. */

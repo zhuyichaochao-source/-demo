@@ -6,6 +6,7 @@ from pathlib import Path
 import unittest
 from unittest.mock import Mock, patch
 
+import desktop_followup
 import workflow
 from test_workflow import request, scripted
 
@@ -22,7 +23,7 @@ class ModelBoundary(unittest.TestCase):
 
     def test_execution_does_not_classify_user_text(self):
         # Check the shipped driver, not legacy offline training utilities.
-        for module in (workflow,workflow.loop,workflow.geometry,workflow.activity,workflow.web,workflow.cx):
+        for module in (workflow,workflow.loop,workflow.geometry,workflow.activity,workflow.web,workflow.cx,desktop_followup):
             tree=ast.parse(inspect.getsource(module))
             for node in ast.walk(tree):
                 if isinstance(node,ast.Import):
@@ -32,7 +33,7 @@ class ModelBoundary(unittest.TestCase):
         tree=ast.parse(inspect.getsource(workflow.run))
         for fn in [n for n in ast.walk(tree) if isinstance(n,ast.FunctionDef) and n.name in ('execute','dispatch')]:
             self.assertFalse({'data','q','previous'} & {n.id for n in ast.walk(fn) if isinstance(n,ast.Name)})
-        for name in ('workflow.js','session.js','completion.js'):
+        for name in ('workflow.js','session.js'):
             text=(ROOT/name).read_text()
             for matcher in ('RegExp(','.match(','.matchAll(','.test('):
                 self.assertNotIn(matcher,text,name)

@@ -8,8 +8,7 @@ window.bioGeometry=(()=>{
   const frameIndex=()=>idx===frameSlot?frameNo:0
   const trajectoryData=()=>idx===frameSlot&&frames.length?frames:null
   const format=()=>formats[idx]||'pdb'
-  const linked=()=>!!(window.links?.enabled('pymol')||window.links?.enabled('vmd')||window.links?.enabled('chimerax'))
-  let slot,source,edit,original,revision=0
+  let slot,source,edit,revision=0
   function loadData(){
     const points=atoms.map(M.xyz)
     const labels=atoms.map((a,i)=>({serial:format()==='pdb'?a.serial:i+1,atom:a.atom||a.elem||'X',element:a.elem||'X',chain:a.chain||''}))
@@ -30,8 +29,7 @@ window.bioGeometry=(()=>{
       if(points.some((p,i)=>p.some((x,k)=>Math.abs(x-list[frameIndex()][i][k])>1e-5)))
         fail('当前显示与轨迹文件的坐标不匹配，未猜测原子对应关系。')
     }
-    original=M.dataset(labels,list,format())
-    edit=M.editor(original)
+    edit=M.editor(M.dataset(labels,list,format()))
   }
   function active(){
     if(slot!==idx||source!==trajectoryData())loaded()
@@ -47,7 +45,7 @@ window.bioGeometry=(()=>{
     const data=trajectoryData()
     if(slot!==idx||data!==source){
       if(edit?.edits)msg('已切换结构，上一份坐标预览已结束。原文件未改动。')
-      slot=idx;source=data;edit=original=null;revision++
+      slot=idx;source=data;edit=null;revision++
       window.geometryUI?.changed(true)
     }else if(edit?.edits)writePoints()
   }
@@ -74,7 +72,7 @@ window.bioGeometry=(()=>{
     return {api:1,revision,frame:frameIndex()+1,frames:trajectoryData()?.length||1,
       name:model.options[idx].text.slice(0,130),format:format(),atoms:atoms.length,
       selected_serials:serials,
-      edited:!!edit?.edits,undo_depth:edit?.depth||0,linked:linked()}
+      edited:!!edit?.edits,undo_depth:edit?.depth||0}
   }
   function resolve(files,name,backend){
     if(name==='current'&&backend!=='charmm')return active()
@@ -103,7 +101,6 @@ window.bioGeometry=(()=>{
     return ok({...base,metric,value,unit},'第 '+frame+' 帧 · '+M.labels[metric]+' '+value+' '+unit)
   }
   function mutate(tool,args){
-    if(linked()&&!['undo_transform','reset_coordinates'].includes(tool))fail('请先停止网页与桌面视图的同步，再编辑独立预览。')
     if(timer)stop()
     const data=active()
     if(tool==='reset_coordinates'||tool==='undo_transform'){
@@ -178,10 +175,6 @@ window.bioGeometry=(()=>{
     if(!edit||!source)return null
     return +M.measure('raw_rmsd',edit.data.frames[i],edit.data.frames[0]).toFixed(3)
   }
-  function syncCoords(){
-    // A desktop joining later receives source frames, never local previews.
-    return atoms.map((a,i)=>[a.serial,...(edit?.edits?original.frames[frameIndex()][i]:M.xyz(a))])
-  }
   loaded()
   function endpoints(key){
     const data=active()
@@ -194,7 +187,7 @@ window.bioGeometry=(()=>{
     else edit.reset()
     changed()
   }
-  return {context,loaded,perform,rmsf,download,displacement,syncCoords,endpoints,resume,
+  return {context,loaded,perform,rmsf,download,displacement,endpoints,resume,
     share:()=>edit?.edits?edit.data.frames:null,
     get revision(){return revision},get dirty(){return !!edit?.edits}}
 })()

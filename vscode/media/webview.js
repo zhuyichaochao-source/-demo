@@ -86,7 +86,8 @@
           return warn('请先关闭当前对话框，以免丢失正在填写的内容。');
         }
         if (el.disabled) return warn('请等待当前操作结束或先选择所需数据。');
-        el.click();
+        if (data.target === 'pv-native') el.dispatchEvent(new Event('biodesk-volseg'));
+        else el.click();
       }
     } catch (error) { warn(error); }
   });

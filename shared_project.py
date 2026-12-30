@@ -6,8 +6,9 @@ import time
 
 _data={}
 _lock=threading.Lock()
-DEFAULT_SHORTCUT='Space'
-SHORTCUTS={DEFAULT_SHORTCUT:'空格','Tab':'Tab','ArrowRight':'→','CtrlSpace':'Ctrl+Space','off':'关闭'}
+# Keep old workspace preferences readable and tell older panels to leave keys alone.
+DEFAULT_SHORTCUT='off'
+LEGACY_SHORTCUTS=('Space','Tab','ArrowRight','CtrlSpace','off')
 
 
 def valid(key):
@@ -21,10 +22,10 @@ def clean_settings(values):
     if len(model)>180 or not model.isprintable():
         raise ValueError('模型 ID 无效。')
     shortcut=values.get('shortcut',DEFAULT_SHORTCUT)
-    if shortcut not in SHORTCUTS:raise ValueError('未知的补全快捷键。')
+    if shortcut not in LEGACY_SHORTCUTS:raise ValueError('未知的快捷键。')
     port=str(values.get('port') or '11434')
     if not port.isdecimal() or len(port)>5:raise ValueError('本地端口无效。')
-    return dict(provider=values['provider'],model=model,port=port,shortcut=shortcut)
+    return dict(provider=values['provider'],model=model,port=port,shortcut=DEFAULT_SHORTCUT)
 
 
 def configure(key,values):

@@ -1,12 +1,13 @@
 // Session-scoped tool history and a shared trajectory/plot timeline.
 window.analysisDesk=(()=>{
  const jobs=[],jobsPanel=$('taskPanel'),launch=$('tasks')
- let link=null,polling=null,curveData=null,cursor=null,dragSerial=0
+ let link=null,curveData=null,cursor=null
  const now=()=>new Date().toLocaleTimeString('zh-CN',{hour12:false})
  const message=e=>e.message||'操作失败。'
  function renderJobs(){
    const active=jobs.filter(j=>!j.done).length
    launch.textContent=active?'运行中 '+active:'任务与结果'+(jobs.length?' · '+jobs.length:'')
+   $('tasksClear').disabled=active===jobs.length
    if(jobsPanel.hidden)return
    const container=$('jobs');container.replaceChildren()
    if(!jobs.length)make('p',container,'运行桌面工具、导入曲线或完成比对后，结果会出现在这里。')
@@ -22,7 +23,7 @@ window.analysisDesk=(()=>{
        else bar.removeAttribute('value')
      }
      make('pre',box,j.log.join('\n'))
-     if(j.show)make('button',box,'查看结果',()=>{jobsPanel.hidden=true;j.show()})
+     if(j.show)make('button',box,'查看结果',()=>{closeJobs();j.show()})
    }
  }
  function begin(title){
@@ -43,8 +44,19 @@ window.analysisDesk=(()=>{
    }
    return end
  }
- launch.onclick=()=>{jobsPanel.hidden=!jobsPanel.hidden;renderJobs()}
- $('tasksClose').onclick=()=>jobsPanel.hidden=true
+ function closeJobs(){jobsPanel.hidden=true}
+ if(typeof MutationObserver!=='undefined'){
+   const syncPanel=()=>launch.setAttribute('aria-expanded',String(!jobsPanel.hidden))
+   launch.setAttribute('aria-controls',jobsPanel.id)
+   new MutationObserver(syncPanel).observe(jobsPanel,{attributes:true,attributeFilter:['hidden']})
+   syncPanel()
+ }
+ launch.onclick=()=>{
+   if(!jobsPanel.hidden)return closeJobs()
+   $('blastReport').hidden=true
+   jobsPanel.hidden=false;renderJobs()
+ }
+ $('tasksClose').onclick=closeJobs
  $('tasksClear').onclick=()=>{for(let i=jobs.length-1;i>=0;i--)if(jobs[i].done)jobs.splice(i,1);renderJobs()}
  function inspect(text){
    panel.hidden=false
@@ -88,9 +100,14 @@ window.analysisDesk=(()=>{
    make('pre',box,'转换前 PDB · '+before+' 个原子  →  '+kind.toUpperCase()+' · '+(after||'—')+' 个原子')
    const row=make('div',box,'');row.className='row'
    for(const [label,content,fmt] of [['查看原结构',pdb,'pdb'],['查看转换后结构',data[kind],kind]]){
+     let slot
      make('button',row,label,()=>{
+       if(slot!==undefined&&samples[slot]===content&&formats[slot]===fmt){
+         if(idx!==slot)try{load(slot)}catch(e){msg(message(e))}
+         return
+       }
        const i=samples.push(content)-1;model.add(new Option(label+' · '+fmt));formats[i]=fmt
-       try{load(i)}catch(e){model.remove(i);samples.pop();delete formats[i];msg(message(e))}
+       try{load(i);slot=i}catch(e){model.remove(i);samples.pop();delete formats[i];msg(message(e))}
      }).className='border'
    }
    const download=make('a',row,'下载 '+kind.toUpperCase());download.download='BioDesk.'+kind
@@ -98,25 +115,23 @@ window.analysisDesk=(()=>{
    window.recommendations?.record('comparison')
  }
  const hasVMD=()=>!!link
- const synced=()=>hasVMD()&&!!window.links?.enabled('vmd')
  const vmdButton=$('linkVmd'),vmdTitle=vmdButton.title
- let launching=false
+ let launching=false,detached=''
  function vmdButtons(){
-   const trackLabel=synced()?'VMD 同步中':window.links?.participates?.('vmd')?'VMD ↔ PyMOL':'VMD 独立'
    for(const id of ['linkVmd','desktop','trackVmd']){
      const button=$(id)
      if(!button)continue
      button.disabled=launching
      button.classList.toggle('linked',!!link)
-     button.textContent=launching?'启动中…':link?(id==='trackVmd'?trackLabel:'显示 VMD'):
+     button.textContent=launching?'启动中…':link?'显示 VMD':
        id==='trackVmd'?'连接 VMD':id==='desktop'?'在 VMD 桌面打开':'打开 VMD'
    }
-   vmdButton.title=link?'显示已连接的 VMD 窗口 · 第 '+link.frame+' / '+link.total+' 帧':vmdTitle
+   vmdButton.title=link?'显示已打开的 VMD 窗口':vmdTitle
    if($('trackVmd'))$('trackVmd').title=vmdButton.title
-   window.commandCompletion?.refresh();window.links?.refresh()
+   window.links?.refresh()
  }
  async function openVMD(fromAgent=false){
-   if(window.bioGeometry?.dirty){
+   if(!link&&window.bioGeometry?.dirty){
      const note='网页坐标预览未传至 VMD。请先恢复原始坐标，或导出并载入副本。'
      if(fromAgent)throw Error(note)
      return msg(note)
@@ -131,7 +146,7 @@ window.analysisDesk=(()=>{
      if(location.protocol==='file:')throw Error('请先用「启动.command」或「Start-Windows.cmd」打开本机工作台。')
      if(formats[idx]&&formats[idx]!=='pdb')throw Error('请先导入 PDB 结构或配套轨迹。')
      if(link){
-       const r=await control({raise:true})
+       const r=await raiseVMD()
        if(!r)return
        const text='VMD 已连接 · 第 '+r.frame+' / '+r.total+' 帧。'
        if(!fromAgent)msg(text)
@@ -141,10 +156,10 @@ window.analysisDesk=(()=>{
        settings:webSettings(),...window.links?.launch(false),pdb:samples[idx],frames:idx===frameSlot&&frames.length?frames:undefined})).json()
      if(data.error)throw Error(data.error)
      if(inputProject!==projectID){
-       rawPost('tool',{tool:'VMD',kind:'control',id:data.id,detach:true,...window.links?.stamp()}).catch(()=>{})
+       rawPost('tool',{tool:'VMD',kind:'control',id:data.id,detach:true,project:inputProject,page:window.links.page}).catch(()=>{})
        throw Error('结构已切换，已停止关联原 VMD 窗口。')
      }
-     await connect(data)
+     connect(data)
      if(!link||link.id!==data.id)throw Error('结构已切换，请重新打开 VMD。')
      window.recommendations?.record('openVmd')
      if(!fromAgent)msg(data.text)
@@ -156,8 +171,9 @@ window.analysisDesk=(()=>{
  }
  vmdButton.onclick=()=>openVMD()
  function disconnect(tell=true){
-   if(tell&&link)rawPost('tool',{tool:'VMD',kind:'control',id:link.id,detach:true,...window.links?.stamp()}).catch(()=>{})
-   clearInterval(polling);polling=null;link=null;dragSerial++
+   if(tell&&link)rawPost('tool',{...link.address,detach:true}).catch(()=>{})
+   if(link)detached=link.id
+   link=null
    vmdButtons();window.recommendations?.refresh()
    if($('play'))$('play').textContent=timer?'Ⅱ 暂停':'▶ 播放'
  }
@@ -173,108 +189,50 @@ window.analysisDesk=(()=>{
      panel.hidden=true
    }
  }
- async function control(change={}){
-   const currentLink=link
-   if(!currentLink)return
-   const revision=window.links?.revision()
-   const moving='frame' in change||'playing' in change
-   if(moving&&!synced())return
-   if(moving)currentLink.intent=(currentLink.intent||0)+1
-   const intent=currentLink.intent
-   if(!Object.keys(change).length&&currentLink.pending)return
-   while(currentLink.pending&&link===currentLink)await currentLink.pending
-   if(link!==currentLink)return
-   // Only the latest scrub is relevant. Don't replay a drag after the user
-   // has switched groups, even if VMD was subsequently added back.
-   if(moving&&(!synced()||revision!==window.links?.revision()||intent!==currentLink.intent))return
-   const seq=++dragSerial
-   let release
-   currentLink.pending=new Promise(done=>{release=done})
-   try{
-     const active=synced()
-     const ids=active?[...chosen].map(i=>atoms[i].serial):[]
-     const signature=ids.join(',')
-     const selected=!active||signature===currentLink.sent?undefined:ids
-     const r=await (await post('tool',{tool:'VMD',kind:'control',id:currentLink.id,selected,...window.links?.stamp(),...change})).json()
-     if(seq!==dragSerial||link!==currentLink)return
-     if(r.error)throw Error(r.error)
-     if(r.total!==currentLink.total)throw Error('VMD 轨迹已变化，请重新连接。')
-     if(revision!==window.links?.revision()||intent!==currentLink.intent)return r
-     window.deskActivity?.desktopVmd(r,currentLink,change)
-     const wasPlaying=link.playing,previous=link.frame
-     if(active)currentLink.sent=signature
-     if(active&&r.pick&&r.pick!==currentLink.pick){
-       const id=atoms.findIndex(a=>a.serial===r.atom)
-       if(id>=0&&currentLink.acceptPicks)choose([id],false,false,false)
-     }
-     Object.assign(link,r,{acceptPicks:active})
-     if(active&&frameSlot===idx&&frames.length){
-       if(r.frame!==frameNo+1)frame(r.frame-1,true)
-       $('play').textContent=r.playing?'Ⅱ 暂停':'▶ 播放'
-       $('trackVmd').textContent='VMD 同步中'
-     }
-     if(!launching&&(previous!==r.frame||wasPlaying!==r.playing)){
-       vmdButtons()
-       if(!active)return r
-       if(wasPlaying!==r.playing)window.recommendations?.record(r.playing?'play':'pause')
-       else if(!r.playing)window.recommendations?.record('frame')
-     }
-     return r
-   }catch(e){
-     if(link===currentLink){disconnect();if(!launching)msg(message(e))}
-     throw e
-   }finally{currentLink.pending=null;release()}
+ function address(id){
+   return {tool:'VMD',kind:'control',id,project:projectID,page:window.links.page}
  }
- async function connect(r){
-   disconnect()
-   const current=link={...r,slot:idx}
-   await control()
-   if(link!==current)return
-   let idle=0
-   polling=setInterval(()=>{
-     if(link&&!link.pending&&(synced()||link.playing||++idle>=10)){
-       idle=0;control().catch(()=>{})
-     }
-   },420)
-   window.deskActivity?.add('open',{source:'vmd',frame:current.frame})
+ async function raiseVMD(){
+   const original=link
+   const data=await (await rawPost('tool',{...original.address,raise:true})).json()
+   if(link!==original||projectID!==original.address.project)throw Error('原 VMD 窗口已断开。')
+   if(data.error){disconnect(false);throw Error(data.error)}
+   return data
+ }
+ function connect(data){
+   detached=''
+   link={id:data.id,address:address(data.id),slot:idx}
+   window.deskActivity?.add('open',{source:'vmd'})
    vmdButtons()
  }
  async function join(id){
-   if(!id||link||launching)return
-   const group=projectID
-   launching=true
+   if(!id||id===detached||link||launching)return
+   const request=address(id)
+   launching=true;vmdButtons()
    try{
-     const r=await (await rawPost('tool',{tool:'VMD',kind:'control',id})).json()
-     if(r.error)throw Error(r.error)
-     if(group===projectID&&!link)await connect({...r,id})
+     const data=await (await rawPost('tool',request)).json()
+     if(data.error)throw Error(data.error)
+     if(request.project===projectID&&!link)connect({id})
    }finally{launching=false;vmdButtons()}
- }
- function seek(number){
-   if(synced())control({frame:number,playing:false}).catch(()=>{})
  }
  async function jump(number){
    if(!Number.isInteger(number)||number<1||number>frames.length)throw Error('帧编号超出轨迹范围。')
-   stop()
-   if(synced()&&idx===frameSlot){
-     const r=await control({frame:number,playing:false})
-     if(r?.frame!==number)throw Error('未能确认 VMD 目标帧。')
-   }else{frame(number-1,true);window.recommendations?.record('frame')}
+   stop();frame(number-1,true)
+   window.recommendations?.record('frame')
    window.deskActivity?.mainFrame('frame')
  }
- async function playing(on){
-   if(synced())return control({playing:on})
-   if(on)play();else stop()
- }
- function toggle(){playing(!(synced()?link.playing:timer)).catch(()=>{})}
+ function playing(on){if(on)play();else stop()}
+ function toggle(){playing(!timer)}
  function clearPoint(){
    cursor=null
+   publishProject()
    if($('mapped'))$('mapped').textContent=''
    window.recommendations?.refresh()
  }
  function mapping(){
    clearPoint()
    if(!$('mapping'))return
-   $('mapping').hidden=!frames.length
+   $('mapping').hidden=!frames.length||curveData.axisBlocked
    $('rowMatch').disabled=curveData.rows.length!==frames.length
    $('rowMatch').checked=false
    $('frameStart').disabled=$('frameDt').disabled=false
@@ -319,8 +277,8 @@ window.analysisDesk=(()=>{
  }
  function timeIndex(i){
    const d=curveData
-   if(!frames.length)return null
-   if(d.axisBlocked)throw Error('这是残基或原子曲线，不能按时间定位轨迹。')
+   // Residue and atom plots have valid peaks but no corresponding time axis.
+   if(!frames.length||d.axisBlocked)return null
    if($('rowMatch').checked&&d.rows.length===frames.length)return i
    const start=$('frameStart').value,period=Number($('frameDt').value)
    const conversion=d.steps?Number($('stepPs').value):d.toPs
@@ -354,12 +312,13 @@ window.analysisDesk=(()=>{
      if(index!==null){
        await jump(index+1)
        if(cursor!==hit)throw Error('已切换数据点。')
-       cursor.frame=index+1;cursor.vmd=synced()
-       text+=' → '+(synced()?'VMD':'预览')+' 第 '+(index+1)+' 帧'
+       cursor.frame=index+1
+       text+=' → 预览 第 '+(index+1)+' 帧'
        const value=motion(index)
        if(value!==null){cursor.raw_displacement_rms_A=value;text+=' · 相对首帧位移均方根 '+value+' Å（未叠合）'}
      }
      $('mapped').textContent=text
+     publishProject()
      window.deskActivity?.add('point',{frame:cursor.frame,metric:cursor.metric,value:cursor.value,
        detail:cursor.metric+' '+cursor.value+' · '+d.axis+' '+cursor.x})
      window.recommendations?.record('point')
@@ -380,32 +339,37 @@ window.analysisDesk=(()=>{
    const txt='@ xaxis label "Time (ps)"\n@ s0 legend "Cα 距离 (Å)"\n'+values.map((d,i)=>i+' '+(5+d)).join('\n')
    chart(txt,'VMD','双链距离 · 合成示例')
    $('frameStart').value='0';$('frameDt').value='1';window.recommendations?.refresh()
-   msg('已打开 7 帧合成示例。点击曲线可定位网页帧。要让 VMD 跟随，请先打开 VMD，再在「视图同步」里勾选网页和 VMD。')
+   msg('已打开 7 帧合成示例。点击曲线可定位到主视图中的对应帧。')
  }
- let sent=''
- setInterval(async()=>{
-   if(location.protocol==='file:')return
-   if(window.links?.resuming())return
-   const data={files:window.bioFlow?.filenames(),point:cursor,result:window.bioBlast.latest()?.text}
-   const payload={project:projectID,data,settings:webSettings()}
-   const current=JSON.stringify(payload)
-   if(current!==sent){
-     try{await rawPost('project',payload);sent=current}catch{}
-   }
- },500)
- async function syncChanged(){
-   if(!link)return
-   link.sent=undefined;link.acceptPicks=false
-   if(synced()){
-     const running=!!timer
-     stop()
-     await control({frame:frameSlot===idx?frameNo+1:1,playing:running})
-   }else if($('play'))$('play').textContent=timer?'Ⅱ 暂停':'▶ 播放'
-   vmdButtons()
+ // Publish the read-only project summary and model preferences only when
+ // the corresponding controls change. Desktop viewers own their own scenes.
+ let sent='',scheduled=false,writing=false
+ function publishProject(){
+   if(scheduled||location.protocol==='file:'||window.links?.resuming?.())return
+   scheduled=true
+   if(writing)return
+   queueMicrotask(async()=>{
+     writing=true
+     try{
+       while(scheduled){
+         scheduled=false
+         if(window.links?.resuming?.())return
+         const data={files:window.bioFlow?.filenames?.(),point:cursor,result:window.bioBlast?.latest?.()?.text}
+         const payload={project:projectID,data,settings:webSettings()}
+         const next=JSON.stringify(payload)
+         if(next!==sent)try{await rawPost('project',payload);sent=next}catch{}
+       }
+     }finally{writing=false}
+   })
  }
- const context=()=>({vmd_frame:synced()?link.frame:null,vmd_playing:synced()&&link.playing||false,
+ for(const id of ['provider','modelList','llm','port'])$(id)?.addEventListener('change',publishProject)
+ if(typeof MutationObserver!=='undefined'){
+   const observer=new MutationObserver(publishProject)
+   for(const id of ['modelStatus','chips'])observer.observe($(id),{childList:true,subtree:true})
+ }
+ const context=()=>({
    curve:curveData?{file:curveData.name,metric:curveData.pick.selectedOptions[0].text,axis:curveData.axis,point:cursor}:null})
- return {tracked,begin,compare,closed:id=>{if(link?.id===id)disconnect(false)},hasVMD,synced,syncChanged,refreshStatus:vmdButtons,openVMD,join,disconnect,control,seek,jump,playing,toggle,curve,point,peak,
+ return {tracked,begin,compare,closed:id=>{if(link?.id===id)disconnect(false)},hasVMD,publishProject,openVMD,join,disconnect,jump,playing,toggle,curve,point,peak,
    sharedTasks:()=>jobs.filter(j=>j.done).map(({title,log,elapsed,failed,cancelled})=>({title,log,elapsed,failed,cancelled})),
    resumeTasks:rows=>{
      const pending=jobs.filter(j=>!j.done)

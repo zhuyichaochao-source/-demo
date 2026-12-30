@@ -2,7 +2,7 @@
   "name": "biodesk",
   "displayName": "BioDesk · 分子工作台",
   "description": "在 VS Code 中打开 BioDesk，查看三维结构、管理选区、使用科研 Agent，并联动本机或远程主机上的科学软件。",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "publisher": "biodesk-local",
   "engines": {
     "vscode": "^1.85.0"
@@ -70,10 +70,16 @@
         "icon": "$(graph-line)"
       },
       {
-        "command": "biodesk.syncViews",
-        "title": "视图同步",
+        "command": "biodesk.volseg",
+        "title": "加载体数据与分割",
         "category": "BioDesk",
-        "icon": "$(sync)"
+        "icon": "$(layers)"
+      },
+      {
+        "command": "biodesk.desktopApps",
+        "title": "软件联动",
+        "category": "BioDesk",
+        "icon": "$(multiple-windows)"
       },
       {
         "command": "biodesk.examples",
@@ -134,7 +140,7 @@
       "explorer/context": [
         {
           "command": "biodesk.openFile",
-          "when": "!explorerResourceIsFolder && resourceExtname =~ /^(?:\\.pdb|\\.cif|\\.mmcif|\\.mvsx|\\.ent|\\.xyz|\\.sdf|\\.mol2|\\.gro|\\.dcd|\\.xtc|\\.bdsim|\\.bdrun|\\.log|\\.xvg|\\.csv|\\.tsv|\\.m8|\\.crd|\\.xml|\\.txt|\\.out|\\.tpr|\\.namd|\\.inp|\\.conf|\\.psf|\\.prm|\\.par|\\.rtf|\\.mdp|\\.top|\\.itp|\\.ndx|\\.json|\\.zip)$/i",
+          "when": "!explorerResourceIsFolder && resourceExtname =~ /^(?:\\.pdb|\\.cif|\\.mmcif|\\.mvsx|\\.molx|\\.molj|\\.ent|\\.xyz|\\.sdf|\\.mol2|\\.gro|\\.dcd|\\.xtc|\\.bdsim|\\.bdrun|\\.log|\\.xvg|\\.csv|\\.tsv|\\.m8|\\.crd|\\.xml|\\.txt|\\.out|\\.tpr|\\.namd|\\.inp|\\.conf|\\.psf|\\.prm|\\.par|\\.rtf|\\.mdp|\\.top|\\.itp|\\.ndx|\\.json|\\.zip)$/i",
           "group": "navigation@8"
         }
       ],

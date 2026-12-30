@@ -22,7 +22,7 @@ COMMANDS = {
     'blast':'查看示例结构的本地序列比对', 'render':'渲染结构图', 'convert':'转换当前结构格式',
     'topology':'查看拓扑', 'sticks':'切换球棍模型', 'cartoon':'切换丝带', 'lines':'切换线框',
     'readNam':'用 NAMD 读取原子和残基数', 'readCharm':'用 CHARMM 读取残基数',
-    'examples':'查看软件联用示例', 'syncSettings':'打开视图同步设置面板',
+    'examples':'查看软件联用示例',
     'show':'恢复显示全部', 'rotate':'开始旋转', 'stop':'停止旋转', 'reset':'重置视角',
     'zoom':'放大', 'unzoom':'缩小', 'colorChain':'区分双链配色', 'demoDistance':'测量示例双链距离',
 }
@@ -36,7 +36,7 @@ def clean_state(raw):
     if not isinstance(raw,dict):raise ValueError('工作区状态无效。')
     state={}
     for key,valid in (('workspace',WORKSPACES),('surface',{'web','pymol','vmd','chimerax'}),
-                      ('mode',{'丝带','球棍','空间填充','线框','表面','分子表面','其他'})):
+                      ('mode',{'丝带','球棍','空间填充','线框','表面','分子表面','ChimeraX 表面','静电势着色','其他'})):
         if isinstance(raw.get(key),str) and raw[key] in valid:state[key]=raw[key]
     for key in ('selected','frames','frame','attachments','painted','hidden'):
         value=raw.get(key)

@@ -101,7 +101,9 @@ class ControlsTest(unittest.TestCase):
     def test_pymol_state_is_data_only(self):
         for data in [dict(command='unknown'),dict(mode=True),dict(camera=[1]*12),dict(selected=['1']),dict(paint={'bad':[2]}),dict(coords=[[1,2,3,float('nan')]])]:
             with self.assertRaises(ValueError):pymol_bridge.clean_patch(data)
-        self.assertEqual(pymol_bridge.clean_patch(dict(mode=1,selected=[1,2]))['selected'],[1,2])
+        self.assertEqual(pymol_bridge.clean_patch(dict(mode=1)),dict(mode=1))
+        for data in (dict(selected=[1,2]),dict(coords=[]),dict(paint={}),dict(camera=[1]*13)):
+            with self.assertRaises(ValueError):pymol_bridge.clean_patch(data)
 
 
 class DesktopSettingsTest(unittest.TestCase):
@@ -116,7 +118,7 @@ class DesktopSettingsTest(unittest.TestCase):
             shared_project.web(dict(project=token,settings=dict(config,api_key='discard'),data={}))
             data=dict(provider='follow',model='older')
             shared_project.resolve(data,token)
-            self.assertEqual(data,config)
+            self.assertEqual(data,dict(config,shortcut='off'))
             self.assertEqual(shared_project.snapshot(token),{'web':{}})
             self.assertNotIn('api_key',shared_project.settings(token))
         with self.assertRaises(ValueError):
@@ -132,7 +134,7 @@ class DesktopSettingsTest(unittest.TestCase):
         other={}
         shared_project.resolve(other,token)
         self.assertEqual(other['model'],'web-model')
-        self.assertEqual(other['shortcut'],'Space')
+        self.assertEqual(other['shortcut'],'off')
 
     def test_web_model_not_ready_is_never_substituted(self):
         token=str(uuid.uuid4())

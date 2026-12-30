@@ -338,7 +338,7 @@ window.mdFiles=(()=>{
   }
   function toPDB(d){
     if(!d.pdb)fail('请同时导入对应的 PDB，才能将轨迹发送到结构工作区。')
-    if(d.rows.length>120||d.rows.length*d.atoms>100000)fail('主视图与桌面联动上限为 120 帧、10 万个原子坐标。仍可在回放页浏览。')
+    if(d.rows.length>120||d.rows.length*d.atoms>100000)fail('主视图最多载入 120 帧、10 万个原子坐标。仍可在回放页浏览。')
     const lines=linesOf(d.pdb)
     const fmt=n=>{const s=n.toFixed(3);if(s.length>8)fail('坐标超出 PDB 范围。');return s.padStart(8)}
     return d.rows.map((_,k)=>lines.map((l,i)=>{

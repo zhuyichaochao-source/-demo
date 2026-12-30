@@ -15,14 +15,10 @@ OBJ = 'BioDesk'
 STYLES = ('cartoon', 'sticks', 'spheres', 'lines')
 LABELS = ('丝带', '球棍', '空间填充', '线框')
 COLORS = dict(zip('蓝紫绿粉红黄橙青白', '#559eff #ae8cff #4adba3 #ff8cbc #fc586f #ffc95f #ff9544 #59e3db #eeeeff'.split()))
-COMPLETIONS = dict(scene='读取当前结构和选区信息',dye='把选中的原子染成蓝色',focus='聚焦选区',
-                   sticks='切换到球棍模型',cartoon='切换到丝带',lines='切换到线框',
-                   measure='测量选中原子的距离',shared='查看共享数据',show='显示全部',
-                   clear='清除选择',colors='默认配色',reset='重置视角',rotate='开始旋转',stop='停止旋转')
-KEYS = {'Space':(Q.Qt.Key_Space,Q.Qt.NoModifier,'空格'),
-        'Tab':(Q.Qt.Key_Tab,Q.Qt.NoModifier,'Tab'),
-        'ArrowRight':(Q.Qt.Key_Right,Q.Qt.NoModifier,'→'),
-        'CtrlSpace':(Q.Qt.Key_Space,Q.Qt.ControlModifier,'Ctrl+Space')}
+EXAMPLES = dict(scene='读取当前结构和选区信息',dye='把选中的原子染成蓝色',focus='聚焦选区',
+                sticks='切换到球棍模型',cartoon='切换到丝带',lines='切换到线框',
+                measure='测量选中原子的距离',shared='查看共享数据',show='显示全部',
+                clear='清除选择',colors='默认配色',reset='重置视角',rotate='开始旋转',stop='停止旋转')
 
 
 def post(data,path='/ai/pymol'):
@@ -60,6 +56,7 @@ class Dock(W.QDockWidget):
         self.last=None
         self.last_note=''
         self.linked=True
+        self.follow_up=None
         self.setMinimumWidth(285)
         self.setMaximumWidth(410)
         label=os.environ.get('BIODESK_LABEL','BioDesk')
@@ -83,9 +80,6 @@ class Dock(W.QDockWidget):
         links.setSpacing(4)
         for control in (self.mark,self.web,self.peer):links.addWidget(control)
         layout.addLayout(links)
-        self.sync_group=W.QPushButton('独立视图 · 设置同步')
-        self.sync_group.clicked.connect(lambda:self.locate('settings'))
-        layout.addWidget(self.sync_group)
         self.status=W.QLabel('正在连接…')
         self.status.setWordWrap(True)
         self.history=W.QPlainTextEdit()
@@ -95,21 +89,13 @@ class Dock(W.QDockWidget):
         self.input=W.QLineEdit()
         self.input.setAccessibleName('Agent 指令')
         self.input.setPlaceholderText('例如，把选中的原子染成蓝色')
-        self.shortcut='Space'
-        self.preedit=False
-        self.dismissed=False
         self.activity={}
-        self.order=[]
         self.request_number=0
         self.follow_model=None
-        self.suggestion=W.QLabel()
-        self.suggestion.setWordWrap(True)
-        self.suggestion.setTextFormat(Q.Qt.PlainText)
-        self.suggestion.setToolTip('按提示键补全，回车发送。Shift + 空格可输入普通空格。')
-        self.input.textChanged.connect(self.draft_changed)
-        self.input.cursorPositionChanged.connect(self.suggest)
-        self.input.selectionChanged.connect(self.suggest)
-        self.input.installEventFilter(self)
+        self.follow_settings=None
+        self.suggestion=W.QPushButton()
+        self.suggestion.setToolTip('点击填入输入框，回车发送。')
+        self.suggestion.clicked.connect(self.fill_suggestion)
         self.provider=W.QComboBox()
         self.provider.setAccessibleName('模型来源')
         for text,value in [('跟随网页','follow'),('本地模型','local'),('云端 API','cloud')]:
@@ -180,13 +166,12 @@ class Dock(W.QDockWidget):
         self.reset_order()
 
     def reset_order(self):
-        self.order=[]
+        self.suggestion.hide()
         self.request_number+=1
         self.recommend.setText('用模型推荐')
         source=self.provider.currentData()
         ready=source in ('cloud','local') or (source=='follow' and self.follow_model)
-        self.recommend.setEnabled(bool(ready and self.shortcut in KEYS and self.activity))
-        self.suggest()
+        self.recommend.setEnabled(bool(ready and self.activity))
 
     def choices(self):
         ctx=self.activity
@@ -220,55 +205,15 @@ class Dock(W.QDockWidget):
         token,rank=reply
         if token!=self.request_number:return
         allowed=self.choices()
-        self.order=[key for key in rank if key in allowed]
+        first=next((key for key in rank if key in allowed),None)
         self.recommend.setEnabled(True)
-        self.recommend.setText('模型已排序 · 再次推荐' if self.order else '即时推荐 · 重试模型')
-        self.dismissed=False
-        self.suggest()
+        self.recommend.setText('模型已排序 · 再次推荐' if first else '即时推荐 · 重试模型')
+        self.suggestion.setText(EXAMPLES[first or allowed[0]])
+        self.suggestion.show()
+
+    def fill_suggestion(self):
+        self.input.setText(self.suggestion.text())
         self.input.setFocus()
-
-    def completion(self):
-        if self.shortcut not in KEYS or self.preedit or self.dismissed or not self.input.isEnabled():return ''
-        text=self.input.text()
-        if self.input.hasSelectedText() or self.input.cursorPosition()!=len(text) or text[-1:].isspace():return ''
-        q=''.join(text.lower().split())
-        for key in self.order+self.choices():
-            title=COMPLETIONS[key]
-            target=''.join(title.lower().split())
-            if target.startswith(q) and target!=q:return title
-        return ''
-
-    def draft_changed(self,*_):
-        self.dismissed=False
-        self.suggest()
-
-    def suggest(self,*_):
-        text=self.completion()
-        self.suggestion.setText(KEYS[self.shortcut][2]+'补全   '+text if text else '')
-        self.suggestion.setVisible(bool(text))
-
-    def eventFilter(self,obj,event):
-        if obj is getattr(self,'input',None):
-            if event.type()==Q.QEvent.InputMethod:
-                self.preedit=bool(event.preeditString())
-                self.suggest()
-            elif event.type()==Q.QEvent.FocusOut:
-                self.preedit=False
-            elif event.type()==Q.QEvent.FocusIn:
-                self.dismissed=False
-                self.suggest()
-            elif event.type()==Q.QEvent.KeyPress and self.shortcut in KEYS and not event.isAutoRepeat():
-                key,mods,_=KEYS[self.shortcut]
-                text=self.completion()
-                if text and event.key()==Q.Qt.Key_Escape:
-                    self.dismissed=True
-                    self.suggest()
-                    return True
-                if text and event.key()==key and event.modifiers()==mods:
-                    self.input.selectAll()
-                    self.input.insert(text)
-                    return True
-        return super().eventFilter(obj,event)
 
     def selected_ids(self):
         if 'sele' in cmd.get_names('selections'):
@@ -295,10 +240,9 @@ class Dock(W.QDockWidget):
 
     def apply(self,patch):
         if 'settings' in patch:
-            s=patch['settings']
+            s=self.follow_settings=patch['settings']
             source={'cloud':'云端','local':'本地','rules':'未连接模型'}[s['provider']]
             self.provider.setItemText(0,('跟随网页 · '+source+' '+s['model']).strip())
-            self.shortcut=s.get('shortcut','Space')
             self.follow_model=s['provider'] in ('local','cloud') and s['model']
             self.reset_order()
         if patch.get('raise'):
@@ -306,11 +250,6 @@ class Dock(W.QDockWidget):
             if gui.window.isMinimized():gui.window.showNormal()
             gui.window.raise_()
             gui.window.activateWindow()
-        if 'coords' in patch:
-            import numpy
-            points={pt[0]:pt[1:] for pt in patch['coords']}
-            ordered=[points[row[0]] for row in atoms()]
-            cmd.load_coords(numpy.array(ordered,dtype='float32'),OBJ,state=1)
         if 'mode' in patch:
             self.style(patch['mode'])
         if 'selected' in patch:
@@ -371,19 +310,22 @@ class Dock(W.QDockWidget):
         try:
             if not ROOT.exists() or (ROOT/'detached').exists():
                 self.linked=False
-                self.peer.setEnabled(False);self.web.setEnabled(False);self.sync_group.setEnabled(False)
+                self.peer.setEnabled(False);self.web.setEnabled(False)
                 self.mark.setStyleSheet('QLabel{color:#888;padding:6px;}')
             if self.linked:
                 try:
                     _,active=(ROOT/'peers.txt').read_text().split()
-                    status=(ROOT/'sync.txt').read_text(encoding='utf8').strip()
-                    self.sync_group.setText(status+' · 设置同步')
                     self.peer.setText('定位 VMD' if active=='1' else '打开 VMD')
                 except (OSError,ValueError):pass
                 req=json.loads((ROOT/'in.json').read_text(encoding='utf8'))
                 if req['seq']>self.seq:
                     self.seq=req['seq']
-                    self.apply(req['patch'])
+                    allowed={'settings','mode'} if self.seq==1 else {'raise'}
+                    self.apply({k:v for k,v in req['patch'].items() if k in allowed})
+                try:
+                    settings=json.loads((ROOT/'settings.json').read_text(encoding='utf8'))
+                    if settings!=self.follow_settings:self.apply(dict(settings=settings))
+                except (OSError,ValueError):pass
             if self.spin:cmd.turn('y',2)
             snap=self.snapshot()
             info=snap['summary']
@@ -394,13 +336,13 @@ class Dock(W.QDockWidget):
                 self.reset_order()
             self.status.setText(('已连接 BioDesk' if self.linked else '已断开连接')+'\n'
                                 +f"{info['atoms']} 个原子 · 选中 {info['selected']} · {info['style']}")
-            event=dict(seq=self.seq,**snap,activity=self.last_note)
+            event=dict(seq=self.seq,summary=info,activity=self.last_note)
             if self.linked and event!=self.last:
                 self.publish(event)
                 self.last=event
         except Exception as exc:
-            self.status.setText('同步异常 · '+str(exc)[:120])
-            if self.linked:self.publish(dict(seq=self.seq,error='PyMOL 同步失败 '+str(exc)[:120]))
+            self.status.setText('窗口通信异常 · '+str(exc)[:120])
+            if self.linked:self.publish(dict(seq=self.seq,error='PyMOL 操作失败 '+str(exc)[:120]))
 
     def publish(self,event):
         tmp=ROOT/'out.tmp'
@@ -503,25 +445,51 @@ class Dock(W.QDockWidget):
 
     def ready(self):
         self.button.setEnabled(True)
+        self.suggestion.setEnabled(True)
         self.input.setEnabled(True)
         self.input.setFocus()
+
+    def identity(self,snapshot):
+        """Private structural identity. The model receives only the summary."""
+        state=snapshot['summary']['state']
+        coords=cmd.get_coords(OBJ,state=state)
+        project=os.getenv('BIODESK_PROJECT') if ROOT.exists() and not (ROOT/'detached').exists() else None
+        return (os.getenv('BIODESK_WINDOW'),project,state,tuple(sorted(snapshot['selected'])),
+                tuple(row[:4] for row in atoms()),None if coords is None else coords.tobytes())
 
     def send(self):
         q=self.input.text().strip()
         if not q or not self.button.isEnabled():return
         provider=self.provider.currentData()
         model=self.model.text().strip()
-        snap=self.snapshot()['summary']
+        snapshot=self.snapshot()
+        stamp=self.identity(snapshot)
+        previous,self.follow_up=self.follow_up,None
+        if previous and previous[0]!=stamp:
+            self.message.emit('窗口、项目、结构、帧或选区已变化。上轮追问已失效，请重新发送完整指令。')
+            return
+        snap=snapshot['summary']
         ctx=dict(selected=snap['selected'],frames=0,files=[],native=[],step_ps=None,
                  inside_pymol=True,linked_pymol=snap)
         data=dict(query=q,context=ctx,model=model,provider=provider,port=self.port.text(),window=os.getenv('BIODESK_WINDOW'))
+        if previous:
+            data.update(previous=previous[1],follow_source=previous[2])
         self.button.setEnabled(False)
+        self.suggestion.setEnabled(False)
         self.input.setEnabled(False)
         self.input.clear()
         self.message.emit('你  '+q)
-        threading.Thread(target=self.run_turn,args=(data,),daemon=True).start()
+        threading.Thread(target=self.run_turn,args=(data,stamp),daemon=True).start()
 
-    def run_turn(self,data):
+    def run_turn(self,data,stamp):
+        def apply_checked(event):
+            nonlocal stamp
+            if self.identity(self.snapshot())!=stamp:
+                raise ValueError('当前结构或选区已变化，未执行。请重新发送完整指令。')
+            result=self.act(event)
+            stamp=self.identity(self.snapshot())
+            return result
+
         try:
             while True:
                 event=post(data)
@@ -529,11 +497,13 @@ class Dock(W.QDockWidget):
                     data={'id':event['id']}
                 elif event['type']=='call':
                     try:
-                        receipt=cmd._call_in_gui_thread(lambda:self.act(event))
+                        receipt=cmd._call_in_gui_thread(lambda:apply_checked(event))
                     except Exception as exc:
                         receipt={'ok':False,'error':str(exc)[:180]}
                     data=dict(id=event['id'],seq=event['seq'],receipt=receipt)
                 else:
+                    if event['type']=='ask' and event.get('follow_up'):
+                        self.follow_up=(stamp,event['follow_up'],event['follow_source'])
                     self.message.emit('Agent  '+event.get('text','未收到结果。')+'\n')
                     break
         except Exception as exc:

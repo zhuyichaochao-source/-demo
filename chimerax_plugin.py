@@ -13,24 +13,6 @@ EXAMPLES = dict(cxScene='读取当前结构和选区信息', cxTransfer='把网�
                 measure='测量选中两个原子的距离', sticks='切换到球棍', cartoon='切换到丝带',
                 cxSurface='显示分子表面', cxImage='渲染当前视图图片', reset='重置视角',
                 clear='清除选择', shared='查看共享数据', current='查看当前帧')
-KEYS = dict(Space=(Q.Qt.Key_Space, Q.Qt.NoModifier, '空格'),
-            Tab=(Q.Qt.Key_Tab, Q.Qt.NoModifier, 'Tab'),
-            ArrowRight=(Q.Qt.Key_Right, Q.Qt.NoModifier, '→'),
-            CtrlSpace=(Q.Qt.Key_Space, Q.Qt.ControlModifier, 'Ctrl + 空格'))
-
-
-class Prompt(W.QLineEdit):
-    shortcut = 'Space'
-    completion = ''
-
-    def event(self,event):
-        if event.type()==Q.QEvent.KeyPress and self.shortcut in KEYS:
-            key,mod,_ = KEYS[self.shortcut]
-            if (self.completion and event.key()==key and event.modifiers()==mod and
-                    self.cursorPosition()==len(self.text()) and not event.isAutoRepeat()):
-                self.setText(self.completion)
-                return True
-        return super().event(event)
 
 
 class BioDeskAI(ToolInstance):
@@ -83,22 +65,17 @@ class BioDeskAI(ToolInstance):
         self.mol = button('PyMOL',lambda:self.locate('pymol'))
         self.vmd = button('VMD',lambda:self.locate('vmd'))
         row(self.web,self.mol,self.vmd)
-        self.sync = button('独立视图 · 设置同步',lambda:self.locate('settings'))
-        layout.addWidget(self.sync)
         self.history = W.QPlainTextEdit()
         self.history.setReadOnly(True)
         self.history.setMaximumBlockCount(260)
         self.history.setMinimumHeight(84)
         self.history.setPlaceholderText('在当前模型中工作。可输入“选中 2 和 11 号原子并测距”。')
         layout.addWidget(self.history,1)
-        self.prompt = Prompt()
+        self.prompt = W.QLineEdit()
         self.prompt.setMaxLength(2000)
         self.prompt.setPlaceholderText('问 AI 或输入指令 · 回车发送')
         self.prompt.returnPressed.connect(self.send)
-        self.prompt.textChanged.connect(self.suggest)
         layout.addWidget(self.prompt)
-        self.hint = label('')
-        layout.addWidget(self.hint)
         self.quick = [button('',lambda i=i:self.fill(i)) for i in range(3)]
         row(*self.quick)
         self.provider = W.QComboBox()
@@ -144,19 +121,16 @@ class BioDeskAI(ToolInstance):
 
     def update_link(self):
         try:
-            status = (self.root/'sync.txt').read_text(encoding='utf-8').strip()
             peers = (self.root/'peers.txt').read_text().split()
             config = json.loads((self.root/'settings.json').read_text(encoding='utf-8'))
         except (OSError,ValueError):
             return
-        if self.last_link==(status,peers,config):return
-        self.last_link = status,peers,config
-        self.sync.setText(status+' · 设置同步')
+        if self.last_link==(peers,config):return
+        self.last_link = peers,config
         if len(peers)==2:
             self.mol.setText(('定位' if peers[0]=='1' else '打开')+' PyMOL')
             self.vmd.setText(('定位' if peers[1]=='1' else '打开')+' VMD')
         choice = {'rules':'未连接模型','local':'本地模型','cloud':'云端 API'}.get(config.get('provider'),'网页未配置')
-        self.prompt.shortcut = config.get('shortcut','Space')
         self.source.setText('网页 · '+choice+' '+config.get('model','')[:45])
         self.suggest()
 
@@ -188,12 +162,6 @@ class BioDeskAI(ToolInstance):
         for b,key in zip(self.quick,self.visible_keys):
             b.setText(names[key])
             b.setToolTip(EXAMPLES[key])
-        prefix = self.prompt.text()
-        word = next((EXAMPLES[k] for k in ordered if EXAMPLES[k].startswith(prefix) and
-                     EXAMPLES[k]!=prefix),'')
-        self.prompt.completion = word
-        key = KEYS.get(self.prompt.shortcut)
-        self.hint.setText(key[2]+' 补全 · '+word if word and key else '点击建议可填入输入框')
 
     def fill(self,i):
         self.prompt.setText(EXAMPLES[self.visible_keys[i]])
@@ -264,5 +232,5 @@ class BioDeskAI(ToolInstance):
     def disconnect(self):
         self.live = False
         self.status.setText('已断开 BioDesk · 可以继续在此窗口操作结构')
-        for item in (self.prompt,self.web,self.mol,self.vmd,self.sync,self.submit,self.rank,*self.quick):
+        for item in (self.prompt,self.web,self.mol,self.vmd,self.submit,self.rank,*self.quick):
             item.setEnabled(False)

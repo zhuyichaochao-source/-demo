@@ -9,6 +9,8 @@ from __future__ import annotations
 import json
 import os
 
+import web_commands as web
+
 
 class Cancelled(Exception):
     """The user stopped the job between two calls."""
@@ -28,6 +30,7 @@ def _function(name, description, properties, required=None):
 # signature. Other tools retain their declared positional order a1, a2, ...
 _FIELDS = {
     'color': 'scope color', 'cx_color': 'scope color', 'focus': 'scope', 'view': 'action',
+    'cx_show_as': 'scope style',
     'show_as': 'scope style', 'turn': 'axis angle_deg', 'rotate': 'scope axis angle_deg center frames',
     'translate': 'scope dx dy dz frames', 'center_coordinates': 'scope x y z frames',
     'align_coordinates': 'scope reference frames', 'coordinates': 'scope offset',
@@ -36,6 +39,9 @@ _FIELDS = {
     'trajectory_stats': 'source metric scope start end reference',
     'atom_rmsf': 'source scope start end reference offset',
     'cross_table': 'left_file left_key left_value right_file right_key right_value mode',
+    'cross_table_page': 'left_file left_key left_value right_file right_key right_value mode offset',
+    'structure_move': 'target dx dy dz', 'structure_action': 'target action',
+    'structure_style': 'target style', 'structure_color': 'target color', 'structure_animation': 'target effect',
     'player_distance': 'first_atom second_atom boundary', 'peak_step': 'file column',
     'at_time': 'file time column', 'table': 'file', 'lookup': 'file key value column',
     'run_simulation': 'steps temperature_K', 'panel': 'name', 'file_guide': 'topic',
@@ -71,6 +77,11 @@ class Inference:
             raise ValueError('BIODESK_TOOL_MODE 仅支持 auto、native 或 json。')
         self.native = self.mode == 'native' or (
             self.mode == 'auto' and getattr(complete, 'supports_tools', False) is True)
+        # A stateless Responses API tool exchange needs its own private buffer
+        # for encrypted items. Keep this transport local to this one inference.
+        bind = getattr(complete, '__dict__', {}).get('bind_turn')
+        if self.native and callable(bind):
+            self.complete = bind(data)
         self.history = []
         self.calls = []
         self.ids = set()
@@ -82,6 +93,15 @@ class Inference:
     def configure(self, menu, instructions, recall):
         self.menu = menu
         self.prompt = _NATIVE + '\n' + instructions
+        if web.enabled(self.data.get('context', {})):
+            self.prompt += ('\n网页主结构用 pymol__scene 读取、pymol__focus 聚焦、pymol__show_as 调整局部表示。'
+                            '主结构的 ChimeraX 表面和静电势着色用 pymol__view。')
+            if 'structure_style' in menu.get('workspace',{}):
+                self.prompt += '整份结构的表示、配色、动画分别用 workspace__structure_style、workspace__structure_color、workspace__structure_animation。'
+            if 'structure_action' in menu.get('workspace',{}):
+                self.prompt += '多结构显示位移用 workspace__structure_move，排列、复位、聚焦和显隐用 workspace__structure_action。'
+            if 'chimerax' in menu:
+                self.prompt += 'chimerax__cx_style 仅用于独立 ChimeraX 会话。'
         # Some providers cap the number of functions per request at 128.
         self.routed = sum(map(len,menu.values())) > 124
         if self.routed:
@@ -114,6 +134,24 @@ class Inference:
                 if len(fields) != len(signature):
                     fields = [f'a{i+1}' for i in range(len(signature))]
                 props = {k:dict(type=_TYPES[t]) for k,t in zip(fields,signature)}
+                if name=='workspace__panel':
+                    props['name']['enum'] = list(web.WEB_PANELS)
+                if name=='chimerax__cx_show_as':
+                    props['scope']['enum']=['selected']
+                    props['style']['enum']=['球棍']
+                if backend=='workspace' and (tool=='structure_move' or tool in web.STRUCTURE_OPTIONS):
+                    props['target']['enum']=[*commands.structure_targets,*commands.display_names]
+                    if tool in web.STRUCTURE_OPTIONS:
+                        field,choices=web.STRUCTURE_OPTIONS[tool]
+                        props[field]['enum']=list(choices)
+                    else:
+                        for axis in ('dx','dy','dz'):
+                            props[axis].update(minimum=-web.MOVE_LIMIT,maximum=web.MOVE_LIMIT)
+                if name=='pymol__view' and web.enabled(self.data.get('context', {})):
+                    props['action']['enum'] = list(web.VIEW_ACTIONS)
+                if name in ('workspace__cross_table','workspace__cross_table_page'):
+                    props['mode']['enum']=['all','max','min']
+                    if 'offset' in props:props['offset'].update(minimum=0,maximum=299999)
                 self.signatures[name] = (backend,tool,fields)
                 schemas.append(_function(name,description,props))
         return schemas
@@ -163,6 +201,8 @@ class Inference:
         backend, tool, fields = self.signatures[name]
         if set(fields)!=set(args):
             raise ValueError('原生工具参数名称不匹配。')
+        if name=='pymol__view' and web.enabled(self.data.get('context', {})):
+            args['action']=web.canonical_view_action(args['action'])
         call = dict(call=dict(tool=tool,args=[args[k] for k in fields]))
         if self.active==backend:
             return call

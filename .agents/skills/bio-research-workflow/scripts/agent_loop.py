@@ -14,16 +14,34 @@ SKILL_FILE = Path(__file__).resolve().parents[1] / "SKILL.md"
 SUMMARY_FIELDS = {"backend", "file", "metric", "result", "pending"}
 
 
+def default_skill() -> str:
+    """Read the bundled instructions for this turn without exposing local paths."""
+    try:
+        text = SKILL_FILE.read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        raise ValueError("内置工作流读取失败，请检查应用安装。") from None
+    if not text.strip() or "\x00" in text:
+        raise ValueError("内置工作流内容无效，请检查应用安装。")
+    return text
+
+
+# The web driver accepts replacement instructions. Its transport contract
+# must remain available even when no bundled Markdown is loaded.
+WEB_JSON_PROTOCOL = """当前网页宿主使用 JSON 路由。按本轮菜单用 {"use":"软件ID"} 选择后端，收到 dispatch 和 interfaces 后用 {"call":{"tool":"操作名","args":[]}}，args 依照接口顺序填写。
+查看历史用 {"recall_turn":1,"offset":0}，轮号取自 archived_turns，按 next_offset 继续。追问用 {"ask":"问题","fields":["goal"]}，完成用 {"answer":"答复"}。明确要求科研摘要时可返回仅含 backend、file、metric、result、pending 的对象。"""
+WEB_NATIVE_PROTOCOL = """当前网页宿主使用原生工具。文档中的 JSON 路由和调用示例仅供理解操作含义，不能作为本轮输出格式。按当前函数声明调用工具，仅在提供 use 函数时先选软件，最终直接答复。"""
+
+
 def host_protocol() -> str:
-    """Read just the embedded protocol with stable LF newlines on all platforms."""
-    skill = SKILL_FILE.read_text(encoding="utf-8")
+    """The standalone driver uses the protocol embedded in its own document."""
+    skill = default_skill()
     marker = "```"
     blocks = skill.split("\n" + marker + "markdown\n")
     if len(blocks) == 2:
         text, end, _ = blocks[1].partition("\n" + marker + "\n")
         if end and text.strip():
             return text + "\n"
-    raise ValueError(f"Expected one nonempty markdown protocol block in {SKILL_FILE}")
+    raise ValueError("内置工作流缺少有效的宿主协议。")
 
 
 def protocol_sha256() -> str:
@@ -33,10 +51,10 @@ def protocol_sha256() -> str:
 # Hashes of the LF-normalized BioDesk code, not machine paths or user files.
 _PRODUCT = {
     'md_inputs.py': '539b2c721d5c2837b4260f21bb0f628cd633aeeb4f77e6e50c2a9a26012f6267',
-    'md_files.js': '34446eb029397277b55823b7e97eec7e32c8a97849c7d5042b9b3102edcc0e15',
+    'md_files.js': 'ee91953d21eef14741862b896ebfd80622bd673f15766379b582be2e5c8a7138',
     'md_engines.py': '9bacbab6a0454087721a969ebb303e6c94cd10af7e590b148cbacc828dc6bef8',
-    'md_results.py': '6e15a08291ec2831cb6c8adc70668d59f0d76b2317d1a3e9fc2ee1ff01feefc6',
-    'index.html': '9a2272359a6520cdca8a5019fe6ac4eecc536ff397d5881e1b1da7cf7d056960',
+    'md_results.py': '0a4fcb7a9939b0c110f3deb027400186fb2a333f488583415d6f7b99b30031e9',
+    'index.html': 'ff4f70961d9ac56ca45550f2cca8c12e139dcd8539d766bb12e8daffc56c907b',
 }
 _TOPICS = {
     '自备输入': 'md_inputs.py',
@@ -110,7 +128,7 @@ def system_prompt(menu: str, *, request: str = '', product_root: Path | None = N
 
 
 def native_guidance() -> str:
-    """Share Skill C's decision rules without asking native tools for JSON actions."""
+    """Share the standalone decision rules without requesting JSON actions."""
     # The pinned protocol has wire-specific bullets for use, answer, summary and recall.
     # Keep the evidence rule, receipt rule, and all the checks after recall.
     intro, _, receipt, _, _, _, checks = host_protocol().split('\n- ', 6)

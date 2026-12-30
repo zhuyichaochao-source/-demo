@@ -3,6 +3,7 @@ import json
 import os
 import threading
 import time
+import desktop_followup
 import shared_project
 import workflow
 
@@ -14,10 +15,24 @@ def answer(data,complete,resolve):
     if not isinstance(key,str) or not key:raise ValueError('VMD 连接不可用。')
     with desktop_vmd._lock:s=desktop_vmd._sessions.get(key)
     if not s:raise ValueError('VMD 窗口已关闭。')
+    data={k:data[k] for k in ('query','provider','model','port') if k in data}
     resolve(data,s['project'])
     workflow.require_provider(data)
-    current=desktop_vmd.control({'id':key})
-    if 'error' in current:raise ValueError(current['error'])
+    def status():
+        with desktop_vmd._lock:
+            if desktop_vmd._sessions.get(key) is not s:raise ValueError('VMD 窗口已关闭。')
+        current=desktop_vmd.control({'id':key})
+        if 'error' in current:raise ValueError(current['error'])
+        return current
+    def identity(state):
+        picked=None
+        if s.get('path'):
+            try:picked=(s['path']/'picked.txt').read_text(encoding='ascii').strip()
+            except FileNotFoundError:pass
+        # During playback the displayed index advances without user input.
+        frame=None if state['playing'] else state['frame']
+        return key,state['total'],state['atoms'],state['playing'],frame,picked
+    current=status()
     project=shared_project.snapshot(s['project'])
     project['vmd']=current
     ctx=dict(inside_vmd=True,files=[],native=[],frames=current['total'],selected=0,
@@ -32,11 +47,11 @@ def answer(data,complete,resolve):
         elif call['tool']=='playback' and args[0] in ('播放','暂停'):patch={'playing':args[0]=='播放'}
         elif call['tool']!='trajectory':raise ValueError('未提供此操作。')
         r=desktop_vmd.control(dict(patch,id=key))
-        if 'error' in r:return dict(ok=False,error=r['error'])
-        return dict(ok=True,result=r,text=f"VMD 第 {r['frame']} / {r['total']} 帧，"+('播放中' if r['playing'] else '已暂停'))
+        if 'error' in r:return dict(ok=False,error=r['error']),None
+        return dict(ok=True,result=r,text=f"VMD 第 {r['frame']} / {r['total']} 帧，"+('播放中' if r['playing'] else '已暂停')),r
     infer=workflow.Inference(data,complete)
     try:
-        return workflow.run(data,execute,infer)
+        return desktop_followup.run(s,data,current,identity,status,execute,infer)
     except (ValueError,KeyError,TypeError,PermissionError):
         raise
     except Exception:
@@ -45,7 +60,6 @@ def answer(data,complete,resolve):
 
 def watch(s,key):
     import http.client
-    import workbench
     import vmd_simulation
     vmd_simulation.watch(s)
     root=s['path']
@@ -55,7 +69,6 @@ def watch(s,key):
         while s['proc'].poll() is None:
             time.sleep(.25)
             try:
-                workbench.tick(s['project'],key)
                 config=shared_project.settings(s['project'])
                 if config!=previous:
                     source={'cloud':'云端 API','rules':'未连接模型','local':'本地模型'}.get(config.get('provider'),'网页未连接')

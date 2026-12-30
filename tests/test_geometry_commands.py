@@ -103,7 +103,7 @@ class GeometryProtocols(unittest.TestCase):
         first = '以我现在选中的原子为中心按照x轴旋转九十度'
         action = ('pymol', 'rotate', 'all', 'x', 90, '#238', 'current')
         state = dict(selected=1, frames=1, geometry=dict(api=1, frame=1, frames=1, atoms=327,
-                                              selected_serials=[238], linked=False))
+                                              selected_serials=[238]))
         for query, previous in [
             ('整个蛋白质', dict(query=first, asked='旋转对象是？', fields=['geo_scope'])),
             ('确认执行', dict(query='整个蛋白质', asked='以 #238 为中心转整个结构，是否确认？',
@@ -120,7 +120,7 @@ class GeometryProtocols(unittest.TestCase):
     def test_rotation_button_resumes_proposal_but_typed_correction_can_change_it(self):
         first = '以我现在选中的原子为中心按照x轴旋转九十度'
         state = dict(selected=1, frames=1, geometry=dict(api=1, frame=1, frames=1, atoms=327,
-                                                        selected_serials=[238], linked=False))
+                                                        selected_serials=[238]))
         request = dict(query='整个蛋白质', context=ctx(**state),
                        previous=dict(query=first, asked='旋转对象是？', fields=['geo_scope']))
         proposal = dict(backend='pymol', call=dict(tool='rotate', args=['all', 'x', 90, '#238', 'current']))
@@ -138,10 +138,6 @@ class GeometryProtocols(unittest.TestCase):
         action = ('pymol', 'rotate', 'all', 'y', -35, '#238', 'current')
         self.drive('改成绕 y 轴负 35 度', previous, proposals=[action], **state)
         self.assertEqual(self.calls, [action])
-        # A view linked to the desktop after the question is no longer editable.
-        with self.assertRaises(ValueError):
-            self.drive('确认执行', dict(previous, confirmed=True), geometry=dict(api=1, linked=True))
-        self.assertFalse(self.calls)
 
     def test_structured_coordinate_arguments_support_live_viewer_scopes(self):
         for scope, axis, pivot in [
@@ -158,7 +154,6 @@ class GeometryProtocols(unittest.TestCase):
     def test_inconsistent_or_invalid_geometry_arguments_produce_an_error_without_dispatch(self):
         for tool, args, extra in [
             ('rotate', ['selected', 'x', 90, 'center', 'current'], dict(selected=0)),
-            ('rotate', ['all', 'x', 90, '#238', 'current'], dict(geometry=dict(api=1, linked=True))),
             ('rotate', ['#2,#2', 'x', 90, '#238', 'current'], {}),
             ('rotate', ['serial:#2,10', 'x', 90, '#238', 'current'], {}),
             ('rotate', ['all', 'x', 90, '#0', 'current'], {}),

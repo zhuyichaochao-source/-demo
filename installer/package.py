@@ -19,6 +19,18 @@ PLATFORMS = {
 PD_SHA = "5775979b80b21344acf4163a26f2e6660d6ab648177ce48914b3b5dd6075a489"
 
 
+def check_viewer_files(plugin):
+    # A previously staged web ZIP and VSIX can agree with each other while
+    # both lack a newly added server module or still expose the old routes.
+    for name in ("cx_surface.py", "cx_surface_export.py", "chimerax_bridge.py",
+                 "response_tools.py", "skill_profiles.py", "server.py", "requirements-data.txt", "mol_engine.js"):
+        if plugin.read("extension/runtime/" + name) != (WEB / name).read_bytes():
+            raise ValueError("Stale viewer runtime " + name)
+    for name in ("src/service.js", "src/host.py", "media/webview.js"):
+        if plugin.read("extension/" + name) != (WEB / "vscode" / name).read_bytes():
+            raise ValueError("Stale viewer extension " + name)
+
+
 def digest(p):
     if isinstance(p, bytes):
         return sha256(p).hexdigest()
@@ -99,6 +111,7 @@ def build(platform, cache, support, out, preview=False):
     if (core / "BioDesk-Tech.html").exists():
         files["docs/BioDesk-Tech.html"] = core / "BioDesk-Tech.html"
     with ZipFile(app) as web, ZipFile(files[vsix]) as plugin:
+        check_viewer_files(plugin)
         count = 0
         for n in plugin.namelist():
             if n.startswith("extension/runtime/"):

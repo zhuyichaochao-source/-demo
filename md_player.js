@@ -58,8 +58,8 @@ window.mdPlayer=(()=>{
     draw()
   }
   function pause(){
-    if(timer!==null){clearInterval(timer);record('pause')}
-    timer=null;$('mdPlay').textContent='▶ 播放'
+    if(timer!==null){clearInterval(timer);timer=null;record('pause')}
+    $('mdPlay').textContent='▶ 播放'
   }
   function goFrame(n,play=false){
     window.bioData.seek(n,play).catch(e=>{
@@ -77,7 +77,6 @@ window.mdPlayer=(()=>{
     pause()
     if(data.window?.first>1 && data.window.first+i===data.window.total)return goFrame(1,true)
     if(i===data.rows.length-1&&!(data.window?.last<data.window?.total))update(0)
-    record('play')
     $('mdPlay').textContent='Ⅱ 暂停'
     timer=setInterval(()=>{
       if(i===data.rows.length-1&&data.window&&window.bioData?.advance(data)){pause();return}
@@ -85,6 +84,7 @@ window.mdPlayer=(()=>{
       else update(i+1)
       if(i===data.rows.length-1&&!(data.window?.last<data.window?.total)&&$('mdLoop').getAttribute('aria-pressed')!=='true')pause()
     },1000/Number($('mdSpeed').value))
+    record('play')
   }
   function jump(k,action='frame'){pause();update(k);record(action)}
   function reset(){yaw=.51;pitch=-.29;zoom=1;render()}
@@ -96,7 +96,10 @@ window.mdPlayer=(()=>{
     $('mdTitle').textContent=d.title
     $('mdSummary').textContent=[d.atoms.toLocaleString('en-US')+' 个原子',(d.window?.total??frames)+' 帧',d.timed?ps(d.rows[0][1])+' – '+ps(d.rows[last][1]):'按帧查看',
       d.target?'目标温度 '+d.target+' K':''].filter(Boolean).join(' · ')
-    $('mdSeek').max=last;$('mdPlay').disabled=(d.window?.total??(last+1))<2
+    $('mdSeek').max=last
+    $('mdSeek').disabled=!last
+    const single=(d.window?.total??(last+1))<2
+    for(const id of ['mdPlay','mdLoop','mdSpeed'])$(id).disabled=single
     $('mdFrom').textContent=d.timed?ps(d.rows[0][1]):String(d.window?.first??1)
     $('mdTo').textContent=d.timed?ps(d.rows[last][1]):String(d.window?.last??(last+1))
     $('mdThermal').hidden=!d.thermal;$('mdEnergy').hidden=!d.energy;$('mdNoMetrics').hidden=d.energy||d.thermal
@@ -110,7 +113,7 @@ window.mdPlayer=(()=>{
     const limited=last>=120||d.rows.length*d.atoms>100000
     for(const id of ['mdToMain','mdToVmd','mdToCx']){
       $(id).disabled=!d.pdb||limited
-      $(id).title=!d.pdb?'需要配套 PDB':limited?'联动限 120 帧且总坐标不超过 10 万':id==='mdToMain'?'在主视图中打开轨迹':id==='mdToCx'?'载入主视图并从当前帧打开 ChimeraX':'载入主视图并打开 VMD'
+      $(id).title=!d.pdb?'需要配套 PDB':limited?'主视图最多载入 120 帧且总坐标不超过 10 万':id==='mdToMain'?'在主视图中打开轨迹':id==='mdToCx'?'载入主视图并从当前帧打开 ChimeraX':'载入主视图并打开 VMD'
     }
     if(!continuing){yaw=.51;pitch=-.29;zoom=1}
     fit();update(at)
@@ -126,7 +129,7 @@ window.mdPlayer=(()=>{
   $('mdSeek').oninput=e=>jump(+e.target.value)
   $('mdPrev').onclick=()=>step(-1);$('mdNext').onclick=()=>step(1)
   $('mdReset').onclick=reset;$('mdQ').onchange=()=>update(i)
-  $('mdLoop').onclick=e=>e.target.setAttribute('aria-pressed',String(e.target.getAttribute('aria-pressed')!=='true'))
+  $('mdLoop').onclick=e=>e.currentTarget.setAttribute('aria-pressed',String(e.currentTarget.getAttribute('aria-pressed')!=='true'))
   $('mdSpeed').onchange=()=>{if(timer!==null)play()}
   scene.onpointerdown=e=>{scene.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY,yaw,pitch]}
   scene.onpointermove=e=>{

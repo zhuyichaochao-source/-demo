@@ -10,7 +10,9 @@ function renderPage(source, cspSource, asset, bridge) {
     "default-src 'none'", "base-uri 'none'", "form-action 'none'",
     "script-src 'nonce-" + nonce + "'", "style-src " + cspSource + " 'unsafe-inline'",
     "img-src " + cspSource + " data: blob:", "worker-src blob:",
-    "font-src " + cspSource + " data:", "connect-src blob: data:"
+    "font-src " + cspSource + " data:", // Limit direct downloads to public Mol* data providers. Model requests
+    // still go through the authenticated extension bridge.
+    "connect-src blob: data: https://molstarvolseg.ncbr.muni.cz/v2/ https://www.ebi.ac.uk/emdb/ https://www.ebi.ac.uk/pdbe/ https://ftp.ebi.ac.uk/pub/databases/emdb/ https://files.rcsb.org https://models.rcsb.org https://maps.rcsb.org https://alphafold.ebi.ac.uk"
   ].join('; ');
   const attr = value => String(value).replace(/&/g, '&amp;').replace(/"/g, '&quot;');
   const monitor = '<script nonce="' + nonce + '" src="' + attr(bridge) + '"></script>';

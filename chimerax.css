@@ -42,7 +42,7 @@ header #linkCx:disabled{opacity:.68;cursor:progress}
 .cxHeading b{font-size:14px;font-weight:600;letter-spacing:.1px}
 #cxPanel #cxRaise{background:transparent;padding:3px 0;font-size:12px;color:#baaefa;border:none}
 #cxStyles,.cxPair{display:grid;grid-template-columns:1fr 1fr;gap:7px}
-#cxStyles button[aria-pressed=true],#cxPanel #cxSync{background:#243e42;border-color:#426663;color:#a6efdf}
+#cxStyles button[aria-pressed=true]{background:#243e42;border-color:#426663;color:#a6efdf}
 #cxFrame{flex:1;min-width:35px;accent-color:#92dfd0}
 #cxTime,#cxPicked{font-size:12px;color:#acbbc9;font-variant-numeric:tabular-nums}
 #cxTime{min-width:40px}
@@ -52,7 +52,7 @@ header #linkCx:disabled{opacity:.68;cursor:progress}
 #cxPanel #cxColors button:hover{outline:2px solid var(--cxColor);outline-offset:2px}
 #cxResult{margin-top:auto;color:#9ee5d9;min-height:19px;line-height:1.5;overflow-wrap:anywhere}
 #cxResult.problem{color:#ffafaa}
-#cxPanel #cxAsk{background:#a89aef;color:#141729;border-color:#b6a9ff;font-weight:600}
+#cxPanel #cxAsk{width:100%;background:#a89aef;color:#141729;border-color:#b6a9ff;font-weight:600}
 #cxPanel #cxAsk:hover{background:#beafff}
 .cxBottom{border-top:1px solid var(--line);color:#aab1cc;line-height:1.5;font-size:12px}
 #cxPanel #cxDetach{background:transparent;color:#ffc1be;white-space:nowrap;padding:6px 10px;font-size:12px}

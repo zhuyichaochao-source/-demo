@@ -2,8 +2,8 @@
 window.bioFlow = (() => {
   const names = {workspace:'BioDesk',pymol:'PyMOL',chimerax:'ChimeraX',vmd:'VMD',namd:'NAMD',gromacs:'GROMACS',
     charmm:'CHARMM',openbabel:'Open Babel',openmm:'OpenMM',blast:'BLAST+'}
-  const captions = {cross_table:'跨表匹配',player_distance:'独立回放测距',panel:'打开面板',reset_view:'重置镜头',open_app:'打开软件',file_guide:'读取文件说明',cx_status:'读取 ChimeraX 场景',cx_pick:'按序号选择',cx_clear:'清除选择',cx_style:'切换显示方式',
-    cx_color:'指定范围染色',cx_focus:'调整镜头',cx_frame:'定位帧',cx_image:'渲染快照',cx_distance:'两原子测距',cx_pair:'按序号测距',
+  const captions = {structure_style:'切换结构样式',structure_color:'结构配色',structure_animation:'结构动画',structure_move:'移动显示位置',structure_action:'调整结构显示',cross_table_page:'跨表翻页',cross_table:'跨表匹配',player_distance:'独立回放测距',panel:'打开面板',reset_view:'重置镜头',open_app:'打开软件',file_guide:'读取文件说明',cx_status:'读取 ChimeraX 场景',cx_pick:'按序号选择',cx_clear:'清除选择',cx_style:'切换显示方式',
+    cx_show_as:'选区球棍',cx_color:'指定范围染色',cx_focus:'调整镜头',cx_frame:'定位帧',cx_image:'渲染快照',cx_distance:'两原子测距',cx_pair:'按序号测距',
     cx_selection:'发送网页选区',cx_receive:'取回选区',center_coordinates:'移动几何中心',align_coordinates:'叠合坐标',atom_rmsf:'逐原子 RMSF',coordinates:'读取坐标',measure_geometry:'几何测量',translate:'平移原子',rotate:'旋转原子',turn:'转动视角',
     undo_transform:'撤销变换',reset_coordinates:'恢复原坐标',trajectory_stats:'逐帧分析',atom_xyz:'原子坐标',
     atom_pair_distance:'原子间距',pdb_distance:'指定帧间距',preview_translate:'位移试算',frames:'轨迹帧数',
@@ -44,10 +44,42 @@ window.bioFlow = (() => {
     return fields
   }
   const nameOf = () => model.options[idx].text.slice(0,130)
+  const appearanceTools={structure_style:'style',structure_color:'color',structure_animation:'animation'}
+  const referenceTools=new Set(['structure_move','structure_action',...Object.keys(appearanceTools)])
+  const referenceRows=()=>window.bioRenderer?.referenceState?.().structures||[]
+  const referenceTarget=()=>window.viewerLayout?.comparison?.target
+  // Read the real scene again before an AI operation, including references
+  // imported, removed or repositioned while the provider was responding.
+  function referenceStamp(){
+    const rows=referenceRows()
+    return rows.length?JSON.stringify([referenceTarget(),rows.map(r=>[r.id,r.name,r.label,r.visible,r.center,r.offset,r.type,r.color,r.animation,r.spinning])]):''
+  }
+  const compactRows=rows=>rows.map(({id,name,custom,label,visible,center,offset,type,color,animation,spinning,polymer})=>({
+    id,name,custom,type,color,animation,spinning,polymer,label:label.slice(0,72),visible,center:center.map(n=>+n.toFixed(4)),offset:offset.map(n=>+n.toFixed(4))
+  }))
+  function viewerContext(summary=false){
+    const renderer=window.bioRenderer
+    if(!renderer)return
+    const tree=renderer.treeStatus?.(),camera=renderer.getView?.()
+    const rows=referenceRows()
+    const active_target=referenceTarget()||rows[0]?.id
+    const structures=compactRows(rows)
+    const detail={structures,active_target}
+    if(summary&&structures.length>12){
+      detail.total=structures.length
+      detail.truncated=true
+      const focused=structures.find(row=>row.id===active_target)
+      detail.structures=structures.slice(0,12)
+      if(focused&&!detail.structures.includes(focused))detail.structures[11]=focused
+    }
+    return {layout:'full',main_structure:nameOf(),
+      ...(rows.length?detail:{}),main_type:tree?.mainType??tree?.type??'',
+      selected:chosen.size,camera:camera?.length===8&&camera.every(Number.isFinite)?Array.from(camera):undefined}
+  }
   const scope=()=>JSON.stringify([projectID,idx,provider.value,provider.value==='rules'?'':selectedModel(),provider.value==='local'?$('port').value:''])
   const currentScope=()=>scope()+'/'+frameNo
   const memory=window.deskActivity
-  const stamp=()=>JSON.stringify([currentScope(),window.bioGeometry?.revision,window.links?.revision?.(),window.bioSelection.context().revision,fileRevision,$('stepPs').value,window.analysisDesk.context().curve?.point,memory?.stamp()])
+  const stamp=()=>JSON.stringify([currentScope(),referenceStamp(),window.bioGeometry?.revision,window.bioSelection.context().revision,fileRevision,$('stepPs').value,window.analysisDesk.context().curve?.point,memory?.stamp()])
   const geometryStamp=({tool,args},source=files)=>{
     const viewer=window.bioGeometry
     if(!viewer)return null
@@ -224,19 +256,22 @@ window.bioFlow = (() => {
     if(hits.length!==1)fail(chain+' / '+resi+' / '+name+' 匹配到 '+hits.length+' 个原子，需要唯一匹配。')
     return hits[0]
   }
-  function viewer(tool,args){
+  async function viewer(tool,args){
     const extra=window.bioSelection?.perform(tool,args)
     if(extra)return extra
     const [key,value]=args
-    const scene=()=>({structure:nameOf(),selection:window.bioSelection?.context(),chains:Object.fromEntries([...chains].map(([k,ids])=>[k,ids.length])),
-      atoms:atoms.length,residues:residues.size,selected:chosen.size,style:labels[mode],desktop:window.links?.enabled('pymol')?window.bioDesktop.context():null,frame:frames.length&&idx===frameSlot?frameNo+1:null})
+    const scene=()=>({structure:nameOf(),viewer:viewerContext(true),selection:window.bioSelection?.context(),chains:Object.fromEntries([...chains].map(([k,ids])=>[k,ids.length])),
+      atoms:atoms.length,residues:residues.size,selected:chosen.size,...quickStyleState(),frame:frames.length&&idx===frameSlot?frameNo+1:null})
     if(tool==='scene'||tool==='load_sample'){
       if(tool==='load_sample'){
         if(!['two_chains','1CRN'].includes(key))fail('未知样例。')
         load(key==='two_chains'?1:0)
       }
+      const target=current
+      await window.bioRenderer?.ready?.()
+      if(current!==target)fail('结构已切换，请重新读取场景。')
       const r=scene()
-      return ok(r,r.structure+' · '+r.atoms+' 个原子，'+r.residues+' 个残基，选中 '+r.selected+' 个原子')
+      return ok(r,r.structure+' · '+r.atoms+' 个原子，'+r.residues+' 个残基，选中 '+r.selected+' 个原子 · '+quickStyleText(r))
     }
     if(tool==='color'||tool==='focus'){
       const ids=window.bioSelection?.ids(key)??targetIds(key)
@@ -261,18 +296,18 @@ window.bioFlow = (() => {
       return ok({structure:nameOf(),endpoints:[ident(a),ident(b)],value:Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z),unit:'Å'},ident(a)+' ↔ '+ident(b)+' · '+label)
     }
     if(tool==='view'){
-      if(labels.includes(key)){
-        if(key==='丝带'&&atoms.filter(a=>a.atom==='CA').length<4)fail('结构太短，无法使用丝带。')
-        mode=labels.indexOf(key);paint();window.recommendations?.record('style')
-        memory?.add('view',{detail:key})
+      const preset=quickStylePreset(key)
+      if(preset){
+        const state=await applyStylePreset(preset,true)
+        return ok({action:preset.action,...state,rotating:spin},quickStyleText(state))
       }else if(key==='放大'||key==='缩小')v.zoom(key==='放大'?1.3:1/1.3)
       else if(key==='开始旋转'||key==='停止旋转')rotate(key==='开始旋转')
       else if(key==='清除选择')clearPick()
       else if(key==='默认配色'){tint='';dyes.clear();historyColors.length=0;paint();window.recommendations?.record('colors')}
       else if(key==='重置')load(idx)
-      else if(key==='显示全部'){hiddenAtoms.clear();paint();window.recommendations?.record('show')}
+      else if(key==='显示全部')showAllAtoms()
       else fail('不支持的视图操作。')
-      return ok({action:key,style:labels[mode],rotating:spin},'已执行「'+key+'」')
+      return ok({action:key,...quickStyleState(),rotating:spin},'已执行「'+key+'」')
     }
     fail('当前视图未提供此操作。')
   }
@@ -316,26 +351,59 @@ window.bioFlow = (() => {
       dialog.remove()
     }
   }
+  // Use the UI's own action handlers, then check the mounted target/tab.
+  // Opening a panel does not imply any work inside it has been performed.
+  const visible=id=>!!$(id)?.getClientRects().length
+  const pressed=id=>visible(id)&&$(id).getAttribute('aria-pressed')==='true'
+  const modal=id=>$(id)?.open&&visible(id)
+  const mdTab=page=>[()=>window.mdStudio.show(page),()=>modal('mdStudio')&&pressed('md'+page+'Tab')]
+  const nativeTab=[id=>{window.viewerLayout.closePane();return window.bioRenderer.openTab(id)},
+                   id=>window.bioRenderer.tabVisible(id)]
+  const sidePane=[id=>window.viewerLayout.openPane(id),id=>visible(id==='tools'?'pv-extra-tools':'pv-panel-'+id)]
+  const panelActions={
+    viewer_home:nativeTab,state_tree:nativeTab,viewer_snapshots:nativeTab,viewer_settings:nativeTab,viewer_help:nativeTab,
+    volseg:[()=>{window.viewerLayout.closePane();return window.bioRenderer.showVolseg()},
+            ()=>window.bioRenderer.tabVisible('viewer_home')],
+    tools:sidePane,snapshots:sidePane,reference:sidePane,
+    data:[()=>window.bioData.open(),()=>modal('dataDesk')],
+    geometry:[()=>window.geometryUI.open(0),()=>pressed('geomTransform')],
+    trajectory:[()=>window.geometryUI.open(2),()=>pressed('geomSeries')],
+    connections:[()=>window.links.openSettings(),()=>modal('connections')],
+    apps:mdTab('Apps'),simulation:mdTab('Run'),replay:mdTab('Replay'),
+    history:[()=>{journal.show(false);window.deskActivity?.show(false)},()=>modal('historyPanel')&&pressed('turnTab')],
+    activity:[()=>journal.show(true),()=>modal('historyPanel')&&pressed('operationTab')],
+    examples:[()=>window.sampleDesk.show(),()=>modal('sampleDesk')],
+    search_results:[()=>{
+      const data=window.bioBlast.latest()
+      if(!data)fail('当前没有可查看的比对结果。')
+      window.bioBlast.show(data)
+    },()=>visible('blastReport')]
+  }
   async function perform(source,b,{tool,args}){
     if(b==='workspace'){
+      if(referenceTools.has(tool)){
+        const [target,...values]=args
+        const action=appearanceTools[tool]||(tool==='structure_move'?'move':values[0])
+        const parameters=tool==='structure_action'?[]:values
+        const panel=window.viewerLayout.comparison
+        const state=await panel.run(target,action,parameters)
+        const rows=compactRows(state.structures.filter(row=>target==='all'||target===row.id))
+        // Verify every structure locally. Keep large folder import receipts
+        // within the workflow transport limit even with long file names.
+        const detail=rows.length>14?{structures:rows.slice(0,14),total:rows.length,truncated:true}:{structures:rows}
+        return ok({target,action,...detail,...(action==='move'?{delta:values,unit:'Å'}:appearanceTools[tool]?{value:values[0]}:{})},
+          'Mol* · '+(target==='all'?'全部结构':rows[0]?.name||target)+' · '+action+(action==='move'?' ('+values.join(', ')+') Å':appearanceTools[tool]?' · '+values[0]:''))
+      }
+      if(tool==='cross_table_page')return window.bioData.join(source,args.slice(0,7),args[7])
       if(tool==='cross_table')return window.bioData.join(source,args)
       if(tool==='reset_view'){
         reset()
         return ok({reset:true},'已重置镜头，保留选区和配色。')
       }
-      const panels={
-        apps:()=>window.mdStudio.show('Apps'),simulation:()=>window.mdStudio.show('Run'),
-        replay:()=>window.mdStudio.show('Replay'),history:()=>journal.show(false),activity:()=>journal.show(true),
-        sync:()=>window.links.openSettings(),geometry:()=>window.geometryUI.open(0),
-        trajectory:()=>window.geometryUI.open(2),examples:()=>window.sampleDesk.show(),
-        search_results:()=>{
-          const data=window.bioBlast.latest()
-          if(!data)fail('当前没有可查看的比对结果。')
-          window.bioBlast.show(data)
-        }
-      }
-      if(tool!=='panel'||!Object.hasOwn(panels,args[0]))fail('未提供该面板。')
-      await panels[args[0]]()
+      const id=args[0]
+      if(tool!=='panel'||!Object.hasOwn(panelActions,id))fail('未提供该面板。')
+      if(document.querySelector('dialog[open]'))fail('请先关闭当前对话框。')
+      await panelActions[id][0](id)
       return ok({panel:args[0]},'已打开面板 · '+args[0])
     }
     if(tool==='open_app'){
@@ -411,11 +479,10 @@ window.bioFlow = (() => {
       else if(tool==='playback'){
         if(!['暂停','播放'].includes(args[0]))fail('仅支持播放或暂停。')
         await desk.playing(args[0]==='播放')
-      }else if(tool==='trajectory'&&desk.synced())await desk.control()
-      else if(tool!=='trajectory')fail('未知的轨迹操作。')
-      const active=!!timer||desk.context().vmd_playing
-      return ok({frame:frameNo+1,total:frames.length,playing:active,desktop:desk.synced()},
-        (desk.synced()?'VMD 桌面':'网页预览')+' · 第 '+(frameNo+1)+' / '+frames.length+' 帧'+(active?' · 播放中':' · 已暂停'))
+      }else if(tool!=='trajectory')fail('未知的轨迹操作。')
+      const active=!!timer
+      return ok({frame:frameNo+1,total:frames.length,playing:active},
+        '网页预览 · 第 '+(frameNo+1)+' / '+frames.length+' 帧'+(active?' · 播放中':' · 已暂停'))
     }
     return readEvidence(source,b,tool,args)
   }
@@ -435,7 +502,7 @@ window.bioFlow = (() => {
     card('∠','坐标与轨迹几何','平移 · 旋转 · 逐帧曲线 · 导出副本',()=>window.geometryUI.open())
     card('↔','双链染色与测距','载入示例 · A 链蓝色，B 链橙色',()=>start('载入双链示例，A 链染成蓝色，B 链染成橙色，测量 A、B 链 1 号残基的 Cα 距离。',true))
     card('≈','查找 Crambin 相似序列','1CRN · A 链 → 本机 BLASTP / pdbaa',()=>start('用 BLASTP 查找 1CRN A 链的相似序列。',true))
-    card('▷','轨迹与曲线联动','7 帧合成示例 · 可选同步至 VMD',()=>window.analysisDesk.demo())
+    card('▷','轨迹与曲线联动','7 帧合成示例 · 点击曲线定位主视图帧',()=>window.analysisDesk.demo())
     card('⌁','最高温度时的密度','NAMD → GROMACS · 内置示例数据',()=>start('查询最高温度所在步对应的密度。',true,true))
     card('○','检查当前结构和选区','读取当前原子、残基和点选数量',()=>start('读取当前结构和选区信息。',true))
     log.scrollTop=0
@@ -466,7 +533,6 @@ window.bioFlow = (() => {
     follow=null;note()
     const saved=sessions.get(enabled)
     field.value=saved?.draft||''
-    $('completionHint').hidden=true
     window.recommendations?.refresh()
     if(saved){
       log.replaceChildren(...saved.nodes)
@@ -479,9 +545,12 @@ window.bioFlow = (() => {
     for(const k of ['go','flowMode','quickMode','attach','stepPs','clear','provider','cloudOpen','sync','port','llm'])$(k).disabled=value||fileMode&&['flowMode','provider'].includes(k)
     if(!value||list.value)list.disabled=value
     $('go').hidden=value;$('abortFlow').hidden=!value
+    $('abortFlow').disabled=false
+    $('abortFlow').textContent='停止'
     window.recommendations?.refresh()
     $('log').setAttribute('aria-busy',String(value))
-    for(const btn of document.querySelectorAll('.flowIntro button'))btn.disabled=value
+    for(const btn of document.querySelectorAll('.flowIntro button, #chips button'))btn.disabled=value
+    if(!value&&$('historyPanel').open&&!$('operationPane').hidden)memory?.show(true)
   }
   const scroll=()=>{log.scrollTop=log.scrollHeight}
   async function rpc(body){
@@ -502,21 +571,21 @@ window.bioFlow = (() => {
   function executor(b,{tool},result){
     if(b==='chimerax')return {surface:result?.mode==='desktop'?'desktop':result?.mode==='offscreen'?'offscreen':'session',engine:names[b]}
     if(tool==='desktop')return {surface:'desktop',engine:names[b]}
-    if(tool==='cross_table')return {surface:'local',engine:'DuckDB'}
+    if(tool==='cross_table'||tool==='cross_table_page')return {surface:'local',engine:'DuckDB'}
     if(tool==='player_distance')return {surface:'local',engine:'MDAnalysis'}
     if(['native','open_app','blastp'].includes(tool))return {surface:'native',engine:tool==='blastp'?'BLASTP':names[b]}
     if(['run_simulation','simulation_status'].includes(tool))return {surface:'job',engine:names[b]}
-    if(b==='workspace')return {surface:'web',engine:'BioDesk'}
-    if(b==='vmd'&&result?.desktop===true)return {surface:'synced',engine:'VMD'}
+    if(b==='workspace')return {surface:'web',engine:referenceTools.has(tool)?'Mol*':'BioDesk'}
     if(['player_control','player_frame','player_info','replay_simulation'].includes(tool))
       return {surface:'web',engine:window.mdPlayer?.engine||'BioDesk 回放'}
     if(geometricReads.has(tool)||transforms.has(tool))return {surface:'web',engine:'BioDesk 几何'}
     if(b==='pymol'||b==='vmd')return {surface:'web',engine:window.bioRenderer?.engine||'BioDesk 视图'}
     return {surface:'file',engine:names[b]+' 文件'}
   }
-  const executorName=e=>({web:'网页',local:'本机',file:'读取',native:'原生',job:'任务',session:'会话',synced:'同步',offscreen:'离屏',desktop:'桌面'}[e.surface]||'')+' '+e.engine
+  const executorName=e=>({web:'网页',local:'本机',file:'读取',native:'原生',job:'任务',session:'会话',offscreen:'离屏',desktop:'桌面'}[e.surface]||'')+' '+e.engine
 
   function capture(b,{tool,args}){
+    if(b==='workspace'&&referenceTools.has(tool))return {structures:referenceRows()}
     if(b!=='pymol'||typeof atoms==='undefined')return null
     const geometry=window.bioGeometry
     if(['color','show_as','restore_selection','hide','show'].includes(tool)){
@@ -541,6 +610,68 @@ window.bioFlow = (() => {
   }
   function verify(before,{tool,args},result){
     const require=(ok)=>{if(!ok)fail('操作已返回，但当前状态与请求不符。请检查实际结果，勿直接重复执行。')}
+    if(tool==='cx_show_as'){
+      require(args[0]==='selected'&&args[1]==='球棍'&&result.scope==='selected'&&result.local_style==='球棍'&&
+        Number.isInteger(result.selected)&&result.selected>0&&result.affected===result.selected&&
+        result.selected_ball_stick===result.selected)
+      return {check:'chimerax-selection',style:result.local_style,affected:result.affected}
+    }
+    if(referenceTools.has(tool)){
+      const rows=referenceRows(),target=args[0],action=appearanceTools[tool]||(tool==='structure_move'?'move':args[1])
+      require(result.target===target&&result.action===action&&rows.length===before.structures.length)
+      let affected=0
+      for(const old of before.structures){
+        const row=rows.find(r=>r.id===old.id),selected=target==='all'||old.id===target
+        require(row&&row.name===old.name)
+        if(selected)affected++
+        const visibility=selected&&(action==='show'||action==='hide')?action==='show':old.visible
+        require(row.visible===visibility)
+        if(appearanceTools[tool]){
+          require(result.value===args[1])
+          if(!selected||action!=='style')require(row.type===old.type)
+          if(!selected||action==='animation')require(row.color===old.color)
+          if(!selected||action!=='animation'){
+            require(row.spinning===old.spinning&&row.animation===old.animation)
+          }else{
+            const spinning=args[1]==='spin'||(!['stop-spin','clear'].includes(args[1])&&old.spinning)
+            const animation=['spin','stop-spin'].includes(args[1])?old.animation:args[1]
+            require(row.spinning===spinning&&row.animation===animation)
+          }
+          if(selected&&action==='style')require(args[1]==='default'?!!row.type:row.type===args[1])
+          if(selected&&action==='color')require(row.color===args[1])
+        }
+        if(action==='separate')continue
+        for(let i=0;i<3;i++){
+          const dx=!selected?0:action==='move'?args[i+1]:action==='reset'?-old.offset[i]:0
+          require(Math.abs(row.offset[i]-old.offset[i]-dx)<.001&&Math.abs(row.center[i]-old.center[i]-dx)<.01)
+        }
+      }
+      require(affected>0)
+      if(action==='separate')for(let i=1;i<rows.length;i++){
+        const a=rows[i-1],b=rows[i]
+        require(b.center[0]-a.center[0]>=a.radius+b.radius-.01)
+      }
+      if(action==='focus'){
+        const shown=rows.filter(row=>row.visible&&(target==='all'||row.id===target))
+        const camera=window.bioRenderer.referenceCameraTarget()
+        require(shown.length>0&&camera.length===3)
+        for(let i=0;i<3;i++){
+          const low=Math.min(...shown.map(row=>row.center[i]-row.radius))
+          const high=Math.max(...shown.map(row=>row.center[i]+row.radius))
+          require(Math.abs(camera[i]-(low+high)/2)<.01)
+        }
+      }
+      return {check:'molstar-structures',target,action,affected}
+    }
+    if(tool==='panel'){
+      require(result.panel===args[0]&&panelActions[args[0]][1](args[0]))
+      return {check:'panel',panel:result.panel}
+    }
+    if(tool==='view'&&result?.main_type&&typeof result.outline==='boolean'){
+      const shown=window.bioRenderer.treeStatus()
+      require(shown.mainType===result.main_type&&shown.outline===result.outline)
+      return {check:'molstar',main_type:shown.mainType,outline:shown.outline}
+    }
     if(before?.ids){
       const ids=before.ids
       require(result.count===ids.length)
@@ -611,32 +742,30 @@ window.bioFlow = (() => {
     let expected=current,expectedScope=scope(),expectedSelection=selectionKey(),lastId,done=false,failed=false
     lock(true);scroll()
     try{
+      const userSkill=await window.bioSkills?.forTurn()
       await check()
-      if(memory?.enabled&&!example){
-        const desk=window.analysisDesk
-        await Promise.all([window.bioDesktop?.refreshActivity?.(),desk.hasVMD?.()?desk.control():null])
-      }
       if(expectedScope!==scope()||coordinateRevision!==window.bioGeometry?.revision||selectionKey()!==expectedSelection)fail('工作区、选区或坐标已变化，请重新发送。')
       if(prior&&(!validFollow(prior)||follow!==prior))fail('追问对应的工作区已变化，请重新发送完整指令。')
       const context={...window.analysisDesk.context(),
         web_api:2,ui_api:1,md_api:window.mdStudio?1:0,simulation_review:1,
-        renderer:window.bioRenderer?.engine,data_api:window.bioData?1:0,player_distance:!!window.bioData?.canMeasure?.(),
+        renderer:window.bioRenderer?.engine,viewer:viewerContext(),data_api:window.bioData?1:0,player_distance:!!window.bioData?.canMeasure?.(),
         simulation_engines:window.mdStudio?.enginesWithJobs?.()||[],selection:window.bioSelection.context(),geometry:window.bioGeometry?.context(),
         ...(memory&&!example?{operation_api:memory.enabled?1:0,player:memory.player()}:{}),
         web_frame:frameSlot===idx?frameNo+1:null,
+        quick_style:typeof quickStyleState==='function'?quickStyleState():undefined,
         ...(example?{}:journal.snapshot()),active_file:demo?null:activeFile,
         blastp:!!(inventory.tools?.BLASTP&&inventory.db),pdb_chains:window.bioBlast.pdbChains(),
         ...(window.bioChimeraX?
            {chimerax_api:1,chimerax_desktop:!!inventory.chimeraxDesktop,linked_chimerax:window.bioChimeraX.context()}:{}),
         vmd_desktop:!!inventory.vmdDesktop,pymol_desktop:!!inventory.pymolDesktop,is_1crn:idx===0,
-        linked_pymol:window.links?.enabled('pymol')?window.bioDesktop.context():null,
         selected:chosen.size, frames:frameSlot===idx?frames.length:0,step_ps:step,
         native:Object.keys(names).filter(b=>b!=='workspace'&&b!=='chimerax'&&inventory.tools?.[names[b]]&&(b!=='blast'||inventory.db)),
         files:[...source.values()].map(f=>({name:f.name,backend:f.backend,kind:f.kind,version:f.version,frames:f.geometry?.frames.length,atoms:f.geometry?.atoms.length,columns:f.header?.slice(0,30),units:f.units?.slice(0,30),warning:f.warning||undefined}))
       }
       let req={receipt_api:2,project:projectID,query:q,provider:engine,model:modelId,port:$('port').value,context,previous,archive:example?[]:journal.archive()}
+      if(userSkill)req.user_skill=userSkill
       if(context.operation_api)req.operations=memory.archive()
-      let expectedStamp=stamp()
+      let expectedStamp=stamp(),expectedReferences=referenceStamp()
       for(;;){
         if(cancelled)break
         const event=await rpc(req)
@@ -651,6 +780,7 @@ window.bioFlow = (() => {
           if(coordinateRevision!==window.bioGeometry?.revision)fail('坐标已变化，停止本轮。')
           if(selectionKey()!==expectedSelection)fail('选区已改变，停止本轮。请确认选区后重新发送。')
           const {backend:b,seq,call,call_id}=event
+          if(referenceTools.has(call.tool)&&expectedReferences!==referenceStamp())fail('结构已变化，请重新操作。')
           if(seq!==(lastId||0)+1||call_id&&dispatched.has(call_id))fail('回执序号或调用标识异常，已停止。')
           if(call_id)dispatched.add(call_id)
           lastId=seq
@@ -685,6 +815,7 @@ window.bioFlow = (() => {
           if(call.tool==='load_sample'&&receipt.ok)expectedScope=scope()
           if(b==='vmd'||b==='chimerax'&&call.tool==='cx_frame'||call.tool==='load_sample'||call.tool==='frame'||call.tool==='view'&&call.args[0]==='重置')expected=current
           if(b==='pymol'&&call.tool!=='native'||call.tool==='frame'||b==='chimerax'&&['cx_pick','cx_clear','cx_receive'].includes(call.tool))expectedSelection=selectionKey()
+          if((referenceTools.has(call.tool)||b==='pymol'&&['view','load_sample'].includes(call.tool))&&receipt.ok)expectedReferences=referenceStamp()
           expectedStamp=stamp()
           block.className=receipt.ok?'success':'failure'
           make('pre',block,JSON.stringify({backend:b,call_id,call,receipt},null,2))
@@ -749,11 +880,22 @@ window.bioFlow = (() => {
       job='';waiting.remove();lock(false);scroll()
     }
   }
-  $('abortFlow').onclick=()=>{cancelled=true;stopReview?.()}
+  $('abortFlow').onclick=()=>{
+    if(!busy||cancelled)return
+    cancelled=true
+    $('abortFlow').disabled=true
+    $('abortFlow').textContent='停止中'
+    stopReview?.()
+  }
   $('flowMode').hidden=fileMode
   $('flowMode').onclick=()=>switchMode(true)
   $('quickMode').onclick=()=>switchMode(false)
   provider.addEventListener('change',()=>{journal.clear();note()})
+  window.addEventListener('biodesk-skill-change',()=>{
+    // A confirmation belongs to the rules under which it was proposed.
+    follow=null
+    journal.dismiss()
+  })
   for(const id of ['modelList','llm','port','model'])$(id).addEventListener('change',()=>journal.sync())
   $('clear').addEventListener('click',()=>{if(enabled){journal.clear();journal.forgetRecovery();memory?.clear()}})
   window.addEventListener('pagehide',()=>{

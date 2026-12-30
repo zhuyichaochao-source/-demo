@@ -1,4 +1,4 @@
-"""Synchronize preview frames with a real VMD display via an isolated numeric mailbox."""
+"""Control playback in the VMD desktop panel through a numeric mailbox."""
 from pathlib import Path
 import shared_project
 import vmd_agent
@@ -28,7 +28,7 @@ set bdLast ""
 animate style Loop
 animate speed 0.08
 animate goto 0
-proc bd_sync {} {
+proc bdWindowControl {} {
     global bdMol bdSeq bdPlay bdLast
     if {[lsearch -exact [molinfo list] $bdMol] < 0} {file delete -force status.txt;return}
     if {[file exists request.txt]} {
@@ -59,9 +59,9 @@ proc bd_sync {} {
         file rename -force status.tmp status.txt
         set bdLast $row
     }
-    after 120 bd_sync
+    after 120 bdWindowControl
 }
-bd_sync
+bdWindowControl
 if {[catch {source -encoding utf-8 agent.tcl} problem]} {
   set f [open panel-error.txt w]
   puts $f $problem
@@ -124,6 +124,9 @@ def _read(s, timeout):
 
 
 def control(d):
+    # Playback is controlled only by an explicit command in VMD's own panel.
+    if 'selected' in d or (d.get('kind')=='control' and ('frame' in d or 'playing' in d)):
+        return {'error':'无效的窗口控制。'}
     with _lock:s=_sessions.get(d.get('id'))
     if not s:return {'error':'VMD 会话已关闭，请重新连接。'}
     with s['lock']:
@@ -132,23 +135,6 @@ def control(d):
             try:(s['path']/'detached').touch()
             except OSError:pass
             return {'ok':True}
-        if 'selected' in d and s.get('indices'):
-            ids=d['selected']
-            if not isinstance(ids,list) or len(ids)>60000 or any(type(i) is not int or i not in s['indices'] for i in ids):
-                return {'error':'当前结构的原子编号不匹配。'}
-            # A manual pick changes the display without editing highlight.txt.
-            # Starting a new group must be able to reapply even an empty list.
-            try:pick=(s['path']/'picked.txt').read_bytes()
-            except OSError:pick=None
-            if ids!=s['highlight'] or pick!=s.get('highlight_pick'):
-                s['rev']+=1
-                temp=s['path']/'highlight.tmp'
-                try:
-                    temp.write_text(' '.join([str(s['rev']),*(str(s['indices'][i]) for i in ids)])+'\n')
-                    temp.replace(s['path']/'highlight.txt')
-                    s['highlight']=ids
-                    s['highlight_pick']=pick
-                except OSError:return {'error':'VMD 会话已结束。'}
         show=d.get('raise',False)
         if type(show) is not bool:return {'error':'无效的窗口控制。'}
         if 'frame' in d or 'playing' in d or show:
@@ -165,14 +151,7 @@ def control(d):
                 temp.write_text(f"{s['seq']} {frame-1 if frame else -1} {playback} {int(show)}\n")
                 temp.replace(target)
             except OSError:return {'error':'VMD 会话已结束。'}
-        reply=_read(s,3)
-        if s.get('serials'):
-            try:
-                rev,index=map(int,(s['path']/'picked.txt').read_text().split())
-                if rev>0 and 0<=index<len(s['serials']):
-                    reply.update(pick=rev,atom=s['serials'][index])
-            except (OSError,ValueError):pass
-        return reply
+        return _read(s,3)
 
 
 def multiframe(frames):
@@ -194,10 +173,6 @@ def open_structure(pdb,frames=None,project=None,settings=None,label=None,*,dcd=N
     shared_project.configure(project,settings)
     binary=find()
     if not binary:return {'error':'未找到 VMD 桌面应用。可用 BIODESK_VMD 指定可执行文件。'}
-    try:
-        serials=[int(l[6:11]) for l in pdb.splitlines() if l.startswith(('ATOM  ','HETATM'))]
-        if len(serials)!=len(set(serials)):serials=[]
-    except ValueError:serials=[]
     if frames is not None:
         if dcd is not None:return {'error':'请选择一种轨迹来源。'}
         try:pdb=multiframe(frames)
@@ -221,14 +196,13 @@ def open_structure(pdb,frames=None,project=None,settings=None,label=None,*,dcd=N
         folder.cleanup()
         return {'error':'无法启动 VMD，请检查桌面程序的路径与执行权限。'}
     key=secrets.token_urlsafe(24)
-    s=dict(proc=proc,path=path,seq=0,lock=threading.Lock(),project=project,
-           serials=serials,indices={n:i for i,n in enumerate(serials)},highlight=None,rev=0)
+    s=dict(proc=proc,path=path,seq=0,lock=threading.Lock(),project=project)
     with _lock:_sessions[key]=s
     threading.Thread(target=_watch,args=(proc,folder,key),daemon=True).start()
     status=_read(s,18)
     if 'error' in status:return status
     if frames and len(frames)!=status['total']:
-        return {'error':'VMD 实际载入帧数与预览不一致，已停止联动。'}
+        return {'error':'VMD 实际载入帧数与预览不一致。'}
     def latest():
         if proc.poll() is not None or not s['project']:return None
         _,idx,count,atoms,play,_,_=map(int,(path/'status.txt').read_text().split())
@@ -239,5 +213,5 @@ def open_structure(pdb,frames=None,project=None,settings=None,label=None,*,dcd=N
         if (path/'panel-ready.txt').exists() or (path/'panel-error.txt').exists():break
         time.sleep(.05)
     ready=(path/'panel-ready.txt').exists()
-    note='VMD Agent 已打开。' if ready else '本机 VMD 未能加载 Tk 面板，仍可从网页控制。'
+    note='VMD Agent 已打开。' if ready else '本机 VMD 未能加载 Tk 面板，请在 VMD 窗口中操作。'
     return dict(status,id=key,agent=ready,text=f"VMD 桌面已载入 {status['atoms']} 个原子，{status['total']} 帧。"+note)

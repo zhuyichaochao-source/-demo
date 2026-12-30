@@ -26,6 +26,18 @@
     reveal.textContent='显示'
     reveal.setAttribute('aria-pressed','false')
   }
+  function updateExpand(){
+    // Opening a list must never submit a draft endpoint or key.
+    expand.disabled=!!operation||!ids.length
+    expand.title=ids.length?'展开模型列表':'点击「测试连接并获取模型」查看列表。'
+    expand.setAttribute('aria-expanded',String(!options.hidden))
+  }
+  function cancelClear(){
+    if(!confirmClear)return
+    confirmClear=false
+    clear.textContent='清除本次配置'
+    tell('')
+  }
   function dismiss(){
     // Clear the inputs synchronously. The dialog's close event is queued.
     secret.value=base.value=field.value=''
@@ -37,13 +49,15 @@
     locked=state==='save'||state==='clear'
     // Reading settings and listing models are independent of the user's draft.
     for(const el of [base,secret,field,reveal,$('cloudClose'),$('cloudCancel')])el.disabled=locked
-    test.disabled=expand.disabled=!!state
+    test.disabled=!!state
+    updateExpand()
     apply.disabled=clear.disabled=!!state||!current
     test.textContent=state==='test'?'正在获取模型…':state==='status'?'正在连接…':current?'测试连接并获取模型':'重新连接'
     apply.textContent=state==='save'?'正在保存…':'保存并使用'
   }
   function closeList(){
     options.hidden=true
+    updateExpand()
     field.setAttribute('aria-expanded','false')
     field.removeAttribute('aria-activedescendant')
     active=-1
@@ -82,6 +96,7 @@
     }
     options.replaceChildren(fragment)
     options.hidden=false
+    updateExpand()
     field.setAttribute('aria-expanded','true')
     active=-1
     mark(filtered.length?Math.max(0,filtered.indexOf(field.value)):-1)
@@ -91,6 +106,7 @@
   }
   function select(index){
     if(!filtered[index])return
+    cancelClear()
     field.value=filtered[index]
     typedModel=false
     field.focus()
@@ -124,6 +140,7 @@
     ids=Array.from(new Set(data.filter(id=>typeof id==='string'&&!!id)))
     const other=id=>/(?:image|embedding|audio|whisper|tts|moderation|rerank|dall-e|video)/i.test(id)
     ids.sort((a,b)=>Number(other(a))-Number(other(b))||a.localeCompare(b,undefined,{numeric:true}))
+    updateExpand()
     $('cloudCount').textContent=ids.length?ids.length+' 个可用模型':''
   }
   async function request(body){
@@ -138,13 +155,23 @@
   async function primeProfiles(){
     await window.deskLink?.ready
     const stamp=generation
+    let startupLocal=null, startupCloud=null
     await Promise.all(['local','cloud'].map(async key=>{
       try{
         const d=await request({op:'status',provider:key})
         if(d.revision&&!profiles.has(key))cacheProfile(key,d)
+        if(key==='local'&&d.startupLocal&&d.configured&&d.model&&!d.session)startupLocal=d
+        if(key==='cloud'&&d.startupCloud&&d.configured&&d.model&&!d.session)startupCloud=d
       }catch{}
     }))
-    if(stamp!==generation||provider.value==='rules'||window.bioFlow?.busy)return
+    if(stamp!==generation||window.bioFlow?.busy)return
+    // Only initialize a fresh workspace. Joining an active project keeps its selection.
+    if((startupCloud||startupLocal)&&window.deskLink?.revision===1&&!dialog.open&&!provider.disabled){
+      const initial=startupCloud||startupLocal
+      useProfile(startupCloud?'cloud':'local',initial,[initial.model])
+      return
+    }
+    if(provider.value==='rules')return
     const p=profiles.get(provider.value)
     if(p?.configured&&p.model){
       const prev=selectedModel()
@@ -196,6 +223,9 @@
     }
     if(op==='status'){
       current=data
+      if(data.startupLocal||data.startupCloud){
+        $('cloudPrivacy').textContent='默认配置来自这台 Mac 的登录钥匙串。此处的修改仅对本次会话有效，不会改写钥匙串。'
+      }
       connectionError=''
       clear.hidden=!data.session
       if(!edited){
@@ -240,6 +270,7 @@
   }
   function validate(save){
     if(operation)return
+    cancelClear()
     // Reconnect only reads the revision. Never submit a draft on a retry.
     if(!current)return void act('status')
     if(!base.value.trim()){tell('请填写服务商的 API 根地址。','error');base.focus();return}
@@ -324,7 +355,7 @@
     clear.textContent='确认清除'
     tell('两个界面将恢复启动时的配置。再次点击确认。')
   }
-  field.addEventListener('input',()=>{edited=typedModel=true;showList(false)})
+  field.addEventListener('input',()=>{cancelClear();edited=typedModel=true;showList(false)})
   field.addEventListener('click',()=>showList(true))
   field.addEventListener('keydown',e=>{
     if(e.isComposing)return
@@ -348,7 +379,7 @@
     if(item)select(Number(item.dataset.index))
   })
   expand.onclick=()=>{
-    if(!ids.length){validate(false);return}
+    if(!ids.length||operation)return
     field.focus()
     if(options.hidden)showList(true)
     else closeList()

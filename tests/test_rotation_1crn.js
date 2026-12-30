@@ -60,13 +60,17 @@ test('1CRN: rotate the whole preview around the X axis through selected atom #23
   assert.equal(api.dirty, false)
 })
 
-test('1CRN: unavailable pivots and linked desktop views leave all coordinates unchanged', () => {
+test('1CRN: invalid pivots leave coordinates unchanged and an open desktop does not block a valid edit', () => {
   const {page, api, run, xyz} = viewer()
   const original = xyz()
   assert.throws(() => run('rotate', ['all', 'x', 90, '#999', 'current']), e => e.message.includes('没有原子'))
-  page.window.links = {enabled: name => name === 'vmd'}
-  assert.throws(() => run('rotate', ['all', 'x', 90, '#238', 'current']), e => e.message.includes('同步'))
   assert.equal(api.dirty, false)
+  assert.deepEqual(xyz(), original)
+  page.window.analysisDesk = {hasVMD: () => true}
+  page.window.bioDesktop = {context: () => ({atoms: 327})}
+  assert.equal(run('rotate', ['all', 'x', 90, '#238', 'current']).ok, true)
+  assert.notDeepEqual(xyz(), original)
+  assert.equal(run('undo_transform', []).ok, true)
   assert.deepEqual(xyz(), original)
 })
 

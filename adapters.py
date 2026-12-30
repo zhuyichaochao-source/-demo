@@ -59,8 +59,6 @@ def invoke(d):
     if n=='BLASTP' or (n=='BLAST+' and d.get('kind')=='blastp'):
         return protein_search.search(bins['BLASTP'],db,d)
     pdb='\n'.join(l[:80] for l in d.get('pdb','').splitlines() if l.startswith(('ATOM  ','HETATM','TER','CONECT')))+'\nEND\n'
-    if n=='VMD' and d.get('desktop') is True:
-        return desktop_vmd.open_structure(pdb,d.get('frames'),d.get('project'),d.get('settings'))
     exe=bins[n]
     if not exe:return {'error':n+' 尚未安装。可使用本地文件视图。'}
     with tempfile.TemporaryDirectory() as folder:

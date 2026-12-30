@@ -9,18 +9,9 @@ const html=script('index.html')
 
 function composer(storage={}){
   const field=new EventTarget()
-  const hint={dataset:{},replaceChildren(){this.children=[]},append(...items){this.children=items}}
-  const options=[...html.matchAll(/<option value="([^"]+)">([^<]+)<\/option>/g)].map(([,value,text])=>({value,text}))
-  const pick={options,get selectedOptions(){return [options.find(o=>o.value===this.value)]}}
-  const controls={commandPalette:{open:false},completionKey:pick,completionHint:hint,curveBox:{hidden:true},go:{disabled:false}}
-  const write=(text,start=text.length,end=start)=>{
-    Object.assign(field,{value:text,selectionStart:start,selectionEnd:end})
-  }
-  write('')
-  field.setRangeText=next=>write(next)
-  const fire=(type,props={})=>!field.dispatchEvent(Object.assign(new Event(type,{cancelable:true}),props))
-  const press=(key=' ',props={})=>fire('keydown',{key,...props})
-  const type=(...args)=>{write(...args);fire('input')}
+  const controls={commandPalette:{open:false},curveBox:{hidden:true},go:{disabled:false}}
+  const type=value=>{field.value=value;field.dispatchEvent(new Event('input'))}
+  type('')
   const context={
     field,Event,document:{addEventListener(){},activeElement:field,createElement:()=>({})},$:id=>controls[id],
     saved:key=>storage[key]||'',save:(key,value)=>{storage[key]=value},
@@ -33,105 +24,93 @@ function composer(storage={}){
       analysisDesk:{context:()=>({}),hasVMD:()=>false}},
   }
   vm.runInNewContext(script('recommendations.js'),context)
-  vm.runInNewContext(script('completion.js'),context)
-  return {field,hint,pick,press,fire,type,context,controls}
+  return {field,type,context,controls}
 }
 
-test('empty and partial drafts fill the visible suggestion only',()=>{
-  const {field,hint,pick,press,type,context}=composer()
-  assert.equal(pick.value,'Space')
-  assert.equal(hint.children[0].textContent,'空格')
-  assert.equal(hint.children[1],'打开 PyMOL')
-  assert.equal(press(),true)
-  assert.equal(field.value,'打开 PyMOL')
-  assert.equal(press(),false)
-  for(const s of ['打开','打开 py','Py','ＰｙＭＯＬ']){
-    type(s);assert.equal(press(),true);assert.equal(field.value,'打开 PyMOL')
-  }
-  type('读取');assert.equal(press(),true);assert.equal(field.value,'读取当前结构和选区信息')
-  type('');context.chosen.add(1)
-  assert.equal(press(),false,'never accept a stale suggestion when selection changed')
-  context.window.commandCompletion.refresh()
-  assert.equal(press(),true);assert.equal(field.value,'把选中的原子染成蓝色')
+test('typing leaves the draft alone and only the open command palette requests a ranking',()=>{
+  const {context:c,controls,field,type}=composer({completionKey:'Tab','completionKey.v2':'Space'})
+  assert.doesNotMatch(html,/completionHint|completionLabel|completionKey|completion[.]js|aria-autocomplete="inline"/)
+  let scheduled=0
+  c.setTimeout=()=>++scheduled
+  c.provider.value='cloud'
+  const r=c.window.recommendations
+  r.setAuto(true)
+  field.dispatchEvent(new Event('focus'))
+  type('打开 Py')
+  r.record('select')
+  assert.equal(scheduled,0)
+  assert.equal(field.value,'打开 Py')
+  controls.commandPalette.open=true
+  r.schedule()
+  assert.equal(scheduled,1)
 })
 
-test('let the input method, ordinary spaces, selection and navigation work',()=>{
-  const {field,hint,press,fire,type}=composer()
-  type('打开')
-  fire('compositionstart')
-  assert.equal(hint.hidden,true)
-  assert.equal(press(),false)
-  fire('compositionend')
-  for(const props of [{isComposing:true},{keyCode:229},{ctrlKey:true},{shiftKey:true},{altKey:true},{repeat:true}]){
-    assert.equal(press(' ',props),false)
+test('command suggestions describe molecular surface independently of its spacefill base mode',()=>{
+  const {context:c}=composer()
+  c.mode=2
+  c.inventory.tools.PyMOL=true
+  c.window.bioRenderer={appearance:{surface:true}}
+  for(const style of ['表面','ChimeraX 表面','静电势着色']){
+    c.quickStyleState=()=>({style,illustrative:false,lighting:'标准光照'})
+    const {context,options}=c.window.recommendations.snapshot()
+    assert.equal(context.mode,style)
+    assert.ok(!options.some(o=>o.id==='render'))
   }
-  assert.equal(press('Tab'),false)
-  assert.equal(press('Escape'),true)
-  assert.equal(press(),false)
-  assert.equal(field.value,'打开')
-  for(const args of [['hello'],['读取',1],['读取',0,2],['打开 '],['打\n开']]){
-    type(...args);assert.equal(press(),false);assert.equal(field.value,args[0])
-  }
+  c.window.bioRenderer.appearance.surface=false
+  c.quickStyleState=()=>({style:'空间填充',illustrative:false,lighting:'标准光照'})
+  assert.ok(c.window.recommendations.snapshot().options.some(o=>o.id==='render'))
 })
 
-test('legacy Tab migrates once and explicit choices survive reload',()=>{
-  const storage={completionKey:'Tab'}
-  const {pick,press,type}=composer(storage)
-  assert.equal(pick.value,'Space')
-  for(const [key,physical,props] of [['Tab','Tab'],['ArrowRight','ArrowRight'],['CtrlSpace',' ',{ctrlKey:true}]]){
-    pick.value=key;pick.onchange()
-    assert.equal(composer(storage).pick.value,key)
-    type('打开')
-    assert.equal(press(),false)
-    assert.equal(press(physical,props),true)
-  }
-  pick.value='off';pick.onchange()
-  type('打开');assert.equal(press(),false)
-  assert.equal(composer(storage).hint.hidden,true)
-})
-
-test('the header opens PyMOL without a model, then raises the same window even during sync',async()=>{
-  assert.match(html.match(/<header>.*?<\/header>/s)[0],/id="open".*id="linkMol"[^>]*>打开 PyMOL/s)
+test('PyMOL opens without a model, raises its own window and reconnects by address only',async()=>{
+  assert.match(html.match(/<header hidden>.*?<\/header>/s)[0],/id="open".*id="linkMol"[^>]*>打开 PyMOL/s)
   const controls={linkMol:{classList:{add(){},remove(){}}},desktopStatus:{},desktopText:{},unlink:{}}
-  const called=[]
-  let tick,resume
-  const data={id:'session',summary:{atoms:1,selected:0,objects:['BioDesk'],selections:[]}}
+  const calls=[],address={project:'project',page:'page',id:'session'}
+  const data={id:address.id,summary:{atoms:1,selected:0,objects:['BioDesk'],selections:[]}}
+  const settings={provider:'cloud',model:'',shortcut:'off'}
   const context={
-    window:{viewTools:{base:()=>50}},$:id=>controls[id],
-    location:{protocol:'http:'},chosen:new Set(),formats:{},idx:0,samples:['structure'],current:{},
-    frameNo:0,frameSlot:undefined,projectID:'project',atoms:[],mode:0,tint:'',spin:false,
-    v:{CAMERA_Z:50,getView:()=>[0,0,0,0,0,0,0,1]},colorGroups:()=>[],
-    webSettings:()=>({provider:'cloud',model:'',shortcut:'Space'}),msg(){},
-    setInterval:callback=>{tick=callback;return 1},clearInterval(){},
-    post:async (route,body)=>{
-      called.push([route,body.op,body.patch?.raise])
-      if(called.length===2)await new Promise(done=>{resume=done})
+    window:{links:{page:address.page,launch:()=>({page:address.page}),refresh(){}}},$:id=>controls[id],
+    location:{protocol:'http:'},chosen:new Set([0]),formats:{},idx:0,samples:['structure'],
+    projectID:address.project,webSettings:()=>settings,msg(){},
+    post:async(route,body)=>{
+      calls.push({route,...body})
       return {json:async()=>data}
     }
   }
   vm.runInNewContext(script('desktop.js'),context)
   await controls.linkMol.onclick()
   assert.equal(controls.linkMol.textContent,'显示 PyMOL')
-  const polling=tick()
-  const refocus=controls.linkMol.onclick()
-  resume()
-  await Promise.all([polling,refocus])
-  assert.deepEqual(called,[['desktop','open',undefined],['desktop','sync',undefined],['desktop','sync',true]])
+  assert.deepEqual(calls,[{route:'desktop',op:'open',project:'project',page:'page',pdb:'structure',settings}])
+  await controls.linkMol.onclick()
+  assert.deepEqual(calls[1],{route:'desktop',op:'raise',...address})
   assert.equal(controls.linkMol.disabled,false)
+  assert.deepEqual([...context.chosen],[0])
+  const desk=context.window.bioDesktop
+  desk.closed(address.id)
+  assert.equal(desk.context(),null)
+  await desk.join(address.id)
+  assert.equal(calls.length,2,'a late response cannot reopen a closed session')
+  const next={...address,id:'other'}
+  data.id=next.id
+  await desk.join(next.id)
+  assert.deepEqual(calls[2],{route:'desktop',op:'status',...next})
+  assert.equal(desk.context().atoms,1)
+  controls.unlink.onclick()
+  assert.deepEqual(calls[3],{route:'desktop',op:'detach',...next})
+  assert.equal(desk.context(),null)
 })
 
 test('the VMD header opens the current PDB or frames once without sending a prompt, then raises it',async()=>{
-  assert.match(html.match(/<header>.*?<\/header>/s)[0],/id="linkMol".*id="linkVmd"[^>]*>打开 VMD/s)
+  assert.match(html.match(/<header hidden>.*?<\/header>/s)[0],/id="linkMol".*id="linkVmd"[^>]*>打开 VMD/s)
   for(const total of [1,7]){
     const el=()=>({classList:{toggle(){}},replaceChildren(){}})
     const controls=Object.fromEntries(['linkVmd','tasks','taskPanel','tasksClose','tasksClear','desktop','trackVmd','play'].map(k=>[k,el()]))
     const calls=[],events=[]
     let frame=1
     const context={
-      window:{recommendations:{refresh(){},record:a=>events.push(a)}},$:id=>controls[id],
+      window:{recommendations:{refresh(){},record:a=>events.push(a)},links:{page:'page',launch:()=>({page:'page'}),refresh(){}}},$:id=>controls[id],
       location:{protocol:'http:'},formats:{},idx:0,chosen:new Set(),atoms:[],samples:['current'],projectID:'project',
       timer:null,frameNo:total===1?0:3,frameSlot:total===1?undefined:0,frames:total===1?[]:Array(total).fill('frame'),
-      webSettings:()=>({provider:'cloud',model:'',shortcut:'Space'}),msg(){},stop(){},
+      webSettings:()=>({provider:'cloud',model:'',shortcut:'off'}),msg(){},stop(){},
       setInterval:()=>1,clearInterval(){},setTimeout,
       post:async (route,body)=>{
         calls.push({route,...body})
@@ -139,6 +118,7 @@ test('the VMD header opens the current PDB or frames once without sending a prom
         return {json:async()=>({id:'session',text:'ready',frame,total,playing:false})}
       }
     }
+    context.rawPost=context.post
     vm.runInNewContext(script('analysis.js'),context)
     const button=controls.linkVmd
     await Promise.all([button.onclick(),button.onclick()])
@@ -147,25 +127,25 @@ test('the VMD header opens the current PDB or frames once without sending a prom
     assert.equal(calls[0].desktop,true)
     assert.equal(calls[0].pdb,'current')
     assert.equal(calls[0].frames?.length,total===1?undefined:total)
-    assert.equal(calls[1].frame,undefined,'opening must not seek VMD without opt-in')
-    assert.equal(calls[1].selected,undefined)
+    assert.equal(calls.length,1)
+    assert.equal(calls[0].selected,undefined)
+    assert.equal(calls[0].settings.provider,'cloud')
     await button.onclick()
-    assert.equal(calls.length,3)
+    assert.equal(calls.length,2)
     assert.ok(calls.every(c=>c.route==='tool'&&c.tool==='VMD'&&!c.query))
-    assert.equal(calls[2].raise,true)
-    assert.equal(calls[2].playing,undefined)
-    assert.equal(calls[2].frame,undefined)
+    assert.deepEqual(calls[1],{route:'tool',tool:'VMD',kind:'control',id:'session',page:'page',project:'project',raise:true})
+    assert.equal(context.frameNo,total===1?0:3)
     assert.deepEqual(events,['openVmd'])
   }
 })
 
 test('immediate recommendations follow selection, measurement, coloring and playback',()=>{
-  const {context:c,hint,press,type,field}=composer()
+  const {context:c,type,field}=composer()
   const r=c.window.recommendations
   const top=()=>r.snapshot().options[0].id
   c.chosen=new Set([1,2]);r.record('select')
   assert.equal(top(),'measure')
-  assert.equal(hint.children[1],'测量选中原子的距离')
+  assert.equal(r.snapshot().options[0].text,'测量选中原子的距离')
   r.record('measure');assert.equal(top(),'focus')
   c.chosen.clear();c.dyes.set(1,'red');c.historyColors.push([]);r.record('paint')
   assert.equal(top(),'undo')
@@ -174,7 +154,8 @@ test('immediate recommendations follow selection, measurement, coloring and play
   c.timer=1;r.record('play');assert.equal(top(),'pause')
   c.timer=null;c.window.analysisDesk.hasVMD=()=>true;c.frameNo=3;r.record('pause')
   assert.equal(top(),'current')
-  type('跳到');assert.equal(press(),true);assert.equal(field.value,'跳到第 5 帧')
+  type('跳到');r.refresh();assert.equal(field.value,'跳到')
+  assert.ok(r.snapshot().options.some(o=>o.text==='跳到第 5 帧'))
   c.window.analysisDesk.context=()=>({curve:{file:'secret',point:{x:12.3}}});r.record('point')
   assert.equal(top(),'point')
   c.window.bioFlow.attachments=()=>[{backend:'namd',kind:'table',hasTemp:true}]
@@ -185,7 +166,7 @@ test('immediate recommendations follow selection, measurement, coloring and play
 })
 
 test('agent selection, undo and history suggestions respect mode, capacity and local data',async()=>{
-  const {context:c,type,press,field}=composer()
+  const {context:c,type,field}=composer()
   const r=c.window.recommendations
   const ids=()=>r.snapshot().options.map(o=>o.id)
   const local=['localSticks','localSpheres','localLines','localReset','saveSelection']
@@ -198,10 +179,9 @@ test('agent selection, undo and history suggestions respect mode, capacity and l
   assert.ok(local.every(id=>ids().includes(id)))
   type('保存选区')
   name='site3'
-  assert.equal(press(),false,'a displayed but now occupied name cannot be accepted')
   r.refresh()
-  assert.equal(press(),true)
-  assert.equal(field.value,'保存选区为 site3')
+  assert.equal(r.snapshot().options.find(o=>o.id==='saveSelection').text,'保存选区为 site3')
+  assert.equal(field.value,'保存选区')
   c.historyColors.push([]);c.window.bioFlow.hasHistory=()=>true
   assert.equal(ids().filter(id=>id==='undo').length,1)
   assert.ok(ids().includes('history'))

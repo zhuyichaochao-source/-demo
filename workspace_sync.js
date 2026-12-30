@@ -36,14 +36,20 @@ window.deskLink = (() => {
   const stringify=JSON.stringify
   const valid=i=>Number.isInteger(i)&&i>=0&&i<atoms.length
   const displayed=()=>frameSlot===idx&&!!frames.length
+  function decisionState(){
+    keep.disabled=take.disabled=running||bioFlow.busy||$('go').disabled
+    modal.setAttribute('aria-busy',String(blocked&&running))
+  }
+  new MutationObserver(decisionState).observe($('go'),{attributes:true,attributeFilter:['disabled']})
   const update=()=>{
     const text=blocked?'版本冲突':failure?'待重连':revision<0?'连接项目…':peers>1?'项目已互通':'项目已连接'
     if(badge.textContent!==text)badge.textContent=text
     badge.style.color=blocked||failure?'#ffd483':'#89e4cf'
     badge.title=blocked?'另一端也有更改，请选择要保留的版本':failure||'当前浏览器和 VS Code 共用一个项目。点击查看连接状态。'
     keep.hidden=take.hidden=!blocked
-    note.textContent=blocked?'此窗口与另一端同时修改了项目。请选择保留此窗口的内容，或载入服务中的版本。当前草稿不会发送。':
-      failure||('当前连接 '+peers+' 个界面。已同步的内容包括结构、视角、选区、附件、对话和任务记录。关闭所有入口后，服务空闲 30 分钟会清除临时项目。重要结果请先导出。')
+    decisionState()
+    note.textContent=failure||(blocked?'此窗口与另一端同时修改了项目。请选择保留此窗口的内容，或载入服务中的版本。当前草稿不会发送。':
+      '当前连接 '+peers+' 个界面。已同步的内容包括结构、视角、选区、附件、对话和任务记录。关闭所有入口后，服务空闲 30 分钟会清除临时项目。重要结果请先导出。')
   }
   badge.onclick=()=>{update();modal.showModal()}
   let debounce
@@ -136,7 +142,7 @@ window.deskLink = (() => {
       geoStamp=bioGeometry.revision
       geoCache=stringify(bioGeometry.share())
     }
-    const view={frame:movie?frameNo:0,style:mode,tint,scope:scope.value,
+    const view={frame:movie?frameNo:0,inputName:v.inputName?.(),style:mode,tint,appearance:v.appearance,ribbon:window.viewerLayout?.ribbon(),scope:scope.value,
       selected:[...chosen],hidden:[...hiddenAtoms],dyes:[...dyes],overrides:[...overrides],historyColors,
       selections:bioSelection.saveView(),camera:v.getView().slice(0,8).map(x=>+x.toFixed(6))}
     return {model:sourceCache.data,view:stringify(view),geometry:geoCache,files:fileCache,
@@ -182,6 +188,11 @@ window.deskLink = (() => {
     }
     if(Number.isInteger(s.style)&&s.style>=0&&s.style<=3)mode=s.style
     tint=Object.hasOwn(colors,s.tint)?s.tint:''
+    v.setAppearance?.(s.appearance)
+    if(typeof s.inputName==='string'&&s.inputName!==v.inputName?.()){
+      try{v.restoreInputName?.(s.inputName)}catch(e){msg(e.message)}
+    }
+    if($('pv-ribbon')&&['#249c81','spectrum'].includes(s.ribbon))$('pv-ribbon').value=s.ribbon
     if([...scope.options].some(o=>o.value===s.scope))scope.value=s.scope
     ;[chosen,hiddenAtoms].forEach((set,i)=>{
       set.clear()
@@ -198,7 +209,6 @@ window.deskLink = (() => {
   function preferences(s){
     if(bioFlow.enabled!==!!s.flow)$(s.flow?'flowMode':'quickMode').click()
     $('stepPs').value=s.step||''
-    if([...$('completionKey').options].some(o=>o.value===s.shortcut))$('completionKey').value=s.shortcut
     const before=webSettings()
     if(!['local','rules','cloud'].includes(s.provider))return
     if(before.provider===s.provider&&before.port===s.port&&before.model===s.model)return
@@ -232,8 +242,14 @@ window.deskLink = (() => {
   }
   // Configuration travels directly to the local service. It never enters
   // the shared project, action history, task tracker or model prompts.
+  function cxSurface(body,signal){
+    return fetch('/cx-surface',{method:'POST',headers:{'Content-Type':'application/json','X-BioDesk-Key':key},body:stringify(body),signal})
+  }
   function cloudSettings(body){
     return fetch('/cloud',{method:'POST',headers:{'Content-Type':'application/json','X-BioDesk-Key':key},body:stringify(body)})
+  }
+  function skills(body){
+    return fetch('/skills',{method:'POST',headers:{'Content-Type':'application/json','X-BioDesk-Key':key},body:stringify(body)})
   }
   function accept(reply){
     instance=reply.instance;revision=reply.revision;peers=reply.peers;failure=''
@@ -244,8 +260,9 @@ window.deskLink = (() => {
     accept(reply);baseline=current
   }
   async function decide(local){
-    if(running||bioFlow.busy)return
+    if(!blocked||running||bioFlow.busy||$('go').disabled)return
     running=true
+    decisionState()
     try{
       const latest=await exchange('read',{revision:-1})
       if(!local)await receive(latest.changes)
@@ -254,7 +271,11 @@ window.deskLink = (() => {
       if(local)await write(now,now)
       else baseline=now
       if(!blocked)modal.close()
-    }catch(e){failure=e.message}
+    }catch(e){
+      // A failed explicit resolution must not turn into an automatic overwrite.
+      blocked=true
+      failure=e.message
+    }
     finally{running=false;update()}
   }
   async function sync(initial=false){
@@ -321,5 +342,5 @@ window.deskLink = (() => {
   window.addEventListener('biodesk-state',localChange)
   window.addEventListener('focus',()=>sync())
   document.addEventListener('visibilitychange',()=>sync())
-  return {ready,sync,cloudSettings,get revision(){return revision},get connected(){return !!instance&&!failure&&!blocked}}
+  return {ready,sync,cloudSettings,cxSurface,skills,get revision(){return revision},get connected(){return !!instance&&!failure&&!blocked}}
 })()

@@ -80,6 +80,28 @@ class Scene:
                 self.cmd('style ' + target + (' sphere' if style == '空间填充' else ' ball'))
         self.style = style
 
+    def selected_ball_stick(self):
+        atoms=self.model.atoms
+        if not self.model.visible:return 0
+        return int((atoms.selecteds & atoms.visibles & (atoms.draw_modes==atoms.BALL_STYLE)).sum())
+
+    def show_selected_balls(self):
+        atoms=self.model.atoms
+        selected=atoms[atoms.selecteds]
+        if not len(selected):
+            raise ValueError('ChimeraX 选区为空。请先选择原子。')
+        if not self.model.visible or (selected.hides & ~atoms.HIDE_RIBBON).any():
+            raise ValueError('所选原子被隐藏，请先在 ChimeraX 中检查模型的可见性。')
+        # Limit the edit to the selected atoms and bonds with both ends selected.
+        # A residue-wide display command would expose unselected neighbours.
+        selected.draw_modes=atoms.BALL_STYLE
+        selected.displays=True
+        selected.clear_hide_bits(atoms.HIDE_RIBBON)
+        bonds=selected.intra_bonds
+        if len(bonds):bonds.displays=True
+        if self.selected_ball_stick()!=len(selected):
+            raise ValueError('未能核实选区的球棍显示。')
+
     def apply(self, patch):
         import numpy as np
         m = self.model
@@ -96,6 +118,10 @@ class Scene:
                 b.selecteds = a1.selecteds & a2.selecteds
         if 'style' in patch:
             self.set_style(patch['style'])
+        if 'show_as' in patch:
+            if patch.get('scope')!='selected' or patch['show_as']!='球棍':
+                raise ValueError('局部显示仅支持选中原子的球棍表示。')
+            self.show_selected_balls()
         if 'focus' in patch or 'color' in patch:
             target = m.atomspec
             selected = patch.get('focus', patch.get('scope')) == 'selected'
@@ -106,7 +132,9 @@ class Scene:
             if 'focus' in patch:
                 self.fit(target, atoms[atoms.selecteds] if selected else atoms)
             else:
-                self.cmd('color ' + target + ' ' + PALETTE[patch['color']])
+                # For a local ball-and-stick edit leave ribbons and surfaces alone.
+                only_atoms=selected and self.selected_ball_stick()==int(atoms.selecteds.sum())
+                self.cmd('color ' + target + ' ' + PALETTE[patch['color']] + (' target a' if only_atoms else ''))
         if patch.get('distance') or 'pair' in patch:
             mask = np.isin(atoms.serial_numbers, patch['pair']) if 'pair' in patch else atoms.selecteds
             points = atoms.scene_coords[mask]
@@ -128,7 +156,8 @@ class Scene:
                 list(m.coordset_ids) != self.frames or m.active_coordset_id not in self.frames):
             raise ValueError('ChimeraX 中的结构或帧列表已经改变，请重新从网页打开。')
         selected = m.atoms.serial_numbers[m.atoms.selecteds].tolist()
-        return dict(selected=selected, frame=self.frames.index(m.active_coordset_id)+1,
+        return dict(selected=selected,selected_ball_stick=self.selected_ball_stick(),
+                    frame=self.frames.index(m.active_coordset_id)+1,
                     atoms=len(self.serials), residues=len(m.residues),
                     chains=len(set(m.residues.chain_ids)), total=len(self.frames), style=self.style)
 

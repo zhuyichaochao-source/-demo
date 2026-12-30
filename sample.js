@@ -36,18 +36,19 @@ window.sampleDesk=(()=>{
      stop();workspace('VMD')
      trajectory(spinFrames(samples[0]),'1CRN · 24 帧旋转演示',slot)
      restore()
-     const text='已载入 1CRN · 24 帧旋转演示。每帧旋转 15°，只用于检查窗口联动。'
+     const text='已载入 1CRN · 24 帧旋转演示。每帧旋转 15°，用于观察结构的不同朝向。'
      msg(text)
    }else{workspace('VMD');panel.hidden=false}
    update()
  }
  function update(){
+   const busy=working||$('go').disabled
    $('sampleState').textContent=active()?'旋转演示 · 第 '+(frameNo+1)+' / 24 帧':idx===0?'当前为 1CRN 单帧':'当前结构保持不变'
    $('sampleLoad').textContent=active()?'查看时间轴':'载入 24 帧'
    $('sampleWarning').textContent=active()?'旋转演示保持原子间距，不是分子动力学模拟。':
-      '载入演示或打开三窗会切换当前结构。下方六项检查直接读取 1CRN，保留当前视图。'
+      '载入演示或同时打开 PyMOL 和 VMD 会切换当前结构。下方六项检查直接读取 1CRN，保留当前视图。'
    for(const [name,row] of rows){
-     row.run.disabled=working||location.protocol==='file:'
+     row.run.disabled=busy||location.protocol==='file:'||name==='BLAST+'&&!!window.bioBlast?.running
      if(['PyMOL','VMD','ChimeraX'].includes(name)){
        const linked=(idx===0||active())&&(name==='PyMOL'?window.bioDesktop.context():name==='VMD'?window.analysisDesk.hasVMD():window.bioChimeraX?.context())
        row.run.textContent=linked?'定位':'打开'
@@ -55,8 +56,9 @@ window.sampleDesk=(()=>{
        row.text.classList.toggle('success',!!linked)
      }
    }
-   $('sampleBoth').disabled=$('sampleAll').disabled=working||location.protocol==='file:'
-   $('sampleLoad').disabled=working
+   $('sampleBoth').disabled=busy||location.protocol==='file:'
+   $('sampleAll').disabled=$('sampleBoth').disabled||!!window.bioBlast?.running
+   $('sampleLoad').disabled=busy
  }
  async function single(name){
    const row=rows.get(name)
@@ -64,8 +66,8 @@ window.sampleDesk=(()=>{
    row.more.replaceChildren()
    try{
      const blast=name==='BLAST+'
-     const payload=blast?{tool:'BLASTP',target:'1CRN',chain:'A'}:{tool:name,pdb:samples[0]}
-     const data=await (await post('tool',payload)).json()
+     const data=blast?await window.bioBlast.search('1CRN','A',false):
+       await (await post('tool',{tool:name,pdb:samples[0]})).json()
      if(data.error)throw Error(data.error)
      if(!data.text)throw Error('未返回结果。')
      row.text.textContent=data.text
@@ -77,7 +79,6 @@ window.sampleDesk=(()=>{
        a.href=row.url=URL.createObjectURL(new Blob([data[type]],{type:'text/plain'}))
      }
      if(blast){
-       window.bioBlast.remember(data)
        make('button',row.more,'查看比对表',()=>{dialog.close();window.bioBlast.show(data)})
      }
      return true
@@ -93,6 +94,7 @@ window.sampleDesk=(()=>{
    const state=$('sampleStatus')
    try{
      if(['PyMOL','VMD','ChimeraX','both'].includes(action)){
+       if(window.bioGeometry?.dirty)throw Error('请先导出或恢复已变换的坐标。')
        if(action==='both')loadDemo()
        else if(!active()&&idx!==0)load(0)
        const targets=action==='both'?['PyMOL','VMD']:[action]
@@ -101,14 +103,21 @@ window.sampleDesk=(()=>{
          state.textContent='正在连接 '+name+'…'
          try{
            if(name==='PyMOL')await window.bioDesktop.open()
-           else if(name==='ChimeraX'){dialog.close();await window.bioChimeraX.open()}
+           else if(name==='ChimeraX'){
+             dialog.close()
+             // Interactive mode already displays the error or setup dialog.
+             if(!await window.bioChimeraX.open()){
+               state.textContent='ChimeraX · 未连接'
+               return
+             }
+           }
            else await window.analysisDesk.openVMD(true)
          }catch(e){errors.push(name+' · '+(e.message||'未连接'))}
        }
        state.textContent=errors.join('　')||'已连接，按项目编号核对窗口。'
        if(!errors.length){
          dialog.close()
-         if(action==='both')msg('三个窗口已打开。点击项目编号可查看或修改参与同步的窗口。')
+         if(action==='both')msg('已分别打开 PyMOL 和 VMD，可在各自窗口独立操作。')
        }
      }else{
        const targets=action==='all'?names.slice(3).map(r=>r[0]):[action]
@@ -119,7 +128,8 @@ window.sampleDesk=(()=>{
        }
        state.textContent='完成 '+passed+' / '+targets.length+' 项 · 详情见「任务与结果」'
      }
-   }finally{working=false;update()}
+   }catch(e){state.textContent=e.message}
+   finally{working=false;update()}
  }
  for(const [name,description] of names){
    const row=make('div',grid,'')
@@ -131,7 +141,14 @@ window.sampleDesk=(()=>{
    rows.set(name,{description,text,run:go,more:make('div',row,'')})
  }
  function show(){update();if(!dialog.open)dialog.showModal()}
- $('sampleLoad').onclick=()=>{loadDemo();dialog.close()}
+ new MutationObserver(()=>{if(dialog.open)update()}).observe($('go'),{attributes:true,attributeFilter:['disabled']})
+ $('sampleLoad').onclick=()=>{
+   if(!active()&&window.bioGeometry?.dirty){
+     $('sampleStatus').textContent='请先导出或恢复已变换的坐标。'
+     return
+   }
+   loadDemo();dialog.close()
+ }
  $('sampleBoth').onclick=()=>run('both')
  $('sampleAll').onclick=()=>run('all')
  $('sampleClose').onclick=()=>dialog.close()

@@ -13,11 +13,11 @@ window.recommendations=(()=>{
  function state(){
    const desk=window.analysisDesk.context(),curve=desk.curve,vm=window.analysisDesk.hasVMD()
    const count=idx===frameSlot?frames.length:0
-   const playing=!!(timer||desk.vmd_playing)
+   const playing=!!timer
    const hasTime=!!$('frameDt')&&+$('frameDt').value>0&&$('frameStart').value!==''
    const data=window.bioFlow.attachments()
    return {
-     surface:'web',workspace:software.value,mode:labels[mode],selected:chosen.size,
+     surface:'web',workspace:software.value,mode:typeof quickStyleState==='function'?quickStyleState().style:labels[mode],selected:chosen.size,
      painted:dyes.size,hidden:hiddenAtoms.size,rotating:spin,pdb:!formats[idx]||formats[idx]==='pdb',
      pymol:!!window.bioDesktop.context(),vmd:vm,chimerax:!!window.bioChimeraX?.context(),frames:count,frame:playing?0:count?frameNo+1:0,playing,
      curve:!!curve,point:!!curve?.point,mapped:!!curve&&(!count||!!$('rowMatch')?.checked||hasTime),
@@ -34,7 +34,11 @@ window.recommendations=(()=>{
    const scene=()=>{if(agent)add('scene','读取当前结构和选区信息','结构')}
    const focus=()=>add('focus','聚焦选区','选区')
    const view=()=>add('sticks','切换到球棍模型','显示')
-   const render=()=>{if(!editing&&online&&s.pdb&&inventory.tools?.PyMOL)add('render','用 PyMOL 渲染 PNG','出图')}
+   const render=()=>{
+     const look=window.bioRenderer?.appearance
+     if(!editing&&online&&s.pdb&&inventory.tools?.PyMOL&&!look?.surface&&!look?.illustrative)
+       add('render','用 PyMOL 渲染 PNG','出图')
+   }
    const attachments=window.bioFlow.attachments()
    const table=attachments.findLast(f=>f.kind==='table'||f.kind==='sdf')
    const peak=()=>{if(agent&&s.mapped)add('peak','定位曲线峰值','曲线')}
@@ -120,11 +124,10 @@ window.recommendations=(()=>{
    }
    if(last==='style'||last==='focus')render()
    if(s.pymol||s.vmd||s.chimerax)shared()
-   if(s.pymol||s.vmd||s.chimerax)add('syncSettings','设置视图同步','项目')
    scene()
    if(online&&s.pdb){mol();vmd()}
    if(s.mode!=='球棍')view()
-   if(s.mode!=='丝带'&&residues.size>=4)add('cartoon','切换到丝带','显示')
+   if(s.mode!=='丝带'&&(typeof ribbonAvailable==='boolean'?ribbonAvailable:residues.size>=4))add('cartoon','切换到丝带','显示')
    if(s.mode!=='线框')add('lines','切换到线框','显示')
    if(!s.selected)add('wholeColor','把结构染成紫色','染色')
    if(!s.rotating)add('rotate','开始旋转','显示')
@@ -169,11 +172,9 @@ window.recommendations=(()=>{
    return parts.join(' · ')
  }
  function interested(){
-   return !document.hidden&&($('commandPalette').open||
-     (document.activeElement===field&&!field.value&&$('completionKey').value!=='off'&&!$('go').disabled))
+   return !document.hidden&&$('commandPalette').open
  }
  function refresh(){
-   window.commandCompletion?.refresh()
    window.commandMenu?.refresh()
    schedule()
  }
@@ -216,7 +217,5 @@ window.recommendations=(()=>{
    request=null;result=null;refresh()
  }
  document.addEventListener('visibilitychange',schedule)
- field.addEventListener('focus',schedule)
- field.addEventListener('input',schedule)
  return {snapshot,record,describe,ask,setAuto,refresh,schedule,changedModel}
 })()

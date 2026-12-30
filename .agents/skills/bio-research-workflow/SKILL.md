@@ -74,7 +74,7 @@ description: 使用 BioDesk 操作科研软件，按窗口、文件和当前选�
 | 要查的内容 | 工作台后端 | 容易混淆的边界 |
 | --- | --- | --- |
 | 当前结构、选区、显示、视角与几何量 | PyMOL（`pymol`） | 当前网页和桌面窗口可各有选区，`scene` 只反映当前接口的场景 |
-| 独立窗口的选区、样式、帧、测距和成图 | ChimeraX（`chimerax`） | `cx_status` 读本窗口，视图不随打开而同步 |
+| 独立窗口的选区、样式、帧、测距和成图 | ChimeraX（`chimerax`） | `cx_status` 读取本窗口的状态 |
 | 轨迹帧、几何量与曲线点 | VMD（`vmd`） | 主视图、独立回放与桌面窗口可处于不同帧 |
 | 日志中的步号、温度或能量 | NAMD（`namd`） | `TEMP` 是瞬时温度，`TEMPAVG` 为平均温度 |
 | XVG 中的保存帧、时间、步号及同一记录的数值 | GROMACS（`gromacs`） | `at_time` 需要首列为 ps，其他匹配列按实际表头使用 `lookup` |
@@ -83,7 +83,7 @@ description: 使用 BioDesk 操作科研软件，按窗口、文件和当前选�
 | System XML 中的粒子及质量 | OpenMM（`openmm`） | 不把 PDB 原子序号直接当作粒子索引 |
 | 已有命中表，或获明确要求的新查询 | BLAST+（`blast`） | `hits` 读表，`native` 查看数据库信息，`blastp` 才发起搜索 |
 
-打开面板或查询版本说明时，如果菜单提供 `workspace`，使用 `panel` 或 `file_guide`。这是工作台自身入口。打开面板不等于启动计算、开启同步或导出文件。
+打开面板或查询版本说明时，如果菜单提供 `workspace`，使用 `panel` 或 `file_guide`。这是工作台自身入口。打开软件面板使用 connections，各个桌面窗口独立操作。
 
 ## 三个时点要重新检查状态
 

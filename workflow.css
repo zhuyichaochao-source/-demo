@@ -46,8 +46,6 @@ aside:has(#flowMode[aria-pressed=true]) #log{padding:13px 17px}
 #view{touch-action:none;overscroll-behavior:contain}
 #dropTarget:not([hidden]){position:fixed;inset:12px;z-index:999;display:grid;place-content:center;text-align:center;pointer-events:none;color:#dfdaff;font-size:24px;border:2px dashed #baadff;border-radius:20px;background:#12132bef}
 #dropTarget small{font-size:14px;margin-top:12px}
-#desktopStatus:not([hidden]){display:flex;align-items:center;gap:6px;padding:4px 14px 6px;font-size:12px;color:#91dfcb}
-#desktopStatus button{margin-left:auto;padding:4px;color:#bbb9dc;font-size:11px}
 #ray{padding:8px 12px}
 #linkMol{background:#8ee6d0;color:#112725;border-color:#a1f0dc;font-weight:600}
 #linkMol:hover{background:#adf4e1}
@@ -142,13 +140,6 @@ section:has(#workspace:not([hidden]) #curveBox:not([hidden])) #workspace{max-hei
  section:has(#workspace:not([hidden])) .float{top:170px;right:12px}
 }
 
-#completionLabel{display:flex;align-items:center;gap:4px;font-size:12px;color:var(--dim);white-space:nowrap}
-#completionKey{padding:4px 5px;color:#c5b9ff;background:#34314a;font-size:12px;max-width:100px}
-#completionHint:not([hidden]){display:flex;align-items:center;gap:8px;width:100%;min-width:0;text-align:left;white-space:normal;overflow-wrap:anywhere;line-height:1.5;font-size:12px;padding:5px 8px;margin-bottom:5px;color:#dedaff;background:#332e50}
-#completionHint kbd{flex:none;color:#ebe7ff;background:#4d446f;border:1px solid #75689d;border-radius:5px;padding:1px 5px;font:inherit}
-#completionHint span{color:#c9bee9;white-space:nowrap;margin-left:auto;font-size:11px}
-#completionHint:hover{background:#443b62}
-#completionKey:focus-visible{outline:2px solid #a89bff}
 
 /* Desktop launchers share the header. Keep the two windows visible on narrow displays. */
 #linkVmd{color:#a2f0dc;background:#1e3636;border-color:#4f9b8d;font-weight:600}
@@ -222,11 +213,8 @@ section:has(#workspace:not([hidden]) #curveBox:not([hidden])) #workspace{max-hei
 #connections::backdrop,#sampleDesk::backdrop{background:#070817af;backdrop-filter:blur(4px)}
 #linkBody,.sampleBody{padding:8px 20px 18px;font-size:13px}
 #linkBody p,#sampleWarning,.linkHint,#linkDetail{color:#afb6d0;font-size:12px;line-height:1.65}
-#peers{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:13px}
-#peers>div{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;padding:12px 14px;background:#222736;border-radius:10px}
-#peers>button,#showSample,.sampleActions button,#samplePdb,#sampleGrid button{background:#38344e;color:#e1dafe;font-size:13px}
-#peers>button.connected,#sampleBoth{background:#90e6d2;color:#10252a;font-weight:600}
-#showSample{margin-top:16px;width:100%}
+.sampleActions button,#samplePdb,#sampleGrid button{background:#38344e;color:#e1dafe;font-size:13px}
+#sampleBoth{background:#90e6d2;color:#10252a;font-weight:600}
 #sampleDesk{width:min(620px,calc(100vw - 22px))}
 #sampleDesk .paletteTitle,#connections .paletteTitle{border-bottom:1px solid #ffffff12;padding-bottom:12px;margin-bottom:6px}
 #sampleClose,#closeConnections{color:#c0c5df;font-size:20px;line-height:1;padding:4px}
@@ -256,23 +244,24 @@ section:has(#workspace:not([hidden]) #curveBox:not([hidden])) #workspace{max-hei
  #pickbar #projectMark,#pickbar #sampleEntry{padding:6px 9px}
  #view{top:160px}
 }
-#pickbar #syncViews{color:#d0d5e6}
-#pickbar #syncViews.syncing,#syncState{color:#92e7d2}
-#pickbar #syncViews.syncing{background:#203c37;border-color:#558e80}
-#peers{display:flex;flex-direction:column;gap:6px;margin:10px 0}
-#peers>div{min-height:52px;padding:8px 12px}
-#peers label{display:flex;align-items:center;gap:8px;cursor:pointer;min-height:32px}
-#peers label:has(input:disabled){opacity:.55;cursor:default}
-#peers input{accent-color:#80dac4;width:17px;height:17px;cursor:inherit;margin:0}
-#peers>div:has(input:checked){background:#233737;box-shadow:inset 0 0 0 1px #49776d}
-#peers button,#stopSync,#applySync{color:#d4c8ff;font-size:12px;background:#383453;padding:8px 11px}
+#linkBody>.row{flex-wrap:wrap;gap:8px}
+#linkBody #badgeText{border-radius:4px;padding:4px 8px}
+#peers{display:grid;gap:3px;margin:12px 0}
+#peers>div{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:42px;padding:5px 8px 5px 12px;background:#222736;border-radius:4px}
+#peers button{color:#d4c8ff;font-size:12px;background:#383453;padding:8px 11px}
+#peers button{min-width:94px;border:1px solid var(--line)}
 #peers button.connected{color:#91dfce;background:#254542}
-#syncHint{min-height:40px}
-.syncActions{display:flex;gap:10px;margin:12px 0}
-.syncActions button{flex:1}
-#applySync{color:#0d2025;background:#8ee6d0;font-weight:600}
-#linkBody #syncState{color:#94e6cf}
-#showSample{font-size:12px}
+#linkBody #desktopStatus:not([hidden]){display:flex;align-items:center;gap:8px;color:var(--pv-accent,#91dfcb);font-size:12px;margin:6px 0}
+#linkBody #desktopText{overflow-wrap:anywhere}
+#linkBody #unlink{margin-left:auto;padding:6px 10px;font-size:12px;color:var(--pv-alert,#ffbbb1)}
+#linkBody p{margin:6px 0;overflow-wrap:anywhere}
+#connections #showSample{margin-right:auto;padding:8px 0;background:none;color:var(--pv-accent,#9ed9f4);font-size:12px}
+#connections #showSample:hover{text-decoration:underline}
+@media(max-width:420px){
+ #linkBody{padding:6px 12px 14px}
+ #peers>div{padding-left:8px}
+ #peers button{min-width:80px;padding:8px}
+}
 #historyBtn{font-size:12px;color:#c6b8ff;padding:6px 7px}
 #historyPanel{width:min(570px,90vw);background:#191b29;color:#e8e8ff;border:1px solid #474b68;border-radius:16px;padding:20px;max-height:78vh}
 #historyPanel::backdrop{background:#090a14aa}

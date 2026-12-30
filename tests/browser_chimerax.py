@@ -42,9 +42,9 @@ def capture(p, name):
 def viewport(p,width,height):
     p.call('Emulation.setDeviceMetricsOverride',width=width,height=height,deviceScaleFactor=1,mobile=False)
     p.js("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true))))")
-    extents=p.js("""[...document.querySelectorAll('.pv-rail button, .pv-actions button')].map(b=>{
+    extents=p.js("""[...document.querySelectorAll('.pv-commands button')].map(b=>{
         const r=b.getBoundingClientRect();return [b.id,r.left,r.right,r.bottom,innerHeight]})""")
-    assert all(a>=-1 and b<=width+1 and c<=d+1 for _,a,b,c,d in extents),(width,extents)
+    assert extents and all(a>=-1 and b<=width+1 and c<=d+1 for _,a,b,c,d in extents),(width,extents)
     if p.js("$('cxPanel').open"):
         assert p.js("$('cxPanel').scrollWidth<=$('cxPanel').clientWidth+1"),width
 
@@ -113,24 +113,52 @@ def application():
             http.shutdown()
 
 
+def open_software(p):
+    if p.js("document.querySelector('aside').hidden"):
+        p.click('#pv-tools')
+    if not p.js("$('pv-software').parentElement.open"):
+        p.click('details:has(> #pv-software) > summary')
+
+
+def open_connections(p):
+    p.click('#desktopApps')
+    wait(p, "$('connections').open")
+    assert p.js("!$('connections').querySelector('input[type=checkbox]')")
+
+
+def open_desktop(p, selector):
+    open_connections(p)
+    wait(p, f"!document.querySelector({json.dumps(selector)}).disabled")
+    p.click(selector)
+    wait(p, "!$('connections').open")
+
+
 def exercise(p):
     wait(p,"inventory.chimeraxDesktop===true")
     for w,h in [(1440,960),(1100,820),(990,780),(790,800),(390,844),(1440,960)]:
         viewport(p,w,h)
     capture(p,'home')
-    p.click('#pv-programs')
+    assert p.js("$('pv-software').parentElement.open")
+    open_software(p)
     p.click('#launch')
     wait(p,"$('mdAppList').querySelectorAll('[data-engine]').length===9")
     capture(p,'apps')
     p.click('#mdClose')
     p.js("load(1);choose([1,9],false,false);true")
-    p.click('#linkCx')
+    open_desktop(p, '#projectCx')
     assert_render(p)
     source=p.js('bioChimeraX.context()')
     assert source['atoms']==12 and source['selected']==0 and source['mode']=='offscreen',source
-    assert not p.js('links.enabled("chimerax")')
+    assert p.js("!$('cxSync') && $('cxSend').getClientRects().length && $('cxReceive').disabled")
+    assert p.js("$('cxSelectedBall').disabled")
+    p.click('#cxStyles [data-style="空间填充"]')
+    wait(p,"bioChimeraX.context().style==='空间填充' && $('cxBody').getAttribute('aria-busy')!=='true'")
     p.click('#cxSend')
     wait(p,"bioChimeraX.context().selected===2 && $('cxBody').getAttribute('aria-busy')!=='true'")
+    assert p.js('bioChimeraX.context().selected_ball_stick')==0
+    p.click('#cxSelectedBall')
+    wait(p,"bioChimeraX.context().selected_ball_stick===2 && $('cxBody').getAttribute('aria-busy')!=='true'")
+    assert p.js('bioChimeraX.context().style')=='空间填充'
     p.click('#cxDistance')
     wait(p,"$('cxResult').innerText.includes('5.000 Å')")
     capture(p,'distance')
@@ -153,34 +181,28 @@ def exercise(p):
     assert p.js('[...chosen]')==[0,1],result
     capture(p,'agent')
     print('PASS direct controls, real distances, AI and explicit one-time transfer',flush=True)
-    p.click('#pv-panel-tree .pv-group summary')
-    p.click('#syncViews')
-    p.click('#syncWeb');p.click('#syncCx');p.click('#applySync')
-    wait(p,"links.enabled('chimerax')")
-    p.click('#closeConnections')
     p.js('choose([2],false,false);true')
-    wait(p,"bioChimeraX.context().selected===1")
+    open_desktop(p, '#projectCx')
+    assert_render(p)
+    assert p.js("bioChimeraX.context().selected===2 && [...chosen].join(',')==='2'")
+    p.click('#cxReceive')
+    wait(p,"[...chosen].join(',')==='0,1' && $('cxBody').getAttribute('aria-busy')!=='true'")
+    p.click('#cxClose')
     submit(p,'在 ChimeraX 选中 2 和 10 号原子',('cx_pick','2,10'))
-    wait(p,"[...chosen].join(',')==='1,9'")
-    p.click('#syncViews');p.click('#stopSync')
-    wait(p,"!links.enabled('chimerax')")
-    p.click('#closeConnections')
+    assert p.js('[...chosen]')==[0,1]
     p.js('choose([],false,false);true')
-    p.js("bioChimeraX.poll();true")
-    time.sleep(.8)
     assert p.js('bioChimeraX.context().selected')==2
     p.call('Page.reload')
     wait(p,"window.bioChimeraX?.context()?.atoms===12 && !window.links.resuming()")
-    assert not p.js("links.enabled('chimerax')")
+    assert p.js("bioChimeraX.context().selected===2 && $('desktopApps').textContent.trim()==='软件联动'")
     p.js("load(0);true")
     wait(p,"!bioChimeraX.context()")
-    print('PASS bidirectional sync, stop, reload and project isolation',flush=True)
+    print('PASS independent selections, manual receive, reload and project isolation',flush=True)
 
     p.js('sampleDesk.show();true')
     p.click('#sampleLoad')
     p.js('frame(3);true')
-    p.click('#pv-programs')
-    p.click('#linkCx')
+    open_desktop(p, '#projectCx')
     assert_render(p)
     state=p.js("bioChimeraX.context()")
     assert (state['frame'],state['total'],state['atoms'])==(4,24,327),state
@@ -196,26 +218,26 @@ def exercise(p):
     answer=submit(p,'在 ChimeraX 切换到第 7 帧并渲染图片',('cx_frame',7),('cx_image',))
     assert_render(p)
     assert p.js("[bioChimeraX.context().frame,frameNo+1]")==[7,4],answer
-    p.click('#cxSync')
-    p.click('#syncWeb');p.click('#syncCx');p.click('#applySync')
-    wait(p,"links.enabled('chimerax') && bioChimeraX.context().frame===4")
-    capture(p,'sync')
-    p.click('#closeConnections')
+    p.click('#cxClose')
     p.js("frame(7);true")
-    wait(p,'bioChimeraX.context().frame===8')
+    assert p.js("[bioChimeraX.context().frame,frameNo+1]")==[7,8]
     submit(p,'在 ChimeraX 切换到第 9 帧',('cx_frame',9))
-    wait(p,'frameNo===8')
-    p.click('#linkCx');assert_render(p)
+    assert p.js("[bioChimeraX.context().frame,frameNo+1]")==[9,8]
+    open_desktop(p, '#projectCx')
+    assert_render(p)
+    assert p.js("[bioChimeraX.context().frame,frameNo+1]")==[9,8]
     p.click('#cxDetach')
-    wait(p,"!bioChimeraX.context()&&!links.enabled('chimerax')")
-    print('PASS 24 coordinate sets, styles, image and bidirectional frame sync',flush=True)
+    wait(p,"!bioChimeraX.context() && frameNo===7")
+    print('PASS 24 coordinate sets, styles, image and independent frame controls',flush=True)
     assert not p.errors,p.errors
 
 
 def charmm_handoff(p):
-    p.click('#pv-programs')
     """Compare the same two atoms at the same time point in both applications."""
-    p.click('#mdOpen')
+    open_software(p)
+    p.click('#launch')
+    wait(p, "$('mdStudio').open && !$('mdApps').hidden")
+    p.click('#mdRunTab')
     p.click('#mdDemo')
     p.js("""[...$('mdEngines').querySelectorAll('button')].find(b=>b.innerText.includes('CHARMM')).click();
           $('mdSteps').value='1000';$('mdSteps').dispatchEvent(new Event('change'));true""")

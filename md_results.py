@@ -329,7 +329,7 @@ def convert_custom(folder,plan):
 
 
 def preview_frames(data):
-    """Offer the existing opt-in web synchronization only within its preview limit."""
+    """Build a bounded trajectory preview for reopening the project in the browser."""
     n=data['atoms']
     count=len(data['rows'])
     if count>120 or count*n>100000:return None

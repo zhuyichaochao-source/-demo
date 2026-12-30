@@ -25,6 +25,11 @@ def serving(handler):
 
 
 class RankingTest(unittest.TestCase):
+    def test_chimerax_web_surface_names_are_valid_view_modes(self):
+        for mode in ('ChimeraX 表面','静电势着色'):
+            state=dict(surface='web',mode=mode,recent=[])
+            self.assertEqual(recommendations.clean_state(state),state)
+
     def test_viewer_candidates_send_fixed_descriptions_without_selection_names_or_turns(self):
         choices=['localSticks','localSpheres','localLines','localReset','saveSelection','undo','history']
         state=dict(selected=2,recent=['saveSelection','private'],saved=['private'],history=['private'])

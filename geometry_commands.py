@@ -133,8 +133,6 @@ def validate_call(call, ctx):
         return
     if tool not in ('rotate', 'translate', 'center_coordinates', 'align_coordinates'):
         return
-    if geometry.get('linked'):
-        raise ValueError('请先停止网页与桌面视图的同步，再编辑独立预览。')
     _scope_arg(args[0], ctx)
     if args[-1] not in ('current', 'all'):
         raise ValueError('帧范围仅支持 current 或 all。')

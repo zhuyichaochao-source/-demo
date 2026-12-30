@@ -129,8 +129,13 @@ def join(query):
     require(a == b, '两表关联列的含义或单位不匹配。仅对明确标注的 fs、ps、ns 换算。')
     mode = query.get('mode')
     require(mode in ('all','max','min'), '请指定全部、最高或最低值。')
-    limit, offset = query.get('limit', 40), query.get('offset', 0)
-    require(integer(limit, 1, 200) and integer(offset, 0, len(lhs[0]) - 1), '分页超出范围。')
+    if query.get('op') == 'join_export':
+        # One bounded join for the complete CSV, never just the visible page.
+        # _table has already limited both inputs to 300,000 unique keys.
+        limit, offset = len(lhs[0]), 0
+    else:
+        limit, offset = query.get('limit', 40), query.get('offset', 0)
+        require(integer(limit, 1, 200) and integer(offset, 0, len(lhs[0]) - 1), '分页超出范围。')
     # Rank *before* joining. Never answer with a different peak if the right
     # table is missing the true extremum. Show ties and provenance explicitly.
     predicate = {'all':'true', 'max':'v=(SELECT max(v) FROM l)',
@@ -335,13 +340,13 @@ def request(query):
         require(isinstance(query, dict), '请求格式错误。')
         if query.get('op') in ('structure', 'export'):
             return structure(query)
-        if query.get('op') == 'join':
+        if query.get('op') in ('join', 'join_export'):
             return join(query)
         return trajectory(query)
     except Invalid as exc:
         return {'error':str(exc)}
     except ImportError:
-        return {'error':'本机缺少数据分析组件，请安装 BioDesk 2.0 的 Python 依赖。'}
+        return {'error':'本机缺少数据分析组件，请安装 BioDesk 2.1.0 的 Python 依赖。'}
     except Exception:
         # Do not return the cache root or internal parser diagnostics to clients.
         return {'error':'无法处理该文件或数据，请核对文件内容、格式与列类型。'}

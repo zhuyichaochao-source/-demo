@@ -72,7 +72,12 @@ def verify(path, arch):
             shared = [n for n in plugin.namelist() if n.startswith(runtime)]
             for member in shared:
                 require(app.read("BioDesk-Web/" + member[len(runtime):]) == plugin.read(member), "Diverged " + member)
-            require(len(shared) == info["shared_files"] == 70, "Unexpected shared entry count")
+            require(len(shared) == info["shared_files"] == 89, "Unexpected shared entry count")
+            required = {"cx_surface.py", "cx_surface_export.py", "chimerax_bridge.py",
+                        "response_tools.py", "skill_profiles.py", "requirements-data.txt", "mol_engine.js"}
+            require({runtime + name for name in required} <= set(shared), "Missing viewer runtime")
+            require(b"/cx-surface" in plugin.read("extension/src/service.js"), "Missing VS Code surface route")
+            require(b"/skills" in plugin.read("extension/src/service.js"), "Missing VS Code skills route")
             pkg = json.loads(plugin.read("extension/package.json"))
             require(pkg["version"] == VERSION and pkg["name"] == "biodesk", "Wrong extension")
             commands = [c["command"] for c in pkg["contributes"]["commands"]]

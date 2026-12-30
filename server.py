@@ -4,13 +4,15 @@ from pathlib import Path
 os.chdir(Path(__file__).resolve().parent)
 port=int(os.environ.get('BIODESK_PORT','18762'))
 host='127.0.0.1:'+str(port)
-actions=['丝带','球棍','空间填充','线框','默认配色','放大','缩小','开始旋转','停止旋转','重置','载入双链示例','载入1CRN','测量首个 Cα 距离','PyMOL渲染']+[x+'色' for x in '蓝紫绿粉红黄橙青白']
+import web_commands as web
+actions=list(web.QUICK_STYLES)+['默认配色','放大','缩小','开始旋转','停止旋转','重置','载入双链示例','载入1CRN','测量首个 Cα 距离','PyMOL渲染']+[x+'色' for x in '蓝紫绿粉红黄橙青白']
 import adapters
 import simulations
 import workflow
 import pymol_bridge
 import shared_project
 import cloud_settings
+import skill_profiles
 import recommendations
 import workbench
 workbench.HOST=host
@@ -129,7 +131,20 @@ def complete(d, messages, *, timeout=None, tools=None):
             c.close()
 
 
+def _bind_turn(d):
+    model=str(d.get('model','')).strip()
+    if d.get('provider')=='cloud' and astra_version(model):
+        config=cloud_settings.settings.current()
+        if config.base.rstrip('/')=='https://api.openai.com/v1':
+            # Chat Completions rejects Astra's default reasoning with functions.
+            # Keep ordinary text requests and third-party providers unchanged.
+            from response_tools import ResponseTurn
+            return ResponseTurn(model,config,complete)
+    return complete
+
+
 complete.supports_tools=True
+complete.bind_turn=_bind_turn
 
 
 def plan(d):
@@ -138,24 +153,39 @@ def plan(d):
         return {'error':'请输入 1 至 2000 字的指令。'}
     model=str(d.get('model','')).strip()
     if not model or len(model)>180:return {'error':'请选择模型或输入模型 ID。'}
-    prompt='Convert a molecular viewer request to a JSON array of exact UI actions from this list: '+json.dumps(actions,ensure_ascii=False)+'. Output only JSON. No code. For unrelated or unsupported requests return []. Choose the application, exact target and action order yourself. 打开 opens a workspace or desktop. 调用 invokes a native tool. 选区蓝色 targets the selection and 蓝色 targets the structure. Do not act if the user asks a question, withholds permission, requests confirmation or leaves a required choice unclear.'
+    prompt='Convert a molecular viewer request to a JSON array of exact UI actions from this list: '+json.dumps(actions,ensure_ascii=False)+'. Output only JSON. No code. For ordinary molecular surface use 表面. For ChimeraX-style surface use ChimeraX 表面. For Coulombic electrostatic potential use 静电势着色. These are inline viewer actions, never launch or control the desktop application for them. For illustrative spacefill use the single action 空间填充插画描边. 标准光照 and 插画描边 retain the current representation. For unrelated or unsupported requests return []. Choose the application, exact target and action order yourself. 打开 opens a workspace or desktop. 调用 invokes a native tool. 选区蓝色 targets the selection and 蓝色 targets the structure. Do not act if the user asks a question, withholds permission, requests confirmation or leaves a required choice unclear.'
     try:
         response=complete(d,[dict(role='system',content=prompt),dict(role='user',content=d['query'])])
     except PermissionError:return {'error':'请在右侧「接口设置」中填写 API 地址和密钥。'}
     except ValueError as exc:return {'error':str(exc)}
     raw=response['choices'][0]['message']['content']
     a=json.loads(raw.strip().removeprefix('```json').removeprefix('```').strip().removesuffix('```'))
+    if isinstance(a,list):a=[web.canonical_view_action(x) for x in a]
     if not isinstance(a,list) or len(a)>10 or any(x not in actions for x in a):raise ValueError()
     return {'actions':a, 'model':response.get('model',model)}
 class Handler(SimpleHTTPRequestHandler):
     def log_request(self,code='-',size='-'):
-        if self.path not in ('/desktop','/chimerax','/tool','/project','/links','/simulation','/shared','/cloud') or code!=200:
+        if self.path not in ('/desktop','/chimerax','/tool','/project','/links','/simulation','/shared','/cloud','/skills') or code!=200:
             super().log_request(code,size)
-    def do_GET(self):
-        if self.path in ('/workspace_sync.js','/cloud_settings.js','/cloud_settings.css') and self.headers.get('Host') == host:
-            return super().do_GET()
-        if self.headers.get('Host')!=host or self.path.split('?')[0] not in ['/','/index.html','/mol_engine.js','/scene.js','/data_charts.js','/data_tools.js','/data_charts.css','/data_tools.css','/scene.css','/app.js','/workflow.js','/table_actions.js','/geometry.js','/geometry_view.js','/geometry_panel.js','/geometry.css','/session.js','/activity.js','/blast.js','/viewer.js','/viewer_axes.js','/viewer_layout.js','/viewer_layout.css','/viewer_dialogs.css','/completion.js','/recommendations.js','/palette.js','/links.js','/chimerax.js','/chimerax.css','/sample.js','/desktop.js','/analysis.js','/workflow.css','/3Dmol-min.js','/models.js','/simulation.js','/simulation.css','/md_files.js','/md_player.js']:return self.send_error(404)
-        super().do_GET()
+    def send_head(self):
+        # Apply the same public asset allowlist to both GET and HEAD. Never
+        # fall back to a directory listing if index.html is unavailable.
+        path=self.path.split('?',1)[0]
+        if path=='/':
+            self.path=path='/index.html'
+        if self.headers.get('Host')!=host or path not in {
+            '/index.html','/mol_engine.js','/scene.js','/data_charts.js','/data_tools.js',
+            '/data_charts.css','/data_tools.css','/scene.css','/app.js','/workflow.js',
+            '/table_actions.js','/geometry.js','/geometry_view.js','/geometry_panel.js',
+            '/geometry.css','/session.js','/activity.js','/blast.js','/viewer.js','/viewer_axes.js',
+            '/viewer_layout.js','/viewer_layout.css','/viewer_dialogs.css','/recommendations.js',
+            '/palette.js','/links.js','/chimerax.js','/chimerax.css','/sample.js','/desktop.js',
+            '/analysis.js','/workflow.css','/3Dmol-min.js','/models.js','/simulation.js',
+            '/simulation.css','/md_files.js','/md_player.js','/workspace_sync.js',
+            '/cloud_settings.js','/cloud_settings.css',
+        }:
+            return self.send_error(404)
+        return super().send_head()
     def end_headers(self):
         self.send_header('X-Frame-Options','DENY')
         self.send_header('Cache-Control','no-store')
@@ -167,7 +197,7 @@ class Handler(SimpleHTTPRequestHandler):
         if self.path == '/shared':
             from desk_hub import workspace_request
             return workspace_request(self,n)
-        if self.path == '/cloud':
+        if self.path in ('/cloud','/skills','/cx-surface'):
             # The shared service requires its per-user launch credential. A
             # standalone local server still requires the loopback Origin above.
             import hmac
@@ -176,13 +206,36 @@ class Handler(SimpleHTTPRequestHandler):
                 supplied=self.headers.get('X-BioDesk-Key','')
                 if not supplied.isascii() or not hmac.compare_digest(supplied,desk.secret):
                     return self.send_error(403)
-            if not 0<n<=16384:return self.send_error(413)
+            if self.path=='/cx-surface':
+                if not 0<n<=10*1024**2:return self.send_error(413)
+                from cx_surface import generate,SurfaceError
+                try:
+                    query=json.loads(self.rfile.read(n))
+                    data=generate(query)
+                    mime='application/octet-stream'
+                    status=200
+                except (ValueError,RecursionError,SurfaceError) as exc:
+                    code=str(exc) if isinstance(exc,SurfaceError) else 'input'
+                    data=json.dumps({'error':code}).encode()
+                    mime='application/json'
+                    status=422
+                self.send_response(status)
+                self.send_header('Content-Type',mime)
+                self.send_header('Content-Length',str(len(data)))
+                self.end_headers()
+                try:self.wfile.write(data)
+                except (BrokenPipeError,ConnectionResetError):pass
+                return
+            skills=self.path=='/skills'
+            if not 0<n<=(skill_profiles.MAX_REQUEST if skills else 16384):return self.send_error(413)
             try:
                 query=json.loads(self.rfile.read(n))
             except (ValueError,RecursionError):
                 return self.send_error(400)
             try:
-                result=cloud_settings.request(query)
+                result=skill_profiles.request(query) if skills else cloud_settings.request(query)
+            except skill_profiles.Conflict as exc:
+                result={'error':str(exc),'conflict':True}
             except ValueError as exc:
                 result={'error':str(exc)}
             data=json.dumps(result).encode()
@@ -235,12 +288,12 @@ class Handler(SimpleHTTPRequestHandler):
                     elif self.path=='/links':
                         result=workbench.handle(payload)
                     elif self.path=='/desktop':
-                        result=(workbench.launch(payload,'pymol') if payload.get('op')=='open' and payload.get('page')
+                        result=(workbench.launch(payload,'pymol') if payload.get('op')=='open'
                                 else workbench.web_control('pymol',payload,pymol_bridge.handle))
-                    elif payload.get('page') and payload.get('desktop') is True and payload.get('tool')=='VMD':
+                    elif payload.get('desktop') is True and payload.get('tool')=='VMD':
                         result=workbench.launch(payload,'vmd')
                     else:
-                        result=(workbench.web_control('vmd',payload,adapters.invoke) if payload.get('tool')=='VMD'
+                        result=(workbench.web_control('vmd',payload,adapters.invoke) if payload.get('tool')=='VMD' and payload.get('kind')=='control'
                                 else adapters.invoke(payload))
                 except (ValueError,KeyError,TypeError,OSError) as exc:
                     result={'error':str(exc)[:180] or '本机工具未完成操作。'}
@@ -256,7 +309,7 @@ class Handler(SimpleHTTPRequestHandler):
                     if self.path=='/recommend':
                         event=recommendations.suggest(payload,lambda data,messages:complete(data,messages,timeout=14),desktop_model)
                     elif self.path=='/project':
-                        event=shared_project.web(payload)
+                        event=workbench.update_project(payload)
                     elif self.path=='/ai/chimerax':
                         event=chimerax_agent.answer(payload,complete,desktop_model)
                     elif self.path=='/ai/vmd':
@@ -267,6 +320,10 @@ class Handler(SimpleHTTPRequestHandler):
                             context=payload['context']
                             key=payload.get('project')
                             desktop_model(payload,key)
+                            if payload.get('previous'):
+                                import desktop_followup
+                                if payload.pop('follow_source',None)!=desktop_followup.source(payload):
+                                    raise ValueError(desktop_followup.STALE)
                             shared_project.publish(key,'pymol',context.get('linked_pymol'))
                             context.update(inside_pymol=True,shared=shared_project.snapshot(key))
                             resolve_target=workbench.agent_history(payload,key,'pymol',payload.get('window'))

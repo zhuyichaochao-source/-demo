@@ -74,10 +74,15 @@ class Release(unittest.TestCase):
         commands = {c["command"] for c in info["commands"]}
         self.assertEqual(len(commands), len(info["commands"]))
         self.assertTrue({"biodesk.open", "biodesk.openFile", "biodesk.attach", "biodesk.diagnostics"} <= commands)
+        self.assertTrue({"biodesk.desktopApps", "biodesk.volseg"} <= commands)
+        self.assertNotIn("biodesk.syncViews", commands)
         menu, = info["menus"]["explorer/context"]
         self.assertIn(menu["command"], commands)
         pattern = re.search(r"=~ /(.*)/i", menu["when"]).group(1)
         html = (self.ext / "runtime/index.html").read_text(encoding="utf-8")
+        self.assertIn('id="desktopApps"', html)
+        for old in ('syncViews', 'syncWeb', 'applySync', 'stopSync', 'cxSync'):
+            self.assertNotIn(f'id="{old}"', html)
         for ext in re.search(r'id="file"[^>]*accept="([^"]+)"', html).group(1).split(","):
             self.assertRegex(ext.upper(), re.compile(pattern, re.I))
         self.assertFalse(self.package["capabilities"]["untrustedWorkspaces"]["supported"])

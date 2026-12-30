@@ -34,6 +34,21 @@ export function mountSequence() {
   }
   const host = document.createElement('div')
   host.id = 'bd-sequence-track'
+  // Saguaro spaces letters across a single SVG text node. A click in a
+  // gap lands on the background pane. Delegate it to the row's own handler
+  // so Saguaro still applies its zoomed scale and modifier-key semantics.
+  host.addEventListener('click', event => {
+    if (!expanded || event.button !== 0 || event.defaultPrevented || !event.target.matches('rect.rcsbPane')) return
+    const label = event.target.ownerSVGElement?.querySelector('text')
+    if (!label) return
+    const rect = label.getBoundingClientRect()
+    if (event.clientX < rect.left || event.clientX > rect.right) return
+    event.stopPropagation()
+    label.dispatchEvent(new MouseEvent('click', {
+      clientX:event.clientX, clientY:event.clientY, view:window,
+      shiftKey:event.shiftKey, ctrlKey:event.ctrlKey, metaKey:event.metaKey
+    }))
+  }, true)
   strip.append(guide, host)
   seq.after(strip)
 

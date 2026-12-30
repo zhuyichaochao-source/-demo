@@ -17,7 +17,8 @@ PACKAGE = json.loads((EXT / "package.json").read_text(encoding="utf-8"))
 SKILL = ".agents/skills/bio-research-workflow/"
 PYTHON = """
 activity_commands adapters chimerax_agent chimerax_bridge chimerax_plugin chimerax_session cloud_settings desk_hub suite_env
-desktop_vmd frames geometry_commands md_engines md_inputs md_native md_openmm md_results
+cx_surface cx_surface_export response_tools skill_profiles
+desktop_followup desktop_vmd frames geometry_commands md_engines md_inputs md_native md_openmm md_results
 openmm_argon protein_search pymol_bridge pymol_plugin recommendations
 render server shared_project simulations vmd_agent vmd_simulation web_commands workbench workflow workflow_tools desk_data
 """.split()

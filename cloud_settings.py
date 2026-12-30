@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import secrets
 import ssl
+import subprocess
 import sys
 import threading
 from urllib.parse import urlsplit, urlunsplit
@@ -40,7 +41,7 @@ def normalize(value):
     if parts.scheme != "https" and not (parts.scheme == "http" and name in ("localhost","127.0.0.1","::1")):
         raise ValueError("远程接口请使用 HTTPS。只有本机回环地址可用 HTTP。")
     path = parts.path.rstrip("/")
-    for suffix in ("/chat/completions","/models"):
+    for suffix in ("/chat/completions","/models","/responses"):
         if path.endswith(suffix):
             path = path[:-len(suffix)].rstrip("/")
             break
@@ -195,8 +196,13 @@ class CloudSettings:
                 base = ""
         except ValueError:
             base = ""
-        return dict(base=base,model=config.model,configured=bool(config.base and config.key),
-                    session=self._session is not None,revision=self._revision)
+        public = dict(base=base,model=config.model,configured=bool(config.base and config.key),
+                      session=self._session is not None,revision=self._revision)
+        if self.provider == "local" and self.default is not None:
+            public["startupLocal"] = True
+        if self.provider == "cloud" and self.default is not None:
+            public["startupCloud"] = True
+        return public
 
     def request(self, data):
         if not isinstance(data,dict):
@@ -243,8 +249,33 @@ class CloudSettings:
         return dict(base=base,**probe(draft))
 
 
-settings = CloudSettings()
-local_settings = CloudSettings("local")
+def _mac_profile(provider):
+    """Read one opt-in profile for the shared service. Never log its contents."""
+    root = os.environ.get("BIODESK_HOME")
+    service = {"local": "BioDesk.LocalModel", "cloud": "BioDesk.openai-backup"}[provider]
+    if sys.platform != "darwin" or not root or not (Path(root) / (provider + "-model-keychain")).is_file():
+        return None
+    try:
+        result = subprocess.run(
+            ["/usr/bin/security", "find-generic-password", "-s", service,
+             "-a", provider, "-w"], stdin=subprocess.DEVNULL, capture_output=True,
+            check=True, timeout=10)
+        profile = json.loads(result.stdout)
+        if not isinstance(profile, dict) or set(profile) != {"base", "model", "key"}:
+            raise ValueError()
+        # Use the same validation and endpoint binding as a manual save.
+        if provider == "cloud" and profile["base"] != "https://api.openai.com/v1":
+            raise ValueError()
+        scratch = CloudSettings(provider)
+        scratch.request(dict(profile, op="save", revision=scratch.request({"op":"status"})["revision"]))
+        return scratch.current()
+    except (OSError, ValueError, TypeError, RecursionError, subprocess.SubprocessError):
+        print("BioDesk 未能从 macOS 钥匙串读取模型配置。", provider, file=sys.stderr)
+        return None
+
+
+settings = CloudSettings("cloud", default=_mac_profile("cloud"))
+local_settings = CloudSettings("local", default=_mac_profile("local"))
 
 
 def request(data):

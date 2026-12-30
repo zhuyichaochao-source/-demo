@@ -13,7 +13,7 @@ loop = workflow.loop
 
 
 class ProductTests(unittest.TestCase):
-    def test_skill_c_default_and_selected_guides(self):
+    def test_standalone_default_and_selected_guides(self):
         menu = 'workspace=BioDesk'
         base = loop.system_prompt(menu)
         self.assertEqual(base, loop.host_protocol() + '\n本轮可选软件：' + menu)
@@ -36,7 +36,8 @@ class ProductTests(unittest.TestCase):
         workflow.run(data, exchange, model)
         history = model.call_args.args[0]
         system = history[0]['content']
-        self.assertTrue(system.startswith(loop.host_protocol()))
+        self.assertIn(loop.default_skill(),system)
+        self.assertIn(loop.WEB_JSON_PROTOCOL,system)
         self.assertEqual(system.count('回查先确定编号对象'), 1)
         self.assertIn('## 5.', history[-2]['content'])
         self.assertNotIn('## 6.', history[-2]['content'])

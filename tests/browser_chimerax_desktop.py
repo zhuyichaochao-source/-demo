@@ -1,4 +1,4 @@
-"""Optional four-window test. Run with a display, Chromium, ChimeraX, PyMOL and VMD.
+"""Optional independent-window test. Run with a display, Chromium, ChimeraX, PyMOL and VMD.
 
 This starts and closes real desktop programs in a disposable loopback project.
 Only built-in 1CRN coordinates and a scripted local model fixture are used.
@@ -10,7 +10,7 @@ import time
 from unittest.mock import patch
 from urllib.request import Request, urlopen
 
-from browser_chimerax import application, assert_render, capture, scripted_model, server, submit, wait
+from browser_chimerax import application, open_connections, open_desktop, assert_render, capture, scripted_model, server, submit, wait
 import chimerax_bridge as cx
 import desktop_vmd as vmd
 import pymol_bridge as pymol
@@ -18,17 +18,16 @@ import workbench
 
 
 def exercise(p, project):
-    p.click('#pv-programs')
-    p.click('#linkMol')
+    open_desktop(p, '#projectMol')
     wait(p,"bioDesktop.context()?.atoms===327",45)
-    p.click('#linkVmd')
+    open_desktop(p, '#projectVmd')
     wait(p,"analysisDesk.hasVMD()",40)
-    p.click('#linkCx')
+    open_desktop(p, '#projectCx')
     assert_render(p)
     p.click('#cxClose')
     room=workbench._rooms[project]
     m,v,c=[workbench._live(room,k) for k in ('pymol','vmd','chimerax')]
-    assert c['mode']=='desktop' and not room['members']
+    assert c['mode']=='desktop'
     assert (v['path']/'panel-ready.txt').is_file()
 
     def state():
@@ -37,22 +36,13 @@ def exercise(p, project):
         report=vmd.control(dict(id=room['vmd']))
         assert report['total']==native['total']==24
         web=p.js('[[...chosen].map(i=>atoms[i].serial),frameNo+1]')
-        return dict(web=web,pymol=mol['selected'],vmd=[v['highlight'],report['frame']],
+        return dict(web=web,pymol=mol['summary']['selected'],vmd=report['frame'],
                     chimerax=[native['selected'],native['frame']])
-
-    def expect(pair,frame):
-        deadline=time.monotonic()+18
-        while time.monotonic()<deadline:
-            seen=state()
-            if seen==dict(web=[pair,frame],pymol=pair,vmd=[pair,frame],chimerax=[pair,frame]):
-                return
-            time.sleep(.12)
-        raise AssertionError(seen)
 
     p.js('choose([1,9],false,false);frame(3);true')
     time.sleep(1)
     before=state()
-    assert not before['pymol'] and before['chimerax']==[[],1] and before['vmd'][1]==1,before
+    assert before==dict(web=[[2,10],4],pymol=0,vmd=1,chimerax=[[],1]),before
     # The real AI endpoint asks this specific Chrome tab for its current selection.
     url='http://'+server.host
     request=Request(url+'/ai/chimerax',headers={'Content-Type':'application/json','Origin':url},
@@ -61,29 +51,19 @@ def exercise(p, project):
     with scripted_model(('cx_selection',),('cx_distance',)),urlopen(request,timeout=20) as response:
         answer=json.load(response)
     assert answer['type']=='answer' and 'Å' in answer['text'],answer
-    assert state()==dict(before,chimerax=[[2,10],1]) and not room['members']
-    p.click('#pv-panel-tree .pv-group summary')
-    p.click('#syncViews')
-    for selector in ('#syncWeb','#syncMol','#syncVmd','#syncCx'):
-        p.click(selector)
-    p.click('#applySync')
-    wait(p,"['pymol','vmd','chimerax'].every(k=>links.enabled(k))")
-    capture(p,'fourviews')
+    assert state()==dict(before,chimerax=[[2,10],1])
+    open_connections(p)
+    capture(p,'independent-windows')
     p.click('#closeConnections')
-    expect([2,10],4)
     submit(p,'在 ChimeraX 选中 3 和 11 号原子并切换到第 7 帧',('cx_pick','3,11'),('cx_frame',7))
-    expect([3,11],7)
+    assert state()==dict(before,chimerax=[[3,11],7])
     cx.handle(dict(id=room['chimerax'],op='act',patch=dict(selected=[4,12])))
-    expect([4,12],7)
-    p.click('#syncViews')
-    p.click('#stopSync')
-    wait(p,"['pymol','vmd','chimerax'].every(k=>!links.enabled(k))")
-    p.click('#closeConnections')
+    assert state()==dict(before,chimerax=[[4,12],7])
     p.js('choose([1],false,false);frame(10);true')
     time.sleep(1.3)
-    assert state()==dict(web=[[2],11],pymol=[4,12],vmd=[[4,12],7],chimerax=[[4,12],7]),state()
+    assert state()==dict(before,web=[[2],11],chimerax=[[4,12],7]),state()
     assert not p.errors,p.errors
-    print('PASS native AI one-time transfer, four live views, changes from both ends and independent stop')
+    print('PASS native AI one-time transfer and independent selections and frames across four windows')
 
 
 def main():

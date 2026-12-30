@@ -3,6 +3,7 @@ window.commandMenu=(()=>{
  const panel=$('commandPalette'),trigger=$('help'),input=$('commandQuery'),list=$('commandResults')
  const once=$('suggestOnce'),automatic=$('suggestAuto'),note=$('suggestNote')
  const recommendations=window.recommendations
+ const label=text=>window.BioMol?.translateLabel?.(text)??text
  const normalize=s=>s.normalize('NFKC').toLowerCase().replace(/\s+/g,'')
  let matches=[],cursor=0,anchor='',signature='',composing=false
  function highlight(i,byKeyboard=true){
@@ -19,7 +20,7 @@ window.commandMenu=(()=>{
    const current=recommendations.snapshot().options.find(o=>o.id===option.id&&o.text===option.text)
    if(!current){refresh();return}
    close()
-   field.setRangeText(current.text,0,field.value.length,'end')
+   field.setRangeText(label(current.text),0,field.value.length,'end')
    field.dispatchEvent(new Event('input',{bubbles:true}))
  }
  function refresh(){
@@ -38,7 +39,8 @@ window.commandMenu=(()=>{
    note.textContent=s.notice||(s.canAsk?
      (s.model?'已由 '+s.model+' 排序。':'')+source+'只接收操作类型、数量和候选指令。'+(local?'':'调用可能计费。'):
      source==='手动操作'?'当前使用即时推荐。选择云端或本地模型后可用模型排序。':'请先在工作台选择模型。即时推荐仍可使用。')
-   const next=s.options.filter(o=>normalize(o.text+o.group).includes(q))
+   const next=s.options.filter(o=>normalize(o.text+o.group).includes(q)||
+     normalize(label(o.text)+label(o.group)).includes(q))
    const key=JSON.stringify([q,next])
    if(signature===key)return
    signature=key
@@ -90,7 +92,7 @@ window.commandMenu=(()=>{
    if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)close()
  }
  window.addEventListener('keydown',e=>{
-   if(composing||e.isComposing||e.keyCode===229||window.commandCompletion?.composing)return
+   if(composing||e.isComposing||e.keyCode===229||draftComposing)return
    const shortcut=(e.metaKey||e.ctrlKey)&&!e.shiftKey&&!e.altKey&&(e.code==='KeyK'||e.key.toLowerCase()==='k')
    if(shortcut){
      e.preventDefault();e.stopPropagation()

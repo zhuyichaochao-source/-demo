@@ -66,6 +66,7 @@ test('retain 32 numbered turns and send only five abbreviated turns in the model
   await flow.send('读取当前结构和选区信息')
   assert.equal(requests.length,1)
   const {archive,context}=requests[0].body
+  assert.equal(context.viewer,undefined,'a host without a renderer must not invent a Mol* view')
   const numbers=Array.from({length:32},(_,i)=>i+4)
   assert.deepEqual(Array.from(archive,t=>t.turn),numbers)
   assert.deepEqual([...context.archived_turns],numbers)

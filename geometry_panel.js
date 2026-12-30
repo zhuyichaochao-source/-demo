@@ -76,6 +76,8 @@ window.geometryUI=(()=>{
   }
   function updateFields(){
     const tool=$('geoMethod').value
+    $('geoCalculate').textContent=tab!==2?'读取几何量':
+      Object.hasOwn(rmsfLabels,metric.value)?'计算逐原子波动':'计算逐帧曲线'
     $('geoRotation').hidden=tool!=='rotate';$('geoShift').hidden=tool!=='translate'
     $('geoCenter').hidden=tool!=='center_coordinates';$('geoFit').hidden=tool!=='align_coordinates'
     $('geoVector').hidden=$('geoAxis').value!=='vector'
@@ -102,6 +104,10 @@ window.geometryUI=(()=>{
     $('geometryOpen').textContent=desk.dirty?'坐标':'坐标与轨迹'
     if(root.hidden)return
     const ctx=desk.context()
+    const method=$('geoMethod')
+    const align=method.querySelector('option[value="align_coordinates"]')
+    align.disabled=ctx.frames<2
+    if(align.disabled&&method.value===align.value){method.value='translate';updateFields()}
     const file=source()!=='current'
     const group=window.bioSelection.context()
     const stamp=JSON.stringify([group.revision,ctx.atoms,group.saved,source(),tab])
@@ -144,7 +150,6 @@ window.geometryUI=(()=>{
     for(const [i,id] of tabs.entries())$(id).setAttribute('aria-pressed',String(i===tab))
     $('geoEditBox').hidden=tab!==0;$('geoReadBox').hidden=tab===0
     $('geoSpan').hidden=tab!==2
-    $('geoCalculate').textContent=tab===2?'计算逐帧曲线':'读取几何量'
     metric.replaceChildren()
     if(tab===1)option(metric,'坐标与几何中心','coordinates')
     for(const [id,label] of Object.entries(M.labels)){
@@ -217,7 +222,7 @@ window.geometryUI=(()=>{
   }
   $('geometryOpen').onclick=()=>root.hidden?open():close()
   $('geomClose').onclick=close
-  tabs.forEach((id,i)=>$(id).onclick=()=>setTab(i))
+  tabs.forEach((id,i)=>$(id).onclick=()=>{if(i!==tab)setTab(i)})
   root.addEventListener('keydown',e=>{if(e.key==='Escape'){e.stopPropagation();close()}})
   for(const id of ['geoMethod','geoAxis','geoPivot','geoMetric','geoRange','geoStart','geoEnd','geoRef','geoIds'])
     $(id).onchange=()=>{resetChart();updateFields()}
@@ -274,7 +279,10 @@ window.geometryUI=(()=>{
     const cell=(id,name,val,no)=>{
       const el=$(id);el.replaceChildren()
       make('small',el,name+(no?atomAxis?' · #'+r.serials[no-1]:' · 帧 '+no:''));make('strong',el,val==null?'无定义':fmt(val))
-      if(no)el.onclick=()=>goto(no)
+      if(el.tagName==='BUTTON'){
+        el.disabled=!no
+        el.onclick=no?()=>goto(no):null
+      }
     }
     cell('geoMinimum','最小',r.min,r.min_frame);cell('geoMaximum','最大',r.max,r.max_frame)
     if(r.metric==='dihedral')cell('geoAverage','圆均值',r.circular_mean)

@@ -108,7 +108,7 @@ def validate_patch(patch, ids, total, *, explicit):
         raise ValueError('缺少 ChimeraX 参数。')
     allowed = {'frame','selected','raise'}
     if explicit:
-        allowed.update(('style','focus','color','distance','pair','image','scope'))
+        allowed.update(('style','show_as','focus','color','distance','pair','image','scope'))
     if set(patch) - allowed:
         raise ValueError('不支持的 ChimeraX 操作。')
     for name in ('raise', 'distance', 'image'):
@@ -125,7 +125,9 @@ def validate_patch(patch, ids, total, *, explicit):
     for name, options in [('style',STYLE), ('focus',SCOPES), ('scope',SCOPES), ('color',COLORS)]:
         if name in patch and patch[name] not in options:
             raise ValueError('请使用支持的显示方式、颜色和选区范围。')
-    if ('scope' in patch) != ('color' in patch):
+    if 'show_as' in patch and (patch['show_as']!='球棍' or patch.get('scope')!='selected'):
+        raise ValueError('局部显示仅支持选中原子的球棍表示。')
+    if ('scope' in patch) != ('color' in patch or 'show_as' in patch):
         raise ValueError('染色必须明确指定 all 或 selected。')
     if explicit and len(set(patch)-{'scope'}) != 1:
         raise ValueError('每次只允许一项 ChimeraX 操作。')
@@ -164,6 +166,11 @@ def _status(s, packet):
         raise ValueError('ChimeraX 读取的原子数或帧数与网页不一致，请检查替代构象。')
     summary = {k:packet[k] for k in ('atoms', 'residues', 'chains', 'frame', 'total', 'style')}
     summary.update(selected=len(ids), mode=s['mode'])
+    if 'selected_ball_stick' in packet:
+        count=packet['selected_ball_stick']
+        if type(count) is not int or not 0<=count<=len(ids):
+            raise ValueError('选区球棍原子计数无效。')
+        summary['selected_ball_stick']=count
     out = dict(id=s['id'], summary=summary, selected=ids)
     if packet.get('error'):
         out['error'] = str(packet['error'])[:180]
@@ -191,6 +198,10 @@ def _exchange(s, patch, *, starting=False):
             packet = _read(path)
             if packet.get('fatal') or packet.get('seq')==s['seq']:
                 result = _status(s, packet)
+                if 'show_as' in patch and not result.get('error'):
+                    summary=result['summary']
+                    if not summary['selected'] or summary.get('selected_ball_stick')!=summary['selected']:
+                        result['error']='未能核实选区的球棍显示。'
                 if patch.get('image') and not result.get('error'):
                     png = s['root']/'snapshot.png'
                     if png.stat().st_size > MAX_PNG:
@@ -292,12 +303,16 @@ def handle(data):
         if (s['root']/'detached').exists():
             raise ValueError('ChimeraX 已断开。')
         op = data.get('op')
+        if op!='act' and 'patch' in data:
+            raise ValueError('该请求不接受 ChimeraX 操作参数。')
         if op=='detach':
             _close(s)
             return {'ok':True}
-        if op not in ('sync','act'):
-            raise ValueError('未知 ChimeraX 请求。')
-        patch = validate_patch(data.get('patch',{}), s['ids'], s['total'], explicit=op=='act')
+        if op=='act':
+            patch = validate_patch(data.get('patch'), s['ids'], s['total'], explicit=True)
+        elif op=='status':patch = {}
+        elif op=='raise':patch = {'raise':True}
+        else:raise ValueError('未知 ChimeraX 请求。')
         try:
             return _exchange(s, patch)
         except (OSError, ValueError, KeyError):

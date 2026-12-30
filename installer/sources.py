@@ -72,6 +72,21 @@ def project(cache, out):
     web = cache / "stage/core" / ("BioDesk-Web-" + VERSION + ".zip")
     with ZipFile(web) as z:
         files={n.removeprefix("BioDesk-Web/"):z.read(n) for n in z.namelist()}
+    # The running app needs only the generated bundles. Keep their build
+    # inputs and license in the source archive without traversing node_modules.
+    viewer_sources = """
+        build.cjs package.json package-lock.json chart_data.mjs charts.js
+        mol_engine.js state_tree.js display_state.js camera_bookmarks.js
+        protein_viewer.js cx_client.js cx_mesh.js sequence.js
+        i18n.js i18n_features.js i18n_molstar.js i18n_panels.js
+        molstar-4.8/LICENSE molstar-4.8/outlines.frag.js molstar-4.8/postprocessing.frag.js
+        molstar-4.8/ssao.frag.js molstar-4.8/ssao-blur.frag.js
+    """.split()
+    for name in viewer_sources:
+        p = WEB / "src" / name
+        if not p.is_file() or p.is_symlink() or not p.resolve().is_relative_to(WEB):
+            raise ValueError("Missing or unsafe viewer source " + name)
+        files["src/" + name] = p.read_bytes()
     for directory in (WEB / "vscode", HERE):
         for p in directory.rglob("*"):
             if not p.is_file() or p.is_symlink() or "__pycache__" in p.parts:

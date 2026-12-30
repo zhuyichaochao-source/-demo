@@ -70,6 +70,34 @@ class TestData(unittest.TestCase):
             self.assertIn('error', data.request(dict(query, right=invalid)))
         self.assertIn('error', data.request(dict(query, mode='DROP TABLE l')))
 
+    @unittest.skipUnless(importlib.util.find_spec('duckdb'), 'DuckDB unavailable')
+    def test_join_pages_rank_globally_and_preserve_missing_values(self):
+        left=dict(file='l.csv',column='x',key='step',keys=list(range(9)),
+                  values=[0,1,1,1,1,1,1,0,1],lines=list(range(2,11)))
+        right=dict(file='r.csv',column='y',key='step',keys=[2,5],values=[3,4],lines=[10,11])
+        query=dict(op='join',left=left,right=right,mode='max',limit=6)
+        first=data.request(query)
+        page=data.request(dict(query,offset=6))
+        self.assertEqual((first['count'],first['matched'],len(first['rows'])),(7,2,6))
+        self.assertEqual(page['rows'],[(8,1,None,10,None)])
+        self.assertEqual(first['rows']+page['rows'],data.join(dict(query,limit=7))['rows'])
+        self.assertIn('error',data.request(dict(query,offset=7)))
+
+    @unittest.skipUnless(importlib.util.find_spec('duckdb'), 'DuckDB unavailable')
+    def test_join_export_keeps_full_selection_and_validates_keys(self):
+        left=dict(file='a.csv', column='x', key='step', keys=list(range(245)),
+                  values=[i % 2 for i in range(245)], lines=list(range(2,247)))
+        right=dict(file='b.csv', column='y', key='step', keys=[1,2], values=[-1,4], lines=[3,4])
+        query=dict(op='join_export', left=left, right=right, mode='all', limit=40, offset=40)
+        result=data.request(query)
+        self.assertEqual((result['offset'],result['count'],result['matched'],len(result['rows'])),(0,245,2,245))
+        self.assertEqual(result['rows'][1],(1,1,-1,3,3))
+        self.assertEqual(result['rows'][-1],(244,0,None,246,None))
+        peaks=data.request(dict(query,mode='max'))
+        self.assertEqual(peaks['rows'],result['rows'][1::2])
+        self.assertIn('error',data.request(dict(query,right=dict(right,keys=[1,1]))))
+        self.assertIn('error',data.request(dict(query,mode='unknown')))
+
     @unittest.skipUnless(importlib.util.find_spec('MDAnalysis'), 'MDAnalysis unavailable')
     def test_upload_chunks_window_random_access_and_pbc(self):
         import MDAnalysis as mda

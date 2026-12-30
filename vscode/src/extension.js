@@ -9,7 +9,7 @@ const manifest = require('../package.json');
 
 const TARGETS = {
   software: 'launch', simulation: 'mdOpen', geometry: 'geometryOpen',
-  syncViews: 'syncViews', examples: 'sampleEntry', commands: 'help',
+  desktopApps: 'desktopApps', volseg: 'pv-native', examples: 'sampleEntry', commands: 'help',
   history: 'historyBtn', tasks: 'tasks', exportPng: 'save'
 };
 const win = vscode.window;

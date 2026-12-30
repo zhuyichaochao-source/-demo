@@ -137,11 +137,13 @@ window.mdStudio=(()=>{
       $('md'+name+'Tab').setAttribute('aria-pressed',String(name===page))
     }
     if(page!=='Replay')player.pause()
-    if(page==='Apps'){displayApps();check().then(displayApps)}
+    if(page==='Apps'){displayApps();refreshApps()}
     if(page==='Run'){configure(engine);renderJobs();refresh()}
     if(page==='Replay')player.draw()
   }
   function configure(name){
+    $('mdAppList').inert=opening
+    $('mdLaunch').disabled=opening
     if(engines.includes(name)&&name!==engine){
       engine=name
       if(custom&&packet&&!opening){inspectNative();return}
@@ -173,8 +175,24 @@ window.mdStudio=(()=>{
   function setup(name){configure(name);show('Run')}
   function workspaceButtons(n){
     $('mdSetup').hidden=!engines.includes(n)
-    $('mdLaunch').textContent=n==='PyMOL'?'打开 PyMOL':'启动 '+n
-    $('mdLaunch').hidden=n==='VMD'
+    $('mdLaunch').textContent=n==='PyMOL'?'打开 PyMOL':'验证引擎'
+    // VMD already has #desktop. ChimeraX's primary #execute opens its panel.
+    $('mdLaunch').hidden=n==='VMD'||n==='ChimeraX'
+  }
+  function launchLabel(n){
+    if((n==='PyMOL'&&window.bioDesktop?.context())||(n==='VMD'&&window.analysisDesk?.hasVMD()))return '显示窗口'
+    if(n==='ChimeraX'&&window.bioChimeraX?.context())return '查看面板'
+    return n==='ChimeraX'?'打开面板':desktopNames.includes(n)?'打开窗口':'验证引擎'
+  }
+  async function refreshApps(){
+    const button=$('mdRefresh')
+    if(button.disabled)return
+    button.disabled=true
+    try{
+      await check()
+      if(dialog.open&&tab==='Apps')displayApps()
+    }catch(e){report(e)}
+    finally{button.disabled=false}
   }
   function displayApps(){
     const list=$('mdAppList');list.replaceChildren()
@@ -187,18 +205,23 @@ window.mdStudio=(()=>{
       if(available)tag.className='mdAvail'
       make('p',card,descriptions[k])
       const row=make('div',card,'');row.className='mdActions'
-      const button=make('button',row,desktopNames.includes(n)?(n==='ChimeraX'?'打开面板':'打开窗口'):'启动',()=>launch(n).catch(report))
+      const button=make('button',row,launchLabel(n),()=>launch(n).catch(report))
       button.dataset.engine=n;button.className='mdLine';button.disabled=available===false&&n!=='ChimeraX'
       if(engines.includes(n)){
         const run=make('button',row,'模拟',()=>setup(n));run.className='mdPrimary';run.disabled=available===false
       }else if(!desktopNames.includes(n)){
         make('button',row,'工作区',()=>{dialog.close();workspace(n)}).className='mdLine'
       }
+      // Associate each compact action group with its application for screen readers.
+      row.setAttribute('role','group')
+      row.setAttribute('aria-label',n)
     }
   }
   async function launch(n){
     if(opening)return
     opening=true
+    $('mdAppList').inert=true
+    $('mdLaunch').disabled=true
     const clicked=[...$('mdAppList').querySelectorAll('[data-engine]')].find(el=>el.dataset.engine===n)
     if(clicked){clicked.disabled=true;clicked.textContent='启动中…'}
     try{
@@ -222,12 +245,13 @@ window.mdStudio=(()=>{
       return resultData.text
     }finally{
       opening=false;configure(engine)
-      if(clicked){clicked.disabled=false;clicked.textContent=n==='ChimeraX'?'打开面板':['PyMOL','VMD'].includes(n)?'打开窗口':'启动'}
+      if(clicked){clicked.disabled=false;clicked.textContent=launchLabel(n)}
     }
   }
   function renderJobs(){
     const pending=jobs.filter(active)
     $('mdOpen').classList.toggle('active',pending.length>0)
+    $('launch').classList.toggle('active',pending.length>0)
     $('mdCounts').textContent=pending.length?pending.length+' 项待完成':jobs.length?'最近 '+jobs.length+' 项':''
     if(!dialog.open||tab!=='Run')return
     const container=$('mdJobs')
@@ -489,9 +513,14 @@ window.mdStudio=(()=>{
   $('mdRunTab').onclick=()=>show('Run')
   $('mdReplayTab').onclick=()=>showReplay().catch(report)
   $('mdReturn').onclick=()=>{dialog.close();workspace(software.value)}
-  $('mdRefresh').onclick=()=>check().then(displayApps)
+  $('mdRefresh').onclick=refreshApps
   $('mdPickHistory').onclick=()=>show('Run')
-  for(const id of ['mdChoose','mdFirstImport','mdAddPair','mdImport'])$(id).onclick=()=>$('mdInput').click()
+  const allFormats=$('mdInput').accept
+  const replayFormats='.bdsim,.zip,.dcd,.xtc,.pdb,.ent,.xyz,.csv,.log,.out,.xvg'
+  for(const id of ['mdChoose','mdFirstImport','mdAddPair','mdImport'])$(id).onclick=()=>{
+    $('mdInput').accept=id==='mdChoose'||id==='mdAddPair'?replayFormats:allFormats
+    $('mdInput').click()
+  }
   $('mdInput').onchange=e=>{
     const list=Array.from(e.target.files);e.target.value=''
     importFiles(list)

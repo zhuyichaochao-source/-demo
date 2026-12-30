@@ -21,7 +21,7 @@ class WorkflowTest(unittest.TestCase):
         defaults = {"decide": lambda _: next(responses), "execute": Mock(side_effect=AssertionError)}
         return run_turn(self.turn, self.calls, **{**defaults, **options})
 
-    def test_default_skill_c_protocol(self):
+    def test_standalone_protocol(self):
         self.assertEqual(protocol_sha256(), "1e070990e33b83c9db7b61a0b0ea677cce80718ecc16850201aee9347c0ccffd")
         menu = "namd=log | gromacs=time series"
         self.assertTrue(system_prompt(menu).endswith(menu))
