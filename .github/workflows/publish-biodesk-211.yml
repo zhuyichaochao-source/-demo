@@ -1,0 +1,48 @@
+name: Publish BioDesk 2.1.1
+on:
+  push:
+    branches: ['2.1.1']
+    paths: ['.github/workflows/publish-biodesk-211.yml']
+permissions:
+  contents: write
+jobs:
+  release:
+    if: github.repository == 'zhuyichaochao-source/-demo' && github.event.before == '10b1da62f79777a1aaa596d053900cdaafbe59c8'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify and publish the web and VS Code packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --retry 3 -H "Accept: application/vnd.github.raw+json" "https://api.github.com/repos/$GH_REPO/git/blobs/87ad0288e1a8c76fef3fbe68dda48c9cc5b176e3" --output BioDesk-Web-2.1.1.zip
+          echo "10a69fe48293c83748cf54f6b1338b02cfc388796df7c79d6b6e3994037b0008  BioDesk-Web-2.1.1.zip" | sha256sum --check
+          curl --fail --silent --show-error --retry 3 -H "Accept: application/vnd.github.raw+json" "https://api.github.com/repos/$GH_REPO/git/blobs/8023ac9cdbe0e5bc8cddecbef91b2e1dd941c1ec" --output BioDesk-2.1.1.vsix
+          echo "f769db0fc19bb55d43b80a111ee468282c7703ca5f262f2b903ca4208d59a8ce  BioDesk-2.1.1.vsix" | sha256sum --check
+          cat > notes.md <<'EOF'
+          ## BioDesk 2.1.1
+
+          - 左键拖动时，单个结构绕自身中心旋转。多个结构可单独旋转，也可围绕共同中心一起旋转。中键拖动平移整个画布。
+          - 载入三个或更多结构时，在「作用范围 → 多选结构」勾选任意组合。旋转、样式、配色、动画、结构平移和显隐只作用于所选结构。
+          - 网页版和 VS Code 扩展默认使用同一份 R13 工作流，按当前窗口和可用工具加载指令。上传自定义 Skill 可覆盖内置工作流，删除后恢复默认。
+          - 默认展示 1CRN。
+
+          ## English
+
+          - Left-drag to rotate one structure around its center or a group around its shared center. Middle-drag to pan the entire canvas.
+          - With three or more structures loaded, choose any subset for rotation, styling, color, animation, translation and visibility.
+          - The web app and VS Code extension share the bundled R13 workflow. Instructions reflect the active window and available tools. A custom skill overrides R13 until removed.
+          - 1CRN remains the default example.
+
+          ## SHA-256
+
+          ```text
+          10a69fe48293c83748cf54f6b1338b02cfc388796df7c79d6b6e3994037b0008  BioDesk-Web-2.1.1.zip
+          f769db0fc19bb55d43b80a111ee468282c7703ca5f262f2b903ca4208d59a8ce  BioDesk-2.1.1.vsix
+          ```
+          EOF
+          gh release create v2.1.1 --title 'BioDesk 2.1.1' --target '215607173da8748e09f486c7a01c9a3aea2b6084' --notes-file notes.md --draft BioDesk-Web-2.1.1.zip BioDesk-2.1.1.vsix
+          gh release edit v2.1.1 --draft=false --latest
