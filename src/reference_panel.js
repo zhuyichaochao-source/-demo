@@ -148,6 +148,13 @@ export function mountComparisonPanel(host, renderer, stopSpin){
     line.hidden=true
     const arrow=el(line,'div')
     arrow.style.cssText='position:absolute;right:-5px;top:-5px;border-left:11px solid #10755e;border-block:6px solid transparent'
+    // The target-drag overlay covers the canvas. Let Mol* start its normal
+    // middle-button pan here too. It already tracks move/up on the window.
+    layer.onmousedown=e=>{
+      if(e.button!==1||gesture)return
+      e.preventDefault()
+      canvas.dispatchEvent(new MouseEvent('mousedown',e))
+    }
     layer.onpointerdown=e=>{
       if(busy||gesture||e.button!==0)return
       e.preventDefault();e.stopPropagation()

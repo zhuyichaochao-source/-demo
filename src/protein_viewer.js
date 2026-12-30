@@ -79,6 +79,14 @@ export function createProteinViewer(context,light){
   // the PluginContainer once and let Viewport.mountAsync attach it later.
   const viewer=plugin.initContainerAsync({canvas3dContext:context})
   const gl=plugin.canvas3d
+  // Move Mol*'s middle drag to camera pan. Wheel zoom has its own binding.
+  const bindings=gl.attribs.trackball.bindings
+  const {dragPan,dragFocusZoom}=bindings
+  gl.setAttribs({trackball:{bindings:{...bindings,
+    dragPan:{...dragPan,triggers:[...dragPan.triggers,...dragFocusZoom.triggers]},
+    dragFocusZoom:{...dragFocusZoom,triggers:[]}
+  }}})
+  canvas.addEventListener('mousedown',e=>{if(e.button===1)e.preventDefault()})
   plugin.layout.root.append(canvas.parentElement)
   const ready=Promise.all([initialized,viewer]).then(([,ok])=>{
     if(!ok)throw Error('Mol* 画布初始化失败')
