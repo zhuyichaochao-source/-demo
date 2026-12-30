@@ -75,24 +75,36 @@ export function mountComparisonPanel(host, renderer, stopSpin){
   function names(row){
     return row.custom||row.label===row.name?row.name:row.name+' · '+row.label
   }
+  // Only internal IDs form a scope. User names may contain commas.
+  function inScope(rows,id){
+    if(id==='all')return rows
+    const ids=new Set(id.split(','))
+    return rows.filter(r=>ids.has(r.id))
+  }
   function refresh(preferred){
     const rows=structures()
     const compare=rows.length>1
     box.hidden=!compare&&!rows.some(r=>r.offset.some(x=>Math.abs(x)>.0001))
     if(box.hidden||host.hidden)setDrag(false)
-    const key=JSON.stringify([document.documentElement.lang,rows.map(r=>[r.id,r.name,r.label])])
+    let selected=inScope(rows,typeof preferred==='string'?preferred:target.value)
+    if(!selected.length&&rows.length)selected=[rows[1]||rows[0]]
+    const id=compare&&selected.length===rows.length?'all':selected.map(r=>r.id).join(',')
+    const group=selected.length>1&&id!=='all'
+    const en=document.documentElement.lang==='en'
+    const key=JSON.stringify([en,group&&id,rows.map(r=>[r.id,r.name,r.label])])
     if(key!==lastMenu){
-      const old=target.value
       target.replaceChildren(...rows.map(r=>Object.assign(new Option(names(r),r.id),{title:r.label})))
       if(compare){
-        const count=document.documentElement.lang==='en'?' ('+rows.length+')':'（'+rows.length+'）'
+        const count=en?' ('+rows.length+')':'（'+rows.length+'）'
         target.add(new Option(t('全部结构')+count,'all'))
       }
-      target.value=rows.some(r=>r.id===old)||compare&&old==='all'?old:(rows[1]||rows[0])?.id||''
+      if(group){
+        const label=en?selected.length+' structures':'已选 '+selected.length+' 个结构'
+        target.add(Object.assign(new Option(label,id),{title:selected.map(names).join(en?', ':'、')}))
+      }
       lastMenu=key
     }
-    if(typeof preferred==='string'&&(preferred==='all'&&compare||rows.some(r=>r.id===preferred)))target.value=preferred
-    const selected=target.value==='all'?rows:rows.filter(r=>r.id===target.value)
+    if(target.value!==id)target.value=id
     publish(rows,selected)
     if(box.hidden)return
     const visible=selected.some(r=>r.visible)
@@ -178,7 +190,7 @@ export function mountComparisonPanel(host, renderer, stopSpin){
       if(start.key!==JSON.stringify(structures().map(r=>[r.id,r.center,r.visible])))return notify('结构已变化，请重新操作。',true)
       const dx=e.clientX-start.x,dy=e.clientY-start.y
       if(Math.hypot(dx,dy)<3)return
-      const rows=structures().filter(r=>r.visible&&(start.target==='all'||r.id===start.target))
+      const rows=inScope(structures(),start.target).filter(r=>r.visible)
       if(!rows.length)return
       const center=[0,1,2].map(i=>rows.reduce((sum,r)=>sum+r.center[i],0)/rows.length)
       manual('move',renderer.dragVector(center,dx,dy),start.target)

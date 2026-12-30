@@ -92,6 +92,27 @@ class WebCommands(unittest.TestCase):
         self.drive('按已说明的方案调整两组的位置',proposals=plan,**state)
         self.assertEqual(self.calls,plan)
 
+    def test_partial_scope_keeps_individual_tool_targets(self):
+        rows=[dict(id=key) for key in ('main','ref1','ref2')]
+        viewer=dict(structures=rows,active_targets=['main','ref2'])
+        ctx=workspace(ui_api=1,viewer=viewer)
+        plan=[('workspace','structure_color',key,'blue') for key in viewer['active_targets']]
+        decide=scripted(*plan)
+        def infer(messages):
+            self.assertIn('viewer.active_targets',messages[0]['content'])
+            self.assertEqual(json.loads(messages[1]['content'])['workspace']['viewer'],viewer)
+            return decide(messages)
+        calls=[]
+        def exchange(backend,call):
+            calls.append((backend,call['tool'],*call['args']))
+            return dict(ok=True,text='已染色')
+        workflow.run(dict(query='给当前作用范围染成蓝色',context=ctx),exchange,infer)
+        self.assertEqual(calls,plan)
+        for target in ('main,ref2','active_targets',viewer['active_targets']):
+            with self.subTest(target=target),self.assertRaises(ValueError):
+                workflow.validate(workflow.interfaces(ctx),'workspace',
+                                  dict(tool='structure_color',args=[target,'blue']))
+
     def test_display_names_resolve_to_ids_for_every_structure_operation(self):
         viewer=dict(active_target='main',structures=[
             dict(id='main',name='结构 1',label='1CRN'),

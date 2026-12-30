@@ -2,7 +2,7 @@
   "name": "biodesk",
   "displayName": "BioDesk · 分子工作台",
   "description": "在 VS Code 中打开 BioDesk，查看三维结构、管理选区、使用科研 Agent，并联动本机或远程主机上的科学软件。",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "publisher": "biodesk-local",
   "engines": {
     "vscode": "^1.85.0"

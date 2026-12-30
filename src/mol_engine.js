@@ -127,9 +127,10 @@ function primary(host){
     const status=tree.status()
     if(shownMesh?.mode==='esp'&&status.mainType==='chimerax-surface')drawScale(g,context.webgl.pixelRatio)
     if((!tags.length&&!lines.length)||!status.visible||!tree.mainVisible())return
-    const offset=tree.mainOffset(version),matrix=tree.mainRotation()
+    const pose=tree.mainMatrix(version),matrix=tree.mainRotation()
     const at=p=>{
-      const world=Vec3.add(Vec3(),xyz(p),offset)
+      const world=xyz(p)
+      if(pose)Vec3.transformMat4(world,world,pose)
       if(matrix)Vec3.transformMat4(world,world,matrix)
       const [x,y,z,w]=gl.camera.project([0,0,0,0],world)
       return w>0&&z>=0&&z<=1?[x,canvas.height-y]:null
@@ -290,6 +291,7 @@ function primary(host){
     engine:'Mol*',CAMERA_Z:150,
     async ready(){
       await tree.ready
+      if(tree.pendingOrbit())await tree.pendingOrbit()
       while(task)await task
       if(error)throw error
       if(surfaceError){const problem=surfaceError;surfaceError=undefined;throw problem}
@@ -327,7 +329,8 @@ function primary(host){
       radius=points.reduce((n,a)=>Math.max(n,dist(a,center)),10)*1.7
       // Include an atom's van der Waals radius when framing small structures.
       const fit=(d+1.85)*2.81
-      Vec3.add(center,center,tree.mainOffset(version))
+      const matrix=tree.mainMatrix(version)
+      if(matrix)Vec3.transformMat4(center,center,matrix)
       view.splice(0,4,...flip(center),150-Math.min(hi,Math.max(lo,fit)))
       changed()
     },

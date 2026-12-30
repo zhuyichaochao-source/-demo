@@ -187,7 +187,7 @@ const labels={
   '查看执行步骤':'View steps','手动操作':'Manual','手动':'Manual','历史':'History','Mol* 渲染':'Mol*',
   '↑ 上传文件':'↑ Upload file','读取中…':'Loading…','点击或拖放结构、模拟输入、轨迹、结果包或数据表':'Click or drop a structure, simulation input, trajectory, results or data table',
   '数据分析':'Analyze data','保存场景':'Save scene','打开场景':'Open scene','导出包含当前帧的 MolViewSpec 文件':'Save the current frame as a MolViewSpec package',
-  '恢复 BioDesk 2.1.0 导出的 .mvsx 场景':'Open a BioDesk 2.1.0 .mvsx scene','显示球棍':'Ball & stick','显示球体':'Spheres','显示线框':'Wireframe',
+  '恢复 BioDesk 2.1.1 导出的 .mvsx 场景':'Open a BioDesk 2.1.1 .mvsx scene','显示球棍':'Ball & stick','显示球体':'Spheres','显示线框':'Wireframe',
   '恢复默认显示':'Reset local style','选中':'Select','聚焦':'Focus','隐藏':'Hide','取消隐藏':'Show','标注':'Label','着色…':'Color…','局部着色':'Color selection',
   '删除此选区名称':'Remove selection name','保存选区…':'Save selection…','选区名称':'Selection name','输入选区名称':'Enter a selection name',
   '点击第一个原子':'Click the first atom','再点一个原子':'Click another atom','清除':'Clear','选区':'Selection',
@@ -362,7 +362,7 @@ export function mountLanguage(toggle,tree,viewer){
   const apply=()=>{
     const en=language==='en'
     document.documentElement.lang=en?'en':'zh-CN'
-    document.title=en?'BioDesk 2.1.0 · Molecular Workbench':'BioDesk 2.1.0 · 分子工作台'
+    document.title=en?'BioDesk 2.1.1 · Molecular Workbench':'BioDesk 2.1.1 · 分子工作台'
     toggle.textContent=en?'中文':'EN'
     toggle.title=en?'切换为中文':'Switch to English'
     toggle.setAttribute('aria-label',toggle.title)

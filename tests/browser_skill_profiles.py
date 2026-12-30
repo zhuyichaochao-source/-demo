@@ -10,7 +10,8 @@ from browser_smoke import browser, QuietHandler, server
 import desk_hub
 import skill_profiles
 
-BUNDLED=(Path(__file__).resolve().parents[1]/'.agents/skills/bio-research-workflow/SKILL.md').read_text('utf8').strip()
+DOCUMENT=(Path(__file__).resolve().parents[1]/'.agents/skills/bio-research-workflow/SKILL.md').read_text('utf8')
+BUNDLED='【网页与选区】'+DOCUMENT.split('\n## 网页与选区\n',1)[1].split('\n## ',1)[0].strip()
 
 
 def check(p,home,seen):

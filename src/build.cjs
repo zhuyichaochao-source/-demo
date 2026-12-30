@@ -66,7 +66,7 @@ async function build(){
   await compile('mol_engine','mol_engine')
   await compile('charts','data_charts')
   for(const pkg of ['react','react-dom','d3','rxjs','react-transition-group','@d3fc/d3fc-sample','array-move','@rcsb/rcsb-saguaro','fflate','echarts','molstar','zrender'])add(pkg)
-  let output='BioDesk 2.1.0 · Browser libraries\n\n'
+  let output='BioDesk 2.1.1 · Browser libraries\n\n'
   for(const dir of [...thirdParty].sort()){
     const pkg=require(path.join(dir,'package.json'))
     if(!pkg.name)continue

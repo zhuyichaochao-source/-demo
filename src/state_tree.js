@@ -12,6 +12,7 @@ import {displayPersistence} from './display_state'
 import {registerChimeraSurface} from './cx_mesh'
 import {createProteinViewer} from './protein_viewer'
 import {referenceControls} from './reference_controls'
+import {bindStructureOrbit} from './structure_orbit'
 import {ballParams} from './target_display'
 export {mountBookmarks} from './camera_bookmarks'
 
@@ -129,6 +130,7 @@ export function createStateViewer(host,context){
   const bindSurface=registerChimeraSurface(plugin)
   const state=plugin.state.data, gl=plugin.canvas3d
   const references=referenceControls(plugin,()=>current,()=>openingRaw,invalidate,onPreset)
+  bindStructureOrbit(plugin,context.input,references)
   const activeStructure=()=>current?.structure.data&&state.cells.get(references.mainLeaf())?.obj?.data
   const entries=new Map(),masked=new Set()
   // Forward the native atom hit, before residue/chain selection expansion.
@@ -354,7 +356,8 @@ export function createStateViewer(host,context){
     referenceState:references.referenceState,controlStructure:references.controlStructure,
     useInput:references.useInput,inputName:references.inputName,restoreInputName:references.restoreInputName,
     renameStructure:references.renameStructure,structureRef:references.structureRef,
-    mainOffset:version=>version===current?.version?references.mainOffset():[0,0,0],
+    mainMatrix:version=>version===current?.version?references.mainMatrix():undefined,
+    pendingOrbit:references.pendingOrbit,
     mainVisible:references.mainVisible,mainRotation:references.mainRotation,
     setStructureTarget:references.setStructureTarget,onStructureTarget:references.onStructureTarget,
     get mounted(){return viewer.mounted},resize:viewer.resize,drawNow:viewer.drawNow,

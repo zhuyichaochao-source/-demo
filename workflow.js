@@ -62,15 +62,26 @@ window.bioFlow = (() => {
     if(!renderer)return
     const tree=renderer.treeStatus?.(),camera=renderer.getView?.()
     const rows=referenceRows()
-    const active_target=referenceTarget()||rows[0]?.id
     const structures=compactRows(rows)
-    const detail={structures,active_target}
+    const target=referenceTarget()||rows[0]?.id
+    const detail={structures}
+    // Only the UI uses joined IDs. Each tool call still resolves to one
+    // stable ID or all, with its own scene check and verified receipt.
+    if(target?.includes(',')){
+      const ids=new Set(target.split(','))
+      const selected=structures.filter(row=>ids.has(row.id)).map(row=>row.id)
+      if(selected.length<2||selected.length>=structures.length||selected.join(',')!==target)
+        fail('结构已变化，请重新操作。')
+      detail.active_targets=selected
+    }else detail.active_target=target
     if(summary&&structures.length>12){
       detail.total=structures.length
       detail.truncated=true
-      const focused=structures.find(row=>row.id===active_target)
-      detail.structures=structures.slice(0,12)
-      if(focused&&!detail.structures.includes(focused))detail.structures[11]=focused
+      // Reserve room for each selected row while retaining the scene order.
+      const selected=new Set(detail.active_targets||[target])
+      const remaining=12-structures.filter(row=>selected.has(row.id)).length
+      let others=0
+      detail.structures=structures.filter(row=>selected.has(row.id)||++others<=remaining).slice(0,12)
     }
     return {layout:'full',main_structure:nameOf(),
       ...(rows.length?detail:{}),main_type:tree?.mainType??tree?.type??'',
@@ -383,6 +394,7 @@ window.bioFlow = (() => {
     if(b==='workspace'){
       if(referenceTools.has(tool)){
         const [target,...values]=args
+        if(target!=='all'&&!referenceRows().some(row=>row.id===target))fail('结构已变化，请重新操作。')
         const action=appearanceTools[tool]||(tool==='structure_move'?'move':values[0])
         const parameters=tool==='structure_action'?[]:values
         const panel=window.viewerLayout.comparison

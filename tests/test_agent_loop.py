@@ -22,7 +22,7 @@ class WorkflowTest(unittest.TestCase):
         return run_turn(self.turn, self.calls, **{**defaults, **options})
 
     def test_standalone_protocol(self):
-        self.assertEqual(protocol_sha256(), "1e070990e33b83c9db7b61a0b0ea677cce80718ecc16850201aee9347c0ccffd")
+        self.assertEqual(protocol_sha256(), "ee84bda354f2a673aaef4260be75f5fd7ce4123e7e29be9f763b71b653f353bd")
         menu = "namd=log | gromacs=time series"
         self.assertTrue(system_prompt(menu).endswith(menu))
         self.assertNotIn("inspect_scene", system_prompt(menu))

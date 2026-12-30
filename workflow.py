@@ -94,7 +94,7 @@ def interfaces(context):
     if web.enabled(context):
         menu['pymol'].update(web.SELECTION)
         menu['pymol']['view']=('s',web.VIEW_HELP)
-        menu['pymol']['scene']=('', '只读查询 Mol* 网页结构、选区、帧号和视角。viewer 中查看主表示 main_type 和镜头 camera，style 和 lighting 表示快速样式与光照。viewer.active_target 是界面「作用范围」选中的结构或全部结构，viewer.structures 包含各结构的稳定 id、显示名 name、原始数据名 label、表示、配色、动画、自转、可见性、中心和显示偏移。')
+        menu['pymol']['scene']=('', '只读查询 Mol* 网页结构、选区、帧号和视角。viewer 中查看主表示 main_type 和镜头 camera，style 和 lighting 表示快速样式与光照。界面「作用范围」选中单个或全部结构时用 viewer.active_target，选中部分多个结构时用 viewer.active_targets 中的各个 id。viewer.structures 包含各结构的稳定 id、显示名 name、原始数据名 label、表示、配色、动画、自转、可见性、中心和显示偏移。')
         if context.get('operation_api')==1:
             if context.get('operation_count'):
                 for op in ('color','focus','show_as','show','hide','label','save_selection','restore_selection','count_atoms'):
@@ -276,15 +276,18 @@ def run(data, exchange, infer=None):
     names = dict(NAMES, pymol='PyMOL 兼容接口（Mol* 网页主结构）', chimerax='ChimeraX 独立会话') if web_mode else NAMES
     labels = ' | '.join(b+'='+names[b] for b in menu)
     product = SKILL.parents[2] if web_mode and ctx.get('md_api') == 1 else None
-    # Take one snapshot for the entire web turn, including native-to-JSON
-    # fallback. An upload replaces the document without even reading it.
-    if web_mode:
-        guide = (web.USER_SKILL_GUIDE if 'user_skill' in data else
-                 '以下是本轮内置工作流指令。\n' + loop.default_skill())
-        guide += web.WORKFLOW_BOUNDARY
+    # Both protocols share one workspace-specific snapshot, even on fallback.
+    # A custom upload completely bypasses the bundled document.
+    if 'user_skill' in data:
+        guide = web.USER_SKILL_GUIDE + web.WORKFLOW_BOUNDARY
         preamble = guide + loop.WEB_JSON_PROTOCOL + '\n本轮可选软件：' + labels
+        native = guide + loop.WEB_NATIVE_PROTOCOL + '\n本轮可选软件：' + labels
     else:
-        preamble = loop.system_prompt(labels)
+        preamble, native, _ = loop.turn_guidance(
+            ctx, menu, labels, web_mode=web_mode, panels=web.WEB_PANELS,
+            boundary=web.WORKFLOW_BOUNDARY)
+        if web_mode:
+            native += '\n' + loop.WEB_NATIVE_PROTOCOL
     preamble += '\n只输出单个 JSON 对象，不输出代码块。调用工具前选后端。每条调用必须有 args 数组。\n'
     prompt = """你正在 BioDesk 网页中。
 无论菜单有几项，均由你选择软件、接口、调用顺序和参数。自行检查回执，决定何时回查、追问、停止或报告结果。不得用上一轮结果冒充本轮新测量。只能用已提供的接口。不要在 answer 中声称未经成功回执的结果。
@@ -350,9 +353,7 @@ current 的链名从 pdb_chains 选择，多链未指定时询问。native 只�
     trace = []
     recall = web.page_reader(data.get('archive')) if web_mode else None
     if isinstance(infer,Inference):
-        protocol = guide + loop.WEB_NATIVE_PROTOCOL if web_mode else loop.native_guidance()
-        instructions = protocol + '\n本轮可选软件：' + labels + '\n' + prompt
-        infer.configure(menu,instructions,bool(recall))
+        infer.configure(menu,native + '\n' + prompt,bool(recall))
 
     def dispatch(b):
         if b not in menu:

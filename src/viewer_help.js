@@ -6,8 +6,8 @@ import {HelpGroup,HelpText,ViewportHelpContent} from 'molstar/lib/mol-plugin-ui/
 
 const groups=[
   ['Common gestures','常用手势',
-    '左键拖动旋转，滚轮缩放。按住鼠标中键拖动，可以平移整个画面。右键拖动或按住 Ctrl 拖动左键也可平移。',
-    'Left-drag to rotate and scroll to zoom. Drag with the middle button to pan the entire scene. You can also right-drag or hold Ctrl and left-drag.'],
+    '左键拖动时，单个结构绕自身中心旋转，多个结构绕所选结构的共同中心旋转。在「作用范围」选择一个或全部结构。载入三个及以上结构时，可展开「多选结构」自由勾选。滚轮缩放，中键拖动平移整个画面。右键拖动或按住 Ctrl 拖动左键也可平移。',
+    'Left-drag to rotate one structure about its center or a group about its shared center. Choose one or all under Apply to. With three or more structures, open Select multiple to choose any subset. Scroll to zoom. Middle-drag, right-drag or Ctrl-left-drag to pan the entire scene.'],
   ['Inline Help','内嵌帮助',
     '将鼠标悬停在控件上可查看提示。有问号的控件可以点击问号展开或收起说明。',
     'Hover over a control for a tooltip. Where a question mark appears, click it to show or hide the explanation.'],

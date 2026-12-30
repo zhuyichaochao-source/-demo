@@ -1,4 +1,4 @@
-# BioDesk 2.1.0 data services, tested on CPython 3.12
+# BioDesk 2.1.1 data services, tested on CPython 3.12
 gemmi==0.7.5
 MDAnalysis==2.11.0
 duckdb==2.0.1

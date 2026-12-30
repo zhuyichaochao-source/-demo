@@ -69,7 +69,7 @@ class AstraTools(unittest.TestCase):
         for call in self.conn.request.call_args_list:
             packet=json.loads(call.args[2])
             assert_default_skill(self,packet['input'],native=True)
-            self.assertIn('BioDesk 2.1.0 · Mol* 网页主视图',packet['input'][0]['content'])
+            self.assertIn('BioDesk 2.1.1 · Mol* 网页主视图',packet['input'][0]['content'])
             self.assertEqual(json.loads(packet['input'][1]['content'])['workspace']['viewer'],d['context']['viewer'])
             view=next(t for t in packet['tools'] if t['name']=='pymol__view')
             self.assertIn('ChimeraX 表面',view['parameters']['properties']['action']['enum'])

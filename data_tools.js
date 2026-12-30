@@ -1,4 +1,4 @@
-// BioDesk 2.1.0. Only the local /data service receives files. Agent receipts are
+// BioDesk 2.1.1. Only the local /data service receives files. Agent receipts are
 // projections with explicit source lines and units, never opaque upload handles.
 window.bioData=(()=>{
   const structures=new Map(), sources=new WeakMap()

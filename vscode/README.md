@@ -1,4 +1,4 @@
-# BioDesk 2.1.0 · 分子工作台
+# BioDesk 2.1.1 · 分子工作台
 
 内置 Mol*、ECharts 和 RCSB Saguaro。mmCIF、长轨迹和跨表分析依赖 Gemmi、MDAnalysis 和 DuckDB，使用扩展的 runtime/requirements-data.txt 安装到 biodesk.pythonPath 对应的 Python 环境。建议使用 Python 3.12。
 

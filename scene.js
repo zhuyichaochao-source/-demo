@@ -2,7 +2,7 @@
 // settings. Mol* readers can open the native states. We never execute a
 // serialized transform, behavior, URL, asset or command from an imported file.
 ;(()=>{
-  if(!window.viewerLayout)document.title='BioDesk 2.1.0 · 分子工作台'
+  if(!window.viewerLayout)document.title='BioDesk 2.1.1 · 分子工作台'
   const {MVSData,zipSync,unzipSync,strToU8,strFromU8,rainbow}=window.BioMol
   const types={cartoon:'cartoon',line:'line',ball:'ball_and_stick',space:'spacefill',spot:'spacefill',surface:'surface'}
   const atomIndex=i=>({atom_index:i})

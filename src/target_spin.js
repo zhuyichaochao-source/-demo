@@ -125,5 +125,22 @@ export function createTargetSpin(plugin){
   }
   // Overlay labels use the same world-space rotation after their usual offset.
   const matrix=ref=>active.get(ref)?.rotation
-  return {start,stop,stopAll,read,suspend,matrix}
+  // Reuse the same display-only path while the pointer moves. Commit the
+  // final rigid transform once on release, not on every animation frame.
+  function preview(structures){
+    const poses=[]
+    for(const s of structures)visit(s,(repr,cell)=>{
+      if(!cell.state.isHidden&&repr.state.visible)
+        poses.push({repr,cell,base:Mat4.clone(repr.state.transform),last:Mat4()})
+    })
+    return transform=>{
+      for(const {repr,cell,base,last} of poses){
+        if(cell.obj?.data?.repr!==repr)continue
+        if(transform)set(repr,Mat4.mul(last,transform,base))
+        else if(Mat4.areEqual(repr.state.transform,last,1e-8))set(repr,base)
+      }
+      gl.requestDraw()
+    }
+  }
+  return {start,stop,stopAll,read,suspend,matrix,preview}
 }

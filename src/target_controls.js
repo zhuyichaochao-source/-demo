@@ -34,17 +34,43 @@ function Rename({row,busy}){
     edit.error&&h('div',{role:'alert',className:'bd-target-error'},edit.error))
 }
 
+function ScopeGroup({rows,options,selected,busy}){
+  const en=document.documentElement.lang==='en'
+  const ids=new Set(selected.map(r=>r.id))
+  function toggle(id,checked){
+    const next=new Set(ids)
+    if(checked)next.add(id)
+    else next.delete(id)
+    if(next.size)panel().choose([...next].join(','))
+  }
+  return h('details',{id:'bd-scope-group',translate:'no'},
+    h('summary',null,(en?'Select multiple':'多选结构')+' · '+selected.length+'/'+rows.length),
+    h('div',{className:'bd-scope-list'},rows.map(({id},i)=>{
+      const checked=ids.has(id)
+      const text=options[i].text
+      return h('label',{key:id,title:text},
+        h('input',{type:'checkbox',value:id,checked,disabled:busy||checked&&ids.size===1,
+          onChange:e=>toggle(id,e.target.checked)}),
+        h('span',null,text))
+    })))
+}
+
 export function TargetHeader(){
   const {rows,options,busy,target,error,selected}=useState()
   const single=selected.length===1?selected[0]:undefined
+  const en=document.documentElement.lang==='en'
   return h('div',{className:'bd-target-header',lang:document.documentElement.lang},
     rows.length>0&&h('div',{className:'bd-row bd-scope'},
       h('label',{htmlFor:'bd-display-target'},'作用范围'),
       h('select',{id:'bd-display-target',translate:'no',value:target,disabled:busy||rows.length===1,
-        'aria-label':t('作用范围'),title:single?.label||options.find(o=>o.value===target)?.text,
+        'aria-label':t('作用范围'),title:single?.label||selected.map(r=>r.name).join(en?', ':'、'),
         onChange:e=>panel().choose(e.target.value)},
       options.map(o=>h('option',{key:o.value,value:o.value},o.text))),
       single&&h(Rename,{row:single,busy,key:single.id})),
+    rows.length>2&&h(ScopeGroup,{rows,options,selected,busy}),
+    rows.length>1&&h('div',{id:'bd-rotation-hint',translate:'no'},single
+      ?(en?'Left-drag to rotate around its center.':'左键拖动，绕所选结构的中心旋转。')
+      :(en?'Left-drag to rotate around the shared center.':'左键拖动，绕所选结构的共同中心旋转。')),
     error&&h('div',{role:'alert',className:'bd-target-error'},error))
 }
 
@@ -130,6 +156,13 @@ export const targetSkin=`
   .msp-plugin .bd-target-header .bd-row{background:#dceee7;border-bottom:1px solid #b0cdc2}
   .msp-plugin .bd-scope{flex-wrap:wrap;gap:5px;font-weight:600}
   .msp-plugin .bd-scope select:disabled{opacity:1;color:#322c25}
+  .msp-plugin #bd-scope-group{padding:0 8px;font-size:12px;background:#e9f4ef}
+  .msp-plugin #bd-scope-group summary{display:list-item;cursor:pointer;font-weight:600;line-height:24px}
+  .msp-plugin .bd-scope-list{max-height:min(144px,25vh);overflow-y:auto;padding-bottom:4px}
+  .msp-plugin .bd-scope-list label{display:flex;align-items:center;gap:6px;cursor:pointer;line-height:23px}
+  .msp-plugin .bd-scope-list input{flex:none;margin:0;accent-color:#127960}
+  .msp-plugin .bd-scope-list span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .msp-plugin #bd-rotation-hint{padding:4px 8px;font-size:11px;line-height:1.4;white-space:normal;color:#466359}
   .msp-plugin .bd-name-action{font-size:12px;font-weight:600;height:27px;background:transparent;border:1px solid #8cbcab;color:#105948;border-radius:4px;padding:0 6px;cursor:pointer}
   .msp-plugin .bd-name-action:hover,.msp-plugin .bd-name-save{background:#10644f;color:white}
   .msp-plugin .bd-edit-name{flex:0 0 100%;min-width:0}

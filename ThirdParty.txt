@@ -1,4 +1,4 @@
-BioDesk 2.1.0 · Browser libraries
+BioDesk 2.1.1 · Browser libraries
 
 
 @babel/runtime 7.29.20 · MIT

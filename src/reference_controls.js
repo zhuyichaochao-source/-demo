@@ -55,7 +55,13 @@ export function referenceControls(plugin,getMain,getOpeningRaw,invalidate,onPres
       if(node.transformer===transform&&node.tags?.includes(offsetTag)){
         const t=node.params?.transform
         if(t?.name==='matrix'&&!t.params.transpose){
-          return {offset:Array.from(t.params.data.slice(12,15)),node}
+          // A turn around a non-zero pivot also has a translation column.
+          // Report displacement of the structure center, not that column.
+          const matrix=t.params.data
+          const origin=state.cells.get(node.parent)?.obj?.data?.boundary?.sphere?.center
+          if(!origin)break
+          const center=Vec3.transformMat4(Vec3(),origin,matrix)
+          return {offset:Array.from(Vec3.sub(Vec3(),center,origin)),node,matrix,center}
         }
       }
       node=state.tree.transforms.get(node.parent)
@@ -92,12 +98,12 @@ export function referenceControls(plugin,getMain,getOpeningRaw,invalidate,onPres
       const model=s.model?.cell.obj?.data
       const label=(primary&&getMain().raw.cell?.obj?.label)||model?.entryId||data.label||s.cell.obj.label||id
       const sphere=data.boundary.sphere
-      const {offset,node}=displacement(ref)
+      const {offset,node,matrix,center}=displacement(ref)
       const alias=aliases.get(nameKey(s))||''
       const info={id,label:String(label),name:structureName(id,alias),custom:!!alias,visible:visible(ref),count:data.elementCount,
         ...displayStatus(s),animation:motion.read(s),spinning:spin.read(s),
-        center:Array.from(sphere.center),radius:sphere.radius,offset}
-      const row={s,ref,node,info,leaf:leaf(ref)}
+        center:Array.from(center||sphere.center),radius:sphere.radius,offset}
+      const row={s,ref,node,matrix,info,leaf:leaf(ref)}
       if(primary)result.unshift(row)
       else result.push(row)
     }
@@ -131,12 +137,23 @@ export function referenceControls(plugin,getMain,getOpeningRaw,invalidate,onPres
     else aliases.delete(nameKey(s))
     syncLabel(s,alias)
   },invalidate)
-  function translate(change,row,offset){
-    const {node,ref,info}=row
-    if(Vec3.exactEquals(offset,info.offset))return
-    const params={transform:{name:'matrix',params:{data:moved(offset),transpose:false}}}
+  function place(change,{node,ref,matrix},data){
+    if(Mat4.areEqual(matrix||Mat4.identity(),data,1e-9))return
+    const params={transform:{name:'matrix',params:{data,transpose:false}}}
     if(node)change.to(node.ref).update(params)
     else change.to(leaf(ref)).insert(transform,params,{tags:offsetTag})
+  }
+  function translate(change,row,offset){
+    const delta=Vec3.sub(Vec3(),offset,row.info.offset)
+    const shift=moved(delta)
+    place(change,row,row.matrix?Mat4.mul(shift,shift,row.matrix):shift)
+  }
+  function select(items,target){
+    if(target==='all')return items
+    if(typeof target!=='string')return []
+    const keys=new Set(target.split(','))
+    const result=items.filter(r=>keys.has(r.info.id))
+    return keys.size===result.length?result:[]
   }
   function frame(items,front){
     const visible=items.filter(item=>item.visible)
@@ -178,14 +195,14 @@ export function referenceControls(plugin,getMain,getOpeningRaw,invalidate,onPres
     }
     setPose(gl,snapshot)
   }
-  function mainOffset(){return displacement(mainRef()).offset}
+  function mainMatrix(){return displacement(mainRef()).matrix}
   function mainLeaf(){return leaf(mainRef())}
   // Unlike atomic representations, the external mesh is already in file
   // coordinates. Apply the same translation once at its rendering boundary.
   function alignSurface(){
     const ref=mainRef()
     if(!state.cells.has(ref))return
-    const matrix=moved(mainOffset())
+    const matrix=mainMatrix()||Mat4.identity()
     StateTree.doPreOrder(state.tree,state.tree.transforms.get(ref),null,t=>{
       if(t.params?.type?.name!=='chimerax-surface')return
       const repr=state.cells.get(t.ref)?.obj?.data?.repr
@@ -194,7 +211,57 @@ export function referenceControls(plugin,getMain,getOpeningRaw,invalidate,onPres
       gl.update(repr)
     })
   }
+  let previewMatrix,committing
+  function orbitScope(target){
+    const all=rows()
+    const selected=select(all,target)
+    if(!selected.length||!selected.some(r=>r.info.visible))return
+    const center=[0,1,2].map(k=>selected.reduce((sum,r)=>sum+r.info.center[k],0)/selected.length)
+    // Only a whole-scene turn may move the camera. Otherwise even hidden
+    // structures outside the group must retain their own orientation.
+    if(selected.length===all.length)return {center}
+    const structures=selected.map(r=>r.s)
+    let resume,preview,rotation
+    return {center,
+      turn(matrix){
+        if(!preview){
+          resume=spin.suspend(structures)
+          preview=spin.preview(structures)
+        }
+        rotation=matrix
+        if(selected.some(r=>r.info.id==='main'))previewMatrix=matrix
+        preview(matrix)
+      },
+      finish(){
+        if(!preview)return
+        previewMatrix=undefined
+        preview()
+        const apply=async()=>{
+          const change=state.build()
+          for(const row of selected){
+            if(state.cells.get(row.ref)!==row.s.cell||row.leaf!==leaf(row.ref))return
+            place(change,row,row.matrix?Mat4.mul(Mat4(),rotation,row.matrix):rotation)
+          }
+          if(!change.editInfo.count)return
+          const pose=gl.camera.getSnapshot()
+          await change.commit({revertOnError:true,doNotUpdateCurrent:true})
+          alignSurface()
+          setPose(gl,pose)
+          gl.commit(true)
+          restoreDisplayDepth(gl)
+          invalidate()
+        }
+        committing=apply().catch(err=>plugin.log.error(String(err))).finally(()=>{
+          committing=undefined
+          resume()
+          gl.requestDraw()
+          window.dispatchEvent(new Event('biodesk-state'))
+        })
+      }
+    }
+  }
   async function controlStructure(target,action,args=[]){
+    if(committing)await committing
     const display=['animation','style','color'].includes(action)
     if(display){
       if(!Array.isArray(args)||args.length!==1||typeof args[0]!=='string')throw Error('显示参数无效。')
@@ -202,7 +269,7 @@ export function referenceControls(plugin,getMain,getOpeningRaw,invalidate,onPres
        !args.every(v=>Number.isFinite(v)&&Math.abs(v)<=10000))
       throw Error('移动需要三个有限数值，单轴位移最多 10000 Å。其他操作不接受位移参数。')
     const all=rows()
-    const selected=all.filter(r=>target==='all'||r.info.id===target)
+    const selected=select(all,target)
     if(!selected.length)throw Error('目标结构已移除或尚未载入。')
     const structures=selected.map(r=>r.s)
     const resume=spin.suspend(structures)
@@ -274,7 +341,10 @@ export function referenceControls(plugin,getMain,getOpeningRaw,invalidate,onPres
           x+=radius
         }
       }else if(action==='move'||action==='reset'){
-        for(const row of selected)translate(change,row,action==='reset'?[0,0,0]:row.info.offset.map((v,k)=>v+args[k]))
+        for(const row of selected){
+          if(action==='reset')place(change,row,Mat4.identity())
+          else translate(change,row,row.info.offset.map((v,k)=>v+args[k]))
+        }
       }else throw Error('不支持的结构操作。')
       if(change.editInfo.count)await change.commit({revertOnError:true,doNotUpdateCurrent:true})
       alignSurface()
@@ -287,7 +357,7 @@ export function referenceControls(plugin,getMain,getOpeningRaw,invalidate,onPres
   let selecting=false
   function setStructureTarget(id){
     const all=rows()
-    const desired=all.filter(row=>id==='all'||id===row.info.id)
+    const desired=select(all,id)
     if(!desired.length)return
     const selected=hierarchy.selection.structures
     const has=row=>selected.some(s=>s.cell===row.s.cell)
@@ -307,8 +377,7 @@ export function referenceControls(plugin,getMain,getOpeningRaw,invalidate,onPres
       prior=tree
       if(selecting||!manual||getOpeningRaw()||state.inUpdate)return
       const selected=rows().filter(row=>structures.some(s=>row.s.cell===s.cell))
-      if(selected.length===1)notify(selected[0].info.id)
-      else if(selected.length&&selected.length===tree.structures.length)notify('all')
+      if(selected.length)notify(selected.length>1&&selected.length===tree.structures.length?'all':selected.map(row=>row.info.id).join(','))
     })
   }
   function preserveMotion(){
@@ -317,8 +386,9 @@ export function referenceControls(plugin,getMain,getOpeningRaw,invalidate,onPres
     const mode=motion.read(main)
     if(mode!=='clear')return ()=>motion.restore([main],[mode])
   }
-  return {referenceState,controlStructure,mainOffset,mainLeaf,mainVisible,alignSurface,preserveMotion,
+  return {referenceState,controlStructure,mainMatrix,mainLeaf,mainVisible,alignSurface,preserveMotion,orbitScope,
+    pendingOrbit:()=>committing,
     useInput,inputName,restoreInputName,syncInputLabel,renameStructure,
     structureRef:id=>rows().find(row=>row.info.id===id)?.ref,
-    setStructureTarget,onStructureTarget,mainRotation:()=>spin.matrix(mainRef())}
+    setStructureTarget,onStructureTarget,mainRotation:()=>previewMatrix||spin.matrix(mainRef())}
 }

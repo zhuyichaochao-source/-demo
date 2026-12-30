@@ -1,4 +1,4 @@
-"""BioDesk 2.1.0 local data UI with real Gemmi, MDAnalysis and DuckDB."""
+"""BioDesk 2.1.1 local data UI with real Gemmi, MDAnalysis and DuckDB."""
 import base64
 import csv
 import io

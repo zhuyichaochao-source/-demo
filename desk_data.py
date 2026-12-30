@@ -346,7 +346,7 @@ def request(query):
     except Invalid as exc:
         return {'error':str(exc)}
     except ImportError:
-        return {'error':'本机缺少数据分析组件，请安装 BioDesk 2.1.0 的 Python 依赖。'}
+        return {'error':'本机缺少数据分析组件，请安装 BioDesk 2.1.1 的 Python 依赖。'}
     except Exception:
         # Do not return the cache root or internal parser diagnostics to clients.
         return {'error':'无法处理该文件或数据，请核对文件内容、格式与列类型。'}

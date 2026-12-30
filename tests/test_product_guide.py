@@ -36,9 +36,11 @@ class ProductTests(unittest.TestCase):
         workflow.run(data, exchange, model)
         history = model.call_args.args[0]
         system = history[0]['content']
-        self.assertIn(loop.default_skill(),system)
-        self.assertIn(loop.WEB_JSON_PROTOCOL,system)
-        self.assertEqual(system.count('回查先确定编号对象'), 1)
+        self.assertIn(loop.host_protocol(),system)
+        self.assertEqual(system.count('【历史与确认】'),1)
+        self.assertIn('【组件与工具发现】',system)
+        self.assertIn('state_tree=状态树',system)
+        self.assertNotIn('【PyMOL 桌面】',system)
         self.assertIn('## 5.', history[-2]['content'])
         self.assertNotIn('## 6.', history[-2]['content'])
         exchange.assert_not_called()
