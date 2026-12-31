@@ -44,6 +44,112 @@ window.bioFlow = (() => {
     return fields
   }
   const nameOf = () => model.options[idx].text.slice(0,130)
+  // Limit identity evidence to structured PDB fields. Do not copy coordinates,
+  // author lists or free-form remarks into the model request.
+  const headerLimit=32768
+  const endOfAnnotations=new Set(['SOURCE','KEYWDS','EXPDTA','REVDAT','SEQRES','MODEL','ATOM','HETATM','END'])
+  // Only real imports register their filename. A generated result can have
+  // any label in the model selector, including one that looks like a file.
+  const pdbSources=new WeakMap()
+  const basename=name=>typeof name==='string'?name.split('\\').pop().split('/').pop():undefined
+  function bindPdbSource(slot,source){
+    const option=model.options[slot]
+    if(!option)return
+    pdbSources.delete(option)
+    if((formats[slot]||'pdb')!=='pdb'||!source)return
+    const name=basename(source.name)
+    const info=source.info
+    // Synchronized workspaces can only contribute the same short fields.
+    const record={}
+    if(name&&name.length<=160)record.name=name
+    if(info&&slot===frameSlot){
+      const fields={}
+      for(const [key,limit] of [['entry',4],['title',160],['molecule',100]]){
+        const value=info[key]
+        if(typeof value==='string'&&value){
+          fields[key]=value.slice(0,limit)
+          if(value.length>limit)fields.truncated=true
+        }
+      }
+      if(info.truncated===true)fields.truncated=true
+      if(Object.keys(fields).length)record.info=fields
+    }
+    if(record.name||record.info)pdbSources.set(option,record)
+  }
+  function pdbInfo(text,more=false){
+    if(typeof text!=='string'||!text)return
+    const title=[],compound=[]
+    let entry='',cut=more||text.length>headerLimit
+    for(const line of text.slice(0,headerLimit).replace(/^\uFEFF/,'').split(/\r\n?|\n/)){
+      const record=line.slice(0,6).trim()
+      if(endOfAnnotations.has(record)){cut=false;break}
+      if(record==='HEADER')entry=line.slice(62,66).trim()
+      if(record==='TITLE')title.push(line.slice(10,80).trim())
+      if(record==='COMPND')compound.push(line.slice(10,80).trim())
+    }
+    const t=title.join(' ')
+    const m=compound.join(' ').split(';').map(x=>x.trim()).filter(x=>x.startsWith('MOLECULE:'))
+      .map(x=>x.slice(9).trim()).filter(Boolean).join(' / ')
+    if(!entry&&!m&&!t&&!cut)return
+    return {entry:entry||undefined,title:t.slice(0,160)||undefined,molecule:m.slice(0,100)||undefined,
+      truncated:cut||t.length>160||m.length>100||undefined}
+  }
+  // Walk from this structure to its own imported file, never by name or order.
+  function referenceFile(transforms,ref){
+    let node=transforms?.get(ref)
+    for(let i=0;node&&i<40;i++){
+      if(node.transformer==='ms-plugin.read-file'){
+        const asset=node.params?.file
+        const f=asset?.file||asset
+        if(f instanceof File)return f
+        break
+      }
+      if(node.parent===node.ref)break
+      node=transforms.get(node.parent)
+    }
+  }
+  async function addFileEvidence(scene){
+    const rows=scene.viewer?.structures
+    if(!rows?.length)return
+    const renderer=window.bioRenderer, original=current, slot=idx, source=samples[idx], before=referenceStamp()
+    const refs=rows.map(row=>renderer.structureRef?.(row.id))
+    let transforms
+    if(rows.some(row=>row.id!=='main')){
+      try{
+        const tree=renderer.captureState().snapshot.data.tree
+        transforms=new Map(tree.transforms.map(node=>[node.ref,node]))
+      }catch{ /* The source cannot be established from this scene. */ }
+    }
+    // Leave space for verification and the host's 6000-character receipt limit.
+    let remaining=5200-JSON.stringify(scene).length
+    for(const [i,row] of rows.entries()){
+      let info,filename
+      if(row.id==='main'){
+        const imported=pdbSources.get(model.options[slot])
+        filename=imported?.name
+        if(['pdb','ent','brk'].includes((formats[slot]||'pdb').toLowerCase()))
+          info=imported?.info||pdbInfo(source)
+      }else{
+        const f=referenceFile(transforms,refs[i])
+        filename=f?.name
+        if(f&&['pdb','ent','brk'].includes(f.name.split('.').pop().toLowerCase())){
+          try{info=pdbInfo(await f.slice(0,headerLimit).text(),f.size>headerLimit)}catch{}
+        }
+      }
+      const base=basename(filename)
+      for(const [key,value] of [['pdb_info',info],['source_file',base]]){
+        if(!value)continue
+        const size=JSON.stringify(value).length+key.length+4
+        if(size<=remaining&&(key!=='source_file'||value.length<=160)){
+          row[key]=value
+          remaining-=size
+        }else scene.viewer.annotations_truncated=true
+      }
+    }
+    if(current!==original||slot!==idx||samples[slot]!==source||before!==referenceStamp()||
+       rows.some((r,i)=>renderer.structureRef?.(r.id)!==refs[i]))
+      fail('读取期间结构已变化，请重新核对当前文件。')
+  }
   const appearanceTools={structure_style:'style',structure_color:'color',structure_animation:'animation'}
   const referenceTools=new Set(['structure_move','structure_action',...Object.keys(appearanceTools)])
   const referenceRows=()=>window.bioRenderer?.referenceState?.().structures||[]
@@ -122,7 +228,7 @@ window.bioFlow = (() => {
   const note = () => {
     if(fileMode) $('note').textContent='离线查看 · 启动本机服务后可运行科研工作流'
     else if(provider.value==='cloud') $('note').textContent=enabled
-      ? '云端接收指令、近期对话与工作区摘要，可回读会话回执。操作记忆可在历史中关闭。'
+      ? '云端接收指令、近期对话与工作区摘要，可回读回执。附件和场景查询可含 PDB 编号、标题和分子名。操作记忆可在历史中关闭。'
       : '云端接收指令 · 不上传结构文件'
     else $('note').textContent=provider.value==='rules'?'手动操作 · 发送指令前请选择模型':'本地模型 · 指令和工作区摘要会发往所选接口'
   }
@@ -146,6 +252,7 @@ window.bioFlow = (() => {
     if(name.length>160||files.has(name))fail('附件名过长或重复，请先移除同名文件。')
     const kind=backend==='vmd'?'trajectory':['xml','crd','sdf'].includes(ext)?ext:'table'
     const f={name,backend,kind,txt}
+    if(ext==='pdb'||ext==='ent')f.pdb_info=pdbInfo(txt)
     if(kind==='trajectory')f.geometry=window.bioMath.parse(name,txt)
     else if(kind==='table'&&backend!=='blast')Object.assign(f,parseTable(name,txt,backend))
     else if(backend==='blast'){
@@ -282,6 +389,7 @@ window.bioFlow = (() => {
       await window.bioRenderer?.ready?.()
       if(current!==target)fail('结构已切换，请重新读取场景。')
       const r=scene()
+      if(tool==='scene')await addFileEvidence(r)
       return ok(r,r.structure+' · '+r.atoms+' 个原子，'+r.residues+' 个残基，选中 '+r.selected+' 个原子 · '+quickStyleText(r))
     }
     if(tool==='color'||tool==='focus'){
@@ -772,7 +880,7 @@ window.bioFlow = (() => {
         vmd_desktop:!!inventory.vmdDesktop,pymol_desktop:!!inventory.pymolDesktop,is_1crn:idx===0,
         selected:chosen.size, frames:frameSlot===idx?frames.length:0,step_ps:step,
         native:Object.keys(names).filter(b=>b!=='workspace'&&b!=='chimerax'&&inventory.tools?.[names[b]]&&(b!=='blast'||inventory.db)),
-        files:[...source.values()].map(f=>({name:f.name,backend:f.backend,kind:f.kind,version:f.version,frames:f.geometry?.frames.length,atoms:f.geometry?.atoms.length,columns:f.header?.slice(0,30),units:f.units?.slice(0,30),warning:f.warning||undefined}))
+        files:[...source.values()].map(f=>({name:f.name,backend:f.backend,kind:f.kind,version:f.version,pdb_info:f.pdb_info,frames:f.geometry?.frames.length,atoms:f.geometry?.atoms.length,columns:f.header?.slice(0,30),units:f.units?.slice(0,30),warning:f.warning||undefined}))
       }
       let req={receipt_api:2,project:projectID,query:q,provider:engine,model:modelId,port:$('port').value,context,previous,archive:example?[]:journal.archive()}
       if(userSkill)req.user_skill=userSkill
@@ -934,6 +1042,9 @@ window.bioFlow = (() => {
       chips();window.geometryUI?.choices()
     }finally{if(quick)switchMode(false)}
   }
+  api.rememberPdbSource=(slot,name,text)=>bindPdbSource(slot,{name,info:pdbInfo(text)})
+  api.pdbSource=slot=>pdbSources.get(model.options[slot])
+  api.bindPdbSource=bindPdbSource
   api.turns=()=>{journal.sync();return journal.archive(true)}
   api.resumeTurns=journal.resume
   window.bioFlow=api

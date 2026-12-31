@@ -94,7 +94,7 @@ class Inference:
         self.menu = menu
         self.prompt = _NATIVE + '\n' + instructions
         if web.enabled(self.data.get('context', {})):
-            self.prompt += ('\n网页主结构用 pymol__scene 读取、pymol__focus 聚焦、pymol__show_as 调整局部表示。'
+            self.prompt += ('\n用 pymol__scene 读取网页结构清单和可用的来源注释。只对主结构用 pymol__focus 聚焦、pymol__show_as 调整局部表示。'
                             '主结构的 ChimeraX 表面和静电势着色用 pymol__view。')
             if 'structure_style' in menu.get('workspace',{}):
                 self.prompt += '整份结构的表示、配色、动画分别用 workspace__structure_style、workspace__structure_color、workspace__structure_animation。'

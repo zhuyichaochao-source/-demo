@@ -757,11 +757,15 @@ async function readFile(f){
    const parsed=window.bioMath.parse(f.name,txt)
    if(parsed.frames.length>1){
      workspace('VMD')
-     return trajectory(parsed.blocks,f.name,undefined,parsed.format)
+     trajectory(parsed.blocks,f.name,undefined,parsed.format)
+     // The frame splitter intentionally removes the global PDB header.
+     if(parsed.format==='pdb')window.bioFlow?.rememberPdbSource?.(frameSlot,f.name,txt)
+     return
    }
  }
  const i=samples.push(txt)-1;model.add(new Option(f.name));formats[i]=ext==='ent'?'pdb':ext
  try{load(i);panel.hidden=true}catch(e){samples.pop();model.remove(i);throw Error('无法识别结构。')}
+ if(formats[i]==='pdb')window.bioFlow?.rememberPdbSource?.(i,f.name)
  }else if(n==='BLAST+')hits(txt)
  else chart(txt,n,f.name)
  if(window.bioFlow && !['pdb','ent','mol2','gro','xyz'].includes(ext))window.bioFlow.include(f.name,txt,n)

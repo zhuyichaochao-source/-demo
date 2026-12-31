@@ -94,7 +94,7 @@ def interfaces(context):
     if web.enabled(context):
         menu['pymol'].update(web.SELECTION)
         menu['pymol']['view']=('s',web.VIEW_HELP)
-        menu['pymol']['scene']=('', '只读查询 Mol* 网页结构、选区、帧号和视角。viewer 中查看主表示 main_type 和镜头 camera，style 和 lighting 表示快速样式与光照。界面「作用范围」选中单个或全部结构时用 viewer.active_target，选中部分多个结构时用 viewer.active_targets 中的各个 id。viewer.structures 包含各结构的稳定 id、显示名 name、原始数据名 label、表示、配色、动画、自转、可见性、中心和显示偏移。')
+        menu['pymol']['scene']=('', '只读查询 Mol* 网页结构、选区、帧号和视角。viewer 中查看主表示 main_type 和镜头 camera，style 和 lighting 表示快速样式与光照。界面「作用范围」选中单个或全部结构时用 viewer.active_target，选中部分多个结构时用 viewer.active_targets 中的各个 id。viewer.structures 包含各结构的稳定 id、显示名 name、原始数据名 label、表示、配色、动画、自转、可见性、中心和显示偏移。各行可含原文件名 source_file 和来源注释 pdb_info（entry、title、molecule）。truncated 或 annotations_truncated 表示有省略。')
         if context.get('operation_api')==1:
             if context.get('operation_count'):
                 for op in ('color','focus','show_as','show','hide','label','save_selection','restore_selection','count_atoms'):
@@ -306,7 +306,7 @@ inside_vmd 为 true 时，当前窗口只能直接操作 VMD。可以通过 shar
 如果 inside_pymol 为 true，pymol 指当前桌面 BioDesk 对象，所有操作通过桌面插件完成。读取场景和选区时使用 scene。
 相似蛋白和序列检索用 blast 后端的 blastp。仅在 workspace.blastp 为 true 时可用。内置 crambin 用 ["1CRN","A"]，无需切换视图。
 current 的链名从 pdb_chains 选择，多链未指定时询问。native 只查看数据库。报告命中组数、全长相同条目和有差异的结果，不能推测功能。
-文件和链名须精确匹配。用户未指定文件且同类文件不唯一时先追问。请用中文回答。"""
+文件和链名须精确匹配。根据用户指定的名称或本轮可核对的文件注释定位，指代有歧义时才追问。请用中文回答。"""
     if 'chimerax' in menu:
         if ctx.get('inside_chimerax'):prompt=prompt.replace('你正在 BioDesk 网页中。','你正在 ChimeraX 内的 BioDesk AI 面板中。')
         if web_mode:prompt += '\n以下 chimerax 接口说明只适用于独立会话。网页的 ChimeraX 快速样式见后文。'

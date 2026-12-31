@@ -141,7 +141,8 @@ def module_names(ctx, menu, web_mode):
     ws = menu.get('workspace', {})
     if 'structure_style' in ws:
         yield '工作区与名称'
-    if 'structure_style' in ws or ctx.get('files') or ctx.get('inside_pymol'):
+    if 'scene' in menu.get('pymol', {}) or 'structure_style' in ws or ctx.get('files') or any(
+            ctx.get('inside_'+key) for key in ('pymol','vmd','chimerax')):
         yield '文件身份核对'
     if 'structure_style' in ws:
         yield '结构显示与比较'

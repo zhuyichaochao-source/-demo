@@ -132,6 +132,7 @@ window.deskLink = (() => {
       sourceCache={project:projectID,data:stringify({project:projectID,label:model.options[idx]?.text||'结构',
         example:idx<=1?idx:null,format:formats[idx]||'pdb',sample:movie&&window.sampleDesk.active(),
         cifModel:formats[idx]==='cif'?window.bioData?.modelNumber(idx):undefined,
+        pdbSource:bioFlow.pdbSource?.(idx),
         ...(movie?{frames}:{text:samples[idx]})})}
     }
     if(lastFile!==bioFlow.fileStamp()){
@@ -177,6 +178,7 @@ window.deskLink = (() => {
       if(prepared)await window.bioData.bind(remoteSlot,s.cifModel,prepared)
       load(remoteSlot)
     }
+    if(idx===remoteSlot)bioFlow.bindPdbSource?.(idx,s.pdbSource)
     projectID=s.project
     window.links.changed()
     window.links.refresh()
